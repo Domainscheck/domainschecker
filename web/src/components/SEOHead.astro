@@ -69,7 +69,9 @@ const organizationSchema = {
   url: SITE_ORIGIN,
   logo: {
     '@type': 'ImageObject',
-    url: `${SITE_ORIGIN}/favicon.svg`,
+    url: `${SITE_ORIGIN}/android-chrome-512x512.png`,
+    width: 512,
+    height: 512,
   },
 };
 
@@ -146,7 +148,9 @@ const articleSchema =
           url: SITE_ORIGIN,
           logo: {
             '@type': 'ImageObject',
-            url: `${SITE_ORIGIN}/favicon.svg`,
+            url: `${SITE_ORIGIN}/android-chrome-512x512.png`,
+            width: 512,
+            height: 512,
           },
         },
       }
@@ -193,8 +197,20 @@ const faqSchema =
 <meta name="description" content={description} />
 <meta name="robots" content={robotsContent} />
 {canonicalUrl && <link rel="canonical" href={canonicalUrl} />}
+
+<!-- Brand Favicons, Touch Icons, Pinned Tab & Web App Manifest -->
+<link rel="icon" href="/favicon.ico" sizes="any" />
 <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-<meta name="theme-color" content="#F7F6F2" />
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png" />
+<link rel="icon" type="image/png" sizes="96x96" href="/favicon-96x96.png" />
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+<link rel="mask-icon" href="/safari-pinned-tab.svg" color="#0A0A0A" />
+<link rel="manifest" href="/site.webmanifest" />
+<meta name="theme-color" content="#0A0A0A" />
+<meta name="msapplication-TileColor" content="#0A0A0A" />
+<meta name="apple-mobile-web-app-title" content="DomainsChecker" />
 
 <!-- Open Graph / Twitter parity with stripped canonical URL -->
 <meta property="og:type" content={schemaType === 'article' ? 'article' : 'website'} />
@@ -203,12 +219,15 @@ const faqSchema =
 <meta property="og:description" content={description} />
 {canonicalUrl && <meta property="og:url" content={canonicalUrl} />}
 <meta property="og:image" content={ogImageUrl} />
+<meta property="og:image:type" content="image/png" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="domainschecker.net logo and website health diagnostics overview" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content={title} />
 <meta name="twitter:description" content={description} />
 <meta name="twitter:image" content={ogImageUrl} />
+<meta name="twitter:image:alt" content="domainschecker.net logo and website health diagnostics overview" />
 
 <!-- Runtime query-param noindex guard for static deployments (e.g., ?domains=...) -->
 <script is:inline>

@@ -39,11 +39,13 @@ const isGuidesActive = activePath === '/guides' || activePath.startsWith('/guide
           class="group inline-flex shrink-0 items-center gap-2.5 focus:outline-none"
           aria-label="domainschecker.net Home"
         >
-          <span
-            class="flex h-9 w-9 shrink-0 items-center justify-center border-2 border-[#111111] bg-[#B7F52A] font-mono text-sm font-bold leading-none text-[#111111] shadow-[2px_2px_0px_#111111] transition-colors group-hover:bg-[#111111] group-hover:text-[#B7F52A]"
-          >
-            DC
-          </span>
+          <img
+            src="/images/dc-mark.svg"
+            alt="domainschecker.net logo"
+            width="40"
+            height="40"
+            class="h-10 w-10 shrink-0 transition-transform duration-150 group-hover:-translate-y-0.5"
+          />
           <span class="flex flex-col leading-none">
             <span class="font-display text-lg font-bold tracking-tight text-[#111111]">
               domainschecker<span class="text-[#52524E]">.net</span>
@@ -159,12 +161,14 @@ const isGuidesActive = activePath === '/guides' || activePath.startsWith('/guide
       <div class="mx-auto max-w-7xl px-4 py-10 sm:px-6">
         <div class="grid gap-8 md:grid-cols-4">
           <div>
-            <div class="flex items-center gap-2">
-              <span
-                class="inline-flex h-7 w-7 items-center justify-center border-2 border-[#B7F52A] bg-[#B7F52A] font-mono text-xs font-bold leading-none text-[#111111]"
-              >
-                DC
-              </span>
+            <div class="flex items-center gap-2.5">
+              <img
+                src="/images/dc-mark.svg"
+                alt="domainschecker.net logo"
+                width="34"
+                height="34"
+                class="h-8 w-8 shrink-0"
+              />
               <span class="font-display text-lg font-bold text-white">domainschecker.net</span>
             </div>
             <p class="mt-3 text-sm leading-relaxed text-[#E5E5E0]/80">

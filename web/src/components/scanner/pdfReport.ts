@@ -157,14 +157,23 @@ export function buildAuditPrintHtml(
 </head>
 <body>
   <header style="border:2px solid #111111;padding:16px 18px;background:#F7F6F2;display:flex;justify-content:space-between;align-items:flex-start;gap:16px;">
-    <div>
-      <div style="font-family:ui-monospace,Consolas,monospace;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#52524E;">
-        WEBSITE &amp; DOMAIN HEALTH AUDIT REPORT
+    <div style="display:flex;align-items:center;gap:12px;">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="78 78 356 356" width="42" height="42" style="flex-shrink:0;" aria-hidden="true">
+        <path fill="#0A0A0A" d="M412 126h14v300H112v-14h300V126z" />
+        <path fill="#0A0A0A" d="M84 84h296l32 32v296H84V84z" />
+        <path fill="#AEF70B" d="M101 101h272l22 22v272H101V101z" />
+        <path fill="#0A0A0A" d="M152 182H230L250 218L234 246L214 209H179V303H214L282 182H339L360 207V234H333V217L326 209H298L230 330H152Z" />
+        <path fill="#0A0A0A" d="M278 266L298 303H326L333 295V278H360V305L339 330H282L262 294Z" />
+      </svg>
+      <div>
+        <div style="font-family:ui-monospace,Consolas,monospace;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#52524E;">
+          WEBSITE &amp; DOMAIN HEALTH AUDIT REPORT
+        </div>
+        <h1 style="margin:4px 0 0;font-size:22px;line-height:1.15;">
+          ${agencyName ? escapeHtml(agencyName) : 'Domain Health & Technical Audit'}
+        </h1>
+        ${agencyContact ? `<div style="margin-top:4px;font-family:ui-monospace,Consolas,monospace;font-size:11px;color:#2A2A28;">Contact: ${escapeHtml(agencyContact)}</div>` : ''}
       </div>
-      <h1 style="margin:4px 0 0;font-size:22px;line-height:1.15;">
-        ${agencyName ? escapeHtml(agencyName) : 'Domain Health & Technical Audit'}
-      </h1>
-      ${agencyContact ? `<div style="margin-top:4px;font-family:ui-monospace,Consolas,monospace;font-size:11px;color:#2A2A28;">Contact: ${escapeHtml(agencyContact)}</div>` : ''}
     </div>
     <div style="text-align:right;font-family:ui-monospace,Consolas,monospace;font-size:11px;color:#52524E;">
       <div><strong>Date:</strong> ${escapeHtml(reportDate)}</div>

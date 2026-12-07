@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  
+  <path fill="#0A0A0A" d="M412 126h14v300H112v-14h300V126z" />
+
+  
+  <path fill="#0A0A0A" d="M84 84h296l32 32v296H84V84z" />
+
+  
+  <path fill="#AEF70B" d="M101 101h272l22 22v272H101V101z" />
+
+  
+  <path fill="#0A0A0A" d="
+    M152 182
+    H230
+    L250 218
+    L234 246
+    L214 209
+    H179
+    V303
+    H214
+    L282 182
+    H339
+    L360 207
+    V234
+    H333
+    V217
+    L326 209
+    H298
+    L230 330
+    H152
+    Z
+  " />
+
+  
+  <path fill="#0A0A0A" d="
+    M278 266
+    L298 303
+    H326
+    L333 295
+    V278
+    H360
+    V305
+    L339 330
+    H282
+    L262 294
+    Z
+  " />
+</svg>
