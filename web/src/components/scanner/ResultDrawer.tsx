@@ -61,18 +61,21 @@ const IssueCard = memo(function IssueCard({
   onInspectTech,
 }: IssueCardProps) {
   const isCritical = item.severity === 'FAIL';
+  const isOptional = item.severity === 'INFO';
   const isCopied = copiedId === item.id;
 
+  const accentBorder = isCritical
+    ? 'border-l-[6px] border-l-[#FF4D4D]'
+    : isOptional
+      ? 'border-l-[6px] border-l-[#52524E]'
+      : 'border-l-[6px] border-l-[#FFD026]';
+
   return (
-    <article
-      className={`border-2 border-[#111111] bg-white p-4 sm:p-5 ${
-        isCritical ? 'border-l-[6px] border-l-[#FF4D4D]' : 'border-l-[6px] border-l-[#FFD026]'
-      }`}
-    >
+    <article className={`border-2 border-[#111111] bg-white p-4 sm:p-5 ${accentBorder}`}>
       {/* Card Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <StatusPill status={item.severity} />
+          <StatusPill status={item.severity} label={item.actionNeeded} />
           <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#52524E]">
             {item.category}
           </span>
@@ -106,20 +109,21 @@ const IssueCard = memo(function IssueCard({
         {item.title}
       </h4>
 
-      {/* Explanation & Business Impact */}
+      {/* Everyday Meaning & Why It Matters */}
       <div className="mt-2 space-y-1.5 text-sm leading-relaxed text-[#2A2A28]">
         <p>
-          <strong className="font-semibold text-[#111111]">What is wrong:</strong> {item.description}
+          <strong className="font-semibold text-[#111111]">What this means:</strong>{' '}
+          {item.description}
         </p>
         <p>
           <strong className="font-semibold text-[#111111]">Why it matters:</strong> {item.impact}
         </p>
       </div>
 
-      {/* Recommended Fix Immediately Underneath */}
+      {/* Clear Next Step Immediately Underneath */}
       <div className="mt-3.5 border-2 border-[#111111] bg-[#F7F6F2] p-3.5">
         <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#111111]">
-          How to fix it
+          What to do next
         </div>
         <p className="mt-1 text-sm leading-relaxed text-[#111111]">{item.fix}</p>
       </div>
@@ -447,7 +451,7 @@ export const ResultDrawer = memo(function ResultDrawer({
               <div className="mt-4 grid grid-cols-3 gap-2.5 border-t-2 border-[#111111]/10 pt-4">
                 <div className="border-2 border-[#111111] bg-[#FF4D4D]/10 px-3 py-2.5">
                   <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#52524E]">
-                    Critical
+                    Action Needed
                   </div>
                   <div className="mt-0.5 font-display text-2xl font-bold tabular-nums text-[#111111]">
                     {actionPlan.criticalCount}
@@ -455,7 +459,7 @@ export const ResultDrawer = memo(function ResultDrawer({
                 </div>
                 <div className="border-2 border-[#111111] bg-[#FFD026]/20 px-3 py-2.5">
                   <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#52524E]">
-                    Warnings
+                    Recommended
                   </div>
                   <div className="mt-0.5 font-display text-2xl font-bold tabular-nums text-[#111111]">
                     {actionPlan.warningCount}
@@ -463,27 +467,29 @@ export const ResultDrawer = memo(function ResultDrawer({
                 </div>
                 <div className="border-2 border-[#111111] bg-[#B7F52A]/30 px-3 py-2.5">
                   <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#52524E]">
-                    Passed
+                    Working Well
                   </div>
                   <div className="mt-0.5 font-display text-2xl font-bold tabular-nums text-[#111111]">
                     {actionPlan.passedCount}
                   </div>
                 </div>
               </div>
+
+              <p className="mt-3 text-xs leading-relaxed text-[#52524E]">{actionPlan.scopeNote}</p>
             </section>
 
-            {/* 1. CRITICAL ISSUES (Always First) */}
+            {/* 1. ACTION NEEDED FIRST */}
             {actionPlan.criticalItems.length > 0 && (
               <section aria-labelledby="section-critical-heading" className="space-y-3">
                 <div className="flex items-center gap-2">
                   <AlertCircle className="h-5 w-5 shrink-0 text-[#FF4D4D]" aria-hidden="true" />
                   <h3 id="section-critical-heading" className="text-lg font-bold text-[#111111]">
-                    Critical Issues ({actionPlan.criticalItems.length})
+                    What Needs Action First ({actionPlan.criticalItems.length})
                   </h3>
                 </div>
                 <p className="text-xs text-[#52524E]">
-                  Fix these first. They can block visitors, show browser security warnings, or stop
-                  your emails from being delivered.
+                  Handle these first. They can stop visitors from opening your website, show a
+                  browser warning, or cause business emails to bounce or land in spam.
                 </p>
                 <div className="space-y-3">
                   {actionPlan.criticalItems.map((item) => (
@@ -500,18 +506,18 @@ export const ResultDrawer = memo(function ResultDrawer({
               </section>
             )}
 
-            {/* 2. WARNINGS (Second) */}
+            {/* 2. RECOMMENDED IMPROVEMENTS */}
             {actionPlan.warningItems.length > 0 && (
               <section aria-labelledby="section-warnings-heading" className="space-y-3">
                 <div className="flex items-center gap-2">
                   <AlertTriangle className="h-5 w-5 shrink-0 text-[#B8860B]" aria-hidden="true" />
                   <h3 id="section-warnings-heading" className="text-lg font-bold text-[#111111]">
-                    Warnings ({actionPlan.warningItems.length})
+                    Recommended Improvements ({actionPlan.warningItems.length})
                   </h3>
                 </div>
                 <p className="text-xs text-[#52524E]">
-                  Your website works right now, but resolving these items will improve security,
-                  speed, and email reliability.
+                  Your site is working right now, but taking care of these items will make your
+                  connection and email setup more reliable.
                 </p>
                 <div className="space-y-3">
                   {actionPlan.warningItems.map((item) => (
@@ -534,7 +540,7 @@ export const ResultDrawer = memo(function ResultDrawer({
                 <div className="flex items-center gap-2">
                   <HelpCircle className="h-5 w-5 shrink-0 text-[#52524E]" aria-hidden="true" />
                   <h3 id="section-unavailable-heading" className="text-lg font-bold text-[#111111]">
-                    Could Not Verify ({actionPlan.unavailableItems.length})
+                    Could Not Verify Automatically ({actionPlan.unavailableItems.length})
                   </h3>
                 </div>
                 <div className="space-y-2.5">
@@ -547,23 +553,26 @@ export const ResultDrawer = memo(function ResultDrawer({
                         <span className="font-mono text-[11px] font-semibold uppercase text-[#52524E]">
                           {item.category}
                         </span>
-                        <StatusPill status="UNAVAILABLE" />
+                        <StatusPill status="UNAVAILABLE" label={item.actionNeeded} />
                       </div>
                       <h4 className="mt-1.5 text-sm font-bold text-[#111111]">{item.title}</h4>
-                      <p className="mt-1 text-xs leading-relaxed text-[#2A2A28]">{item.fix}</p>
+                      <p className="mt-1 text-xs leading-relaxed text-[#2A2A28]">{item.description}</p>
+                      <p className="mt-1.5 text-xs font-medium leading-relaxed text-[#111111]">
+                        {item.fix}
+                      </p>
                     </div>
                   ))}
                 </div>
               </section>
             )}
 
-            {/* 3. PASSED CHECKS (Third) */}
+            {/* 3. WHAT IS WORKING WELL */}
             {actionPlan.passedItems.length > 0 && (
               <section aria-labelledby="section-passed-heading" className="space-y-3">
                 <div className="flex items-center gap-2">
-                  <CheckCircle2 className="h-5 w-5 shrink-0 text-[#111111]" aria-hidden="true" />
+                  <CheckCircle2 className="h-5 w-5 shrink-0 text-[#3F7A00]" aria-hidden="true" />
                   <h3 id="section-passed-heading" className="text-lg font-bold text-[#111111]">
-                    Passed Checks ({actionPlan.passedItems.length})
+                    What Is Working Well ({actionPlan.passedItems.length})
                   </h3>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -576,7 +585,7 @@ export const ResultDrawer = memo(function ResultDrawer({
                         <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#52524E]">
                           {item.category}
                         </span>
-                        <StatusPill status="PASS" label="PASSED" />
+                        <StatusPill status="PASS" label="GOOD" compact />
                       </div>
                       <h4 className="mt-2 text-sm font-bold leading-snug text-[#111111]">
                         {item.title}
@@ -585,6 +594,34 @@ export const ResultDrawer = memo(function ResultDrawer({
                         {item.description}
                       </p>
                     </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* 4. OPTIONAL SECURITY ENHANCEMENTS (Calm, Non-Alarmist) */}
+            {actionPlan.optionalItems.length > 0 && (
+              <section aria-labelledby="section-optional-heading" className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <HelpCircle className="h-5 w-5 shrink-0 text-[#52524E]" aria-hidden="true" />
+                  <h3 id="section-optional-heading" className="text-lg font-bold text-[#111111]">
+                    Optional Security Enhancements ({actionPlan.optionalItems.length})
+                  </h3>
+                </div>
+                <p className="text-xs text-[#52524E]">
+                  No urgent action is required. These are extra hardening settings many websites
+                  skip, listed here in case you or your developer want added protection later.
+                </p>
+                <div className="space-y-3">
+                  {actionPlan.optionalItems.map((item) => (
+                    <IssueCard
+                      key={item.id}
+                      domain={result.domain}
+                      item={item}
+                      copiedId={copiedIssueId}
+                      onShare={handleShareIssue}
+                      onInspectTech={handleInspectTech}
+                    />
                   ))}
                 </div>
               </section>

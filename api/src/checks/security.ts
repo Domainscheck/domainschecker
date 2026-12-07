@@ -455,13 +455,7 @@ export async function checkSecurity(domain: string): Promise<SecurityCheckResult
             !threat.loaded
           ) {
             status = 'UNAVAILABLE';
-          } else if (
-            dnsbl.status === 'WARN' ||
-            !dnssec.hasDsRecord ||
-            caaRecords.length === 0 ||
-            !hsts.present ||
-            httpHeaders.missing.length > 0
-          ) {
+          } else if (dnsbl.status === 'WARN') {
             status = 'WARN';
           }
 

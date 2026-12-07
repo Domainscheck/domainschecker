@@ -8,7 +8,6 @@ import {
   type KeyboardEvent,
 } from 'react';
 import {
-  AlertCircle,
   AlertTriangle,
   ArrowRight,
   ArrowUpDown,
@@ -213,17 +212,11 @@ function formatSslMeta(ssl: DomainDiagnosticResult['ssl']): string {
 function formatSecurityMeta(sec: DomainDiagnosticResult['security']): string {
   if (sec.dnsbl && sec.dnsbl.hits.length > 0) {
     const count = sec.dnsbl.hits.length;
-    return count === 1 ? '1 blacklist hit' : `${count} blacklist hits`;
+    return count === 1 ? 'Email IP on blacklist' : `${count} blacklist hits`;
   }
-  if (sec.threatIntel.listed) return 'Threat list hit';
-  if (!sec.hsts.present && !sec.dnssec.hasDsRecord) return 'No HSTS · No DNSSEC';
-  if (!sec.hsts.present) return 'HSTS missing';
-  if (!sec.dnssec.hasDsRecord) return 'No DNSSEC';
-  if (sec.httpHeaders && sec.httpHeaders.missing.length > 0) {
-    const n = sec.httpHeaders.missing.length;
-    return `${n} ${n === 1 ? 'header' : 'headers'} missing`;
-  }
-  return 'DNSSEC · HSTS';
+  if (sec.threatIntel.listed) return 'Flagged on threat list';
+  if (sec.status === 'UNAVAILABLE') return 'Check unavailable';
+  return 'Clean reputation';
 }
 
 function formatRdapMeta(rdap: DomainDiagnosticResult['rdap']): string {
@@ -260,9 +253,24 @@ function getRowFindings(row: DomainDiagnosticResult): RowFinding[] {
   const findings: RowFinding[] = [];
 
   if (row.emailAuth.status === 'FAIL' || row.emailAuth.status === 'WARN') {
+    let label = 'Email auth needs review';
+    if (row.emailAuth.spf.loopDetected) label = 'Email sender rule loop';
+    else if (row.emailAuth.spf.lookupCount > row.emailAuth.spf.maxLookups) {
+      label = `SPF over 10-service limit`;
+    } else if (!row.emailAuth.spf.record && row.emailAuth.dmarc.policy === 'missing') {
+      label = 'No email spam protection';
+    } else if (!row.emailAuth.spf.record) {
+      label = 'Missing email sender rule';
+    } else if (row.emailAuth.dmarc.policy === 'missing') {
+      label = 'Missing anti-spoofing rule';
+    } else if (row.emailAuth.dmarc.policy === 'none') {
+      label = 'Email protection monitor-only';
+    } else if (row.emailAuth.spf.lookupCount >= 9) {
+      label = `Email rule near 10-limit`;
+    }
     findings.push({
       severity: row.emailAuth.status,
-      label: formatEmailMeta(row.emailAuth),
+      label,
       tab: 'email',
     });
   }
@@ -271,7 +279,9 @@ function getRowFindings(row: DomainDiagnosticResult): RowFinding[] {
     const sslText = formatSslMeta(row.ssl);
     findings.push({
       severity: row.ssl.status,
-      label: sslText.toLowerCase().startsWith('ssl') ? sslText : `SSL ${sslText.toLowerCase()}`,
+      label: sslText.toLowerCase().startsWith('ssl')
+        ? sslText
+        : `HTTPS ${sslText.toLowerCase()}`,
       tab: 'ssl',
     });
   }
@@ -285,9 +295,13 @@ function getRowFindings(row: DomainDiagnosticResult): RowFinding[] {
   }
 
   if (row.redirect.status === 'FAIL' || row.redirect.status === 'WARN') {
+    const redirectLabel =
+      row.redirect.finalStatusCode === 403
+        ? 'Firewall blocked check (403)'
+        : formatRedirectMeta(row.redirect);
     findings.push({
       severity: row.redirect.status,
-      label: formatRedirectMeta(row.redirect),
+      label: redirectLabel,
       tab: 'redirect',
     });
   }
@@ -399,37 +413,40 @@ const SingleSiteReport = memo(function SingleSiteReport({
     tab: DrawerTab;
   }> = [
     {
-      label: 'DNS & Mail',
+      label: 'Website Connection',
       status: result.dns.status,
       detail: formatDnsMeta(result.dns),
       tab: 'dns',
     },
     {
-      label: 'Email Auth',
+      label: 'Email Delivery',
       status: result.emailAuth.status,
-      detail: formatEmailMeta(result.emailAuth),
+      detail:
+        result.emailAuth.status === 'PASS'
+          ? 'Protected (SPF & DMARC)'
+          : formatEmailMeta(result.emailAuth),
       tab: 'email',
     },
     {
-      label: 'SSL / TLS',
+      label: 'HTTPS Lock',
       status: result.ssl.status,
       detail: formatSslMeta(result.ssl),
       tab: 'ssl',
     },
     {
-      label: 'Security',
+      label: 'Safety & Blocklists',
       status: result.security.status,
       detail: formatSecurityMeta(result.security),
       tab: 'security',
     },
     {
-      label: 'Expiry',
+      label: 'Domain Renewal',
       status: result.rdap.status,
       detail: formatRdapMeta(result.rdap),
       tab: 'rdap',
     },
     {
-      label: 'Redirects',
+      label: 'Address Redirects',
       status: result.redirect.status,
       detail: formatRedirectMeta(result.redirect),
       tab: 'redirect',
@@ -465,44 +482,103 @@ const SingleSiteReport = memo(function SingleSiteReport({
               onClick={() => onOpenReport(result)}
               className="brutal-btn brutal-btn-primary h-10 px-4 text-xs uppercase tracking-wide"
             >
-              <span>{topProblems.length > 0 ? 'Open Report & Fixes' : 'Open Full Report'}</span>
+              <span>{topProblems.length > 0 ? 'Full Fix Guide' : 'Full Report'}</span>
               <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
             </button>
           </div>
         </div>
 
-        {/* Top Findings List */}
-        {topProblems.length > 0 ? (
-          <ul className="mt-4 space-y-2 border-t-2 border-[#111111]/10 pt-4">
-            {topProblems.map((item) => (
-              <li key={item.id} className="flex items-start gap-2.5 text-sm">
-                {item.severity === 'FAIL' ? (
-                  <AlertCircle
-                    className="mt-0.5 h-4 w-4 shrink-0 text-[#FF4D4D]"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <AlertTriangle
-                    className="mt-0.5 h-4 w-4 shrink-0 text-[#B8860B]"
-                    aria-hidden="true"
-                  />
-                )}
-                <span className="min-w-0 leading-snug text-[#111111]">
-                  <strong>{item.category}:</strong> {item.title}
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          result.overallStatus === 'PASS' && (
-            <div className="mt-4 flex items-center gap-2 border-t-2 border-[#111111]/10 pt-4 text-sm font-medium text-[#111111]">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#111111]" aria-hidden="true" />
-              <span>All 6 checks passed with no critical issues or warnings.</span>
+        {/* 1. WHAT NEEDS YOUR ATTENTION (Plain-English Issues + Exact Next Step) */}
+        {topProblems.length > 0 && (
+          <div className="mt-5 space-y-2.5 border-t-2 border-[#111111]/10 pt-5">
+            <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#111111]">
+              What needs your attention ({plan.criticalCount + plan.warningCount})
             </div>
-          )
+            <div className="space-y-2.5">
+              {topProblems.map((item) => (
+                <div
+                  key={item.id}
+                  className={`border-2 border-[#111111] bg-white p-3.5 sm:p-4 ${
+                    item.severity === 'FAIL'
+                      ? 'border-l-[5px] border-l-[#FF4D4D]'
+                      : 'border-l-[5px] border-l-[#FFD026]'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusPill status={item.severity} label={item.actionNeeded} compact />
+                      <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#52524E]">
+                        {item.category}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onOpenReport(result, item.tab)}
+                      className="inline-flex cursor-pointer items-center gap-1 font-mono text-[11px] font-bold text-[#111111] underline decoration-2 underline-offset-4 hover:bg-[#B7F52A]"
+                    >
+                      <span>Step-by-step fix</span>
+                      <ArrowRight className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    </button>
+                  </div>
+                  <h3 className="mt-2 text-sm font-bold leading-snug text-[#111111] sm:text-base">
+                    {item.title}
+                  </h3>
+                  <p className="mt-1 text-xs leading-relaxed text-[#2A2A28] sm:text-sm">
+                    <strong className="font-semibold text-[#111111]">Why it matters:</strong>{' '}
+                    {item.impact}
+                  </p>
+                  <p className="mt-1.5 text-xs leading-relaxed text-[#111111] sm:text-sm">
+                    <strong className="font-semibold">What to do next:</strong> {item.fix}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
         )}
 
-        {/* Clean 6-Check Summary Grid (Click Any Card to Open Report) */}
+        {/* 2. WHAT IS WORKING WELL (Reassuring Plain-English Checklist) */}
+        {plan.passedItems.length > 0 && (
+          <div className="mt-5 border-t-2 border-[#111111]/10 pt-5">
+            <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#111111]">
+              What is working well ({plan.passedItems.length})
+            </div>
+            <ul className="mt-2.5 grid gap-2 sm:grid-cols-2">
+              {plan.passedItems.map((item) => (
+                <li
+                  key={item.id}
+                  className="flex items-start gap-2 border border-[#111111]/15 bg-[#F7F6F2] px-3 py-2 text-xs leading-snug text-[#111111] sm:text-sm"
+                >
+                  <CheckCircle2
+                    className="mt-0.5 h-4 w-4 shrink-0 text-[#3F7A00]"
+                    aria-hidden="true"
+                  />
+                  <span>{item.title}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {/* 3. OPTIONAL SECURITY ENHANCEMENTS (Calm, Non-Alarmist) */}
+        {plan.optionalItems.length > 0 && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border border-[#111111]/20 bg-[#F7F6F2] px-3.5 py-2.5 text-xs text-[#2A2A28]">
+            <span>
+              <strong className="font-semibold text-[#111111]">
+                Optional hardening (no urgent action required):
+              </strong>{' '}
+              {plan.optionalItems[0]!.title}.
+            </span>
+            <button
+              type="button"
+              onClick={() => onOpenReport(result)}
+              className="cursor-pointer font-mono text-[11px] font-bold text-[#111111] underline decoration-2 underline-offset-4 hover:bg-[#B7F52A]"
+            >
+              View details
+            </button>
+          </div>
+        )}
+
+        {/* 6-Area Quick Health Strip (Click Any Card for Technical Records) */}
         <div className="mt-5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           {checkCards.map((card) => (
             <button
@@ -521,12 +597,15 @@ const SingleSiteReport = memo(function SingleSiteReport({
             </button>
           ))}
         </div>
+
+        {/* Honest Scope Note */}
+        <p className="mt-4 text-[11px] leading-relaxed text-[#52524E]">{plan.scopeNote}</p>
       </div>
 
       {/* Clean Single Export Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t-2 border-[#111111] bg-[#F7F6F2] px-5 py-3">
         <span className="font-mono text-[11px] text-[#52524E]">
-          Click any check above for step-by-step fixes and technical records.
+          Click any check card above to inspect raw technical records.
         </span>
         <div className="flex flex-wrap items-center gap-2">
           <button

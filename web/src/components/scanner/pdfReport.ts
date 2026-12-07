@@ -83,9 +83,9 @@ export function buildAuditPrintHtml(
                       <strong style="font-size:13px;color:#111111;">${escapeHtml(item.title)}</strong>
                       ${statusBadgeHtml(item.severity)}
                     </div>
-                    <div style="margin-top:4px;font-size:11.5px;color:#2A2A28;"><strong>What is wrong:</strong> ${escapeHtml(item.description)}</div>
-                    <div style="margin-top:3px;font-size:11.5px;color:#2A2A28;"><strong>Impact:</strong> ${escapeHtml(item.impact)}</div>
-                    <div style="margin-top:6px;padding:7px 9px;background:#F7F6F2;border:1px solid #111111;font-size:11.5px;color:#111111;"><strong>Recommended fix:</strong> ${escapeHtml(item.fix)}</div>
+                    <div style="margin-top:4px;font-size:11.5px;color:#2A2A28;"><strong>What this means:</strong> ${escapeHtml(item.description)}</div>
+                    <div style="margin-top:3px;font-size:11.5px;color:#2A2A28;"><strong>Why it matters:</strong> ${escapeHtml(item.impact)}</div>
+                    <div style="margin-top:6px;padding:7px 9px;background:#F7F6F2;border:1px solid #111111;font-size:11.5px;color:#111111;"><strong>What to do next:</strong> ${escapeHtml(item.fix)}</div>
                     ${tech}
                   </div>
                 `;
