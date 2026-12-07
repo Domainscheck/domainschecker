@@ -474,9 +474,9 @@ export default function BulkScanner({
   apiBaseUrl,
   waitlistWebhookUrl,
   turnstileSiteKey,
-  placeholder = 'Paste up to 10 client domains (one per line or comma-separated)\nexample.com\nstripe.com\ncloudflare.com',
+  placeholder = 'yourdomain.com\nshop.yourdomain.com\nmail.yourdomain.com',
   sampleDomains = DEFAULT_SAMPLES,
-  ctaLabel = 'AUDIT DOMAINS NOW',
+  ctaLabel = 'RUN HEALTH CHECK',
 }: BulkScannerProps) {
   const rawApiBase = apiBaseUrl ?? (import.meta.env.PUBLIC_API_URL as string | undefined);
   const resolvedApiBase = (
@@ -867,7 +867,7 @@ export default function BulkScanner({
               htmlFor="bulk-domain-input"
               className="font-mono text-xs font-bold uppercase tracking-wider text-[#111111]"
             >
-              CLIENT OR PROSPECT DOMAINS (FREE: UP TO {MAX_FREE_DOMAINS})
+              DOMAINS TO CHECK
             </label>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -955,13 +955,13 @@ export default function BulkScanner({
           </div>
 
           <div className="font-mono text-[11px] text-[#52524E]">
-            Free: up to 10 domains/run. Need 25 to 150+ domains, automated Diff Alerts, or unbranded
-            client reports?{' '}
+            Up to {MAX_FREE_DOMAINS} domains per scan (one per line or comma-separated). Need 25 to
+            150+ monitored domains or unbranded PDF reports?{' '}
             <a
               href="/domain-monitoring"
               className="font-bold text-[#111111] underline decoration-2 underline-offset-4 hover:bg-[#B7F52A]"
             >
-              Join the waitlist
+              View plans
             </a>
             .
           </div>
