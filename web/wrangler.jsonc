@@ -2,6 +2,12 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "domainschecker-web",
   "compatibility_date": "2026-12-07",
+  "routes": [
+    {
+      "pattern": "domainschecker.net",
+      "custom_domain": true
+    }
+  ],
   "assets": {
     "directory": "./dist",
     "html_handling": "drop-trailing-slash",
