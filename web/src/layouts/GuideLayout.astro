@@ -1,0 +1,254 @@
+---
+import BaseLayout from './BaseLayout.astro';
+import { GUIDES, type GuideMeta } from '../data/guides';
+import type { FaqEntry } from '../components/SEOHead.astro';
+
+export interface GuideSource {
+  label: string;
+  url: string;
+}
+
+interface Props {
+  guide: GuideMeta;
+  seoTitle: string;
+  seoDescription: string;
+  keyTakeaways: readonly string[];
+  sources: readonly GuideSource[];
+  faqs?: readonly FaqEntry[];
+  figureCaption: string;
+}
+
+const {
+  guide,
+  seoTitle,
+  seoDescription,
+  keyTakeaways,
+  sources,
+  faqs = [],
+  figureCaption,
+} = Astro.props;
+
+const relatedGuides = GUIDES.filter((g) => g.slug !== guide.slug);
+---
+
+<BaseLayout
+  activePath={guide.path}
+  title={seoTitle}
+  description={seoDescription}
+  canonicalPath={guide.path}
+  schemaType="article"
+  articleMeta={{
+    headline: guide.title,
+    datePublished: guide.datePublished,
+    dateModified: guide.dateModified,
+    section: guide.topic,
+  }}
+  faqs={faqs}
+  breadcrumbs={[
+    { name: 'Home', path: '/' },
+    { name: 'Guides', path: '/guides' },
+    { name: guide.shortTitle, path: guide.path },
+  ]}
+>
+  <article class="mx-auto max-w-4xl">
+    <!-- Breadcrumb Trail -->
+    <nav aria-label="Breadcrumb" class="mb-4 font-mono text-xs text-[#52524E]">
+      <ol class="flex flex-wrap items-center gap-1.5">
+        <li>
+          <a href="/" class="hover:text-[#111111] hover:underline">Home</a>
+        </li>
+        <li aria-hidden="true">/</li>
+        <li>
+          <a href="/guides" class="hover:text-[#111111] hover:underline">Guides</a>
+        </li>
+        <li aria-hidden="true">/</li>
+        <li class="font-semibold text-[#111111]" aria-current="page">{guide.shortTitle}</li>
+      </ol>
+    </nav>
+
+    <!-- Article Header -->
+    <header class="brutal-card p-6 sm:p-8">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="brutal-badge status-PASS">{guide.topic}</span>
+        <span class="brutal-badge bg-white">{guide.readTime}</span>
+        <span class="font-mono text-xs text-[#52524E]">Updated {guide.dateModified}</span>
+      </div>
+      <h1 class="mt-4 text-3xl leading-[1.1] sm:text-4xl lg:text-5xl">
+        {guide.title}
+      </h1>
+      <p class="mt-3 text-base leading-relaxed text-[#2A2A28] sm:text-lg">
+        {guide.description}
+      </p>
+
+      <div class="mt-5 flex flex-wrap items-center justify-between gap-3 border-t-2 border-[#111111]/15 pt-4">
+        <div class="font-mono text-xs text-[#52524E]">
+          By <a href="/about" class="font-semibold text-[#111111] underline">domainschecker.net Editorial Team</a>
+        </div>
+        <a
+          href={guide.relatedToolPath}
+          class="brutal-btn brutal-btn-primary h-9 px-4 text-xs uppercase"
+        >
+          {guide.relatedToolLabel} &rarr;
+        </a>
+      </div>
+    </header>
+
+    <!-- Key Takeaways Box -->
+    <section
+      aria-label="Key takeaways"
+      class="mt-6 border-2 border-[#111111] bg-[#B7F52A]/20 p-5 sm:p-6"
+    >
+      <div class="font-mono text-xs font-bold uppercase tracking-wider text-[#111111]">
+        Quick Summary
+      </div>
+      <ul class="mt-3 space-y-2 text-sm leading-relaxed text-[#111111]">
+        {
+          keyTakeaways.map((point) => (
+            <li class="flex items-start gap-2.5">
+              <span class="mt-2 inline-block h-2 w-2 shrink-0 bg-[#111111]" />
+              <span>{point}</span>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
+    <!-- Visual Diagram -->
+    <figure class="brutal-card mt-6 overflow-hidden">
+      <div class="bg-[#F7F6F2] p-3 sm:p-5">
+        <img
+          src={guide.imagePath}
+          alt={guide.imageAlt}
+          width="960"
+          height="420"
+          loading="eager"
+          decoding="async"
+          class="h-auto w-full border-2 border-[#111111] bg-white"
+        />
+      </div>
+      <figcaption class="border-t-2 border-[#111111] bg-white px-4 py-3 font-mono text-xs text-[#52524E]">
+        {figureCaption}
+      </figcaption>
+    </figure>
+
+    <!-- Main Editorial Body -->
+    <div class="brutal-card mt-6 space-y-8 p-6 text-[15px] leading-relaxed text-[#2A2A28] sm:p-8 sm:text-base">
+      <slot />
+    </div>
+
+    <!-- Contextual Tool Callout -->
+    <section class="brutal-card-dark mt-6 p-6 sm:p-8">
+      <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <span class="inline-flex h-5 items-center border border-[#B7F52A] bg-[#B7F52A] px-2 font-mono text-[10px] font-bold uppercase text-[#111111]">
+            FREE INSTANT CHECK
+          </span>
+          <h2 class="mt-2 text-xl text-white sm:text-2xl">
+            Verify your fix right now
+          </h2>
+          <p class="mt-1 text-sm text-[#E5E5E0]/85">
+            Run a live scan on 1 to 25 websites with plain-English results and zero sign-up.
+          </p>
+        </div>
+        <a
+          href={guide.relatedToolPath}
+          class="brutal-btn brutal-btn-primary h-11 shrink-0 px-5 text-xs uppercase"
+        >
+          {guide.relatedToolLabel} &rarr;
+        </a>
+      </div>
+    </section>
+
+    <!-- Optional FAQ Section matching FAQPage Schema -->
+    {
+      faqs.length > 0 && (
+        <section class="brutal-card mt-6 p-6 sm:p-8" aria-label="Frequently asked questions">
+          <div class="font-mono text-xs font-semibold uppercase tracking-widest text-[#52524E]">
+            COMMON QUESTIONS
+          </div>
+          <h2 class="mt-1 text-2xl">Frequently Asked Questions</h2>
+          <div class="mt-4 space-y-3">
+            {faqs.map((faq, idx) => (
+              <details
+                class="brutal-faq border-2 border-[#111111] bg-[#F7F6F2] open:bg-white"
+                open={idx === 0}
+              >
+                <summary class="flex cursor-pointer items-center justify-between gap-4 px-4 py-3.5 font-display text-base font-bold text-[#111111]">
+                  <span>{faq.question}</span>
+                  <span
+                    class="faq-plus flex h-6 w-6 shrink-0 items-center justify-center border-2 border-[#111111] bg-[#B7F52A] font-mono text-sm leading-none transition-transform"
+                    aria-hidden="true"
+                  >
+                    +
+                  </span>
+                </summary>
+                <div class="border-t-2 border-[#111111] px-4 py-3.5 text-sm leading-relaxed text-[#2A2A28]">
+                  {faq.answer}
+                </div>
+              </details>
+            ))}
+          </div>
+        </section>
+      )
+    }
+
+    <!-- Authoritative External Sources -->
+    <section class="brutal-card mt-6 p-6" aria-label="Official references and sources">
+      <h2 class="text-lg font-bold">Official Standards &amp; References</h2>
+      <p class="mt-1 text-xs text-[#52524E]">
+        Every recommendation in this guide is cross-checked against published internet standards and
+        provider documentation.
+      </p>
+      <ul class="mt-3 space-y-1.5 text-sm">
+        {
+          sources.map((src) => (
+            <li>
+              <a
+                href={src.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="font-medium text-[#111111] underline decoration-2 underline-offset-4 hover:bg-[#B7F52A]"
+              >
+                {src.label}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
+    <!-- Related Guides -->
+    <section class="brutal-card mt-6 p-6" aria-label="Related troubleshooting guides">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-xl font-bold">More Website Health Guides</h2>
+        <a
+          href="/guides"
+          class="font-mono text-xs font-semibold underline decoration-2 underline-offset-4 hover:bg-[#B7F52A]"
+        >
+          View all guides &rarr;
+        </a>
+      </div>
+      <div class="mt-4 grid gap-3 sm:grid-cols-3">
+        {
+          relatedGuides.map((rel) => (
+            <a
+              href={rel.path}
+              class="flex flex-col justify-between border-2 border-[#111111] bg-[#F7F6F2] p-4 transition-colors hover:bg-white"
+            >
+              <div>
+                <span class="brutal-badge bg-white">{rel.topic}</span>
+                <h3 class="mt-2.5 text-base font-bold leading-snug text-[#111111]">
+                  {rel.shortTitle}
+                </h3>
+                <p class="mt-1.5 text-xs leading-relaxed text-[#52524E]">{rel.description}</p>
+              </div>
+              <span class="mt-3 font-mono text-xs font-semibold text-[#111111]">
+                Read guide &rarr;
+              </span>
+            </a>
+          ))
+        }
+      </div>
+    </section>
+  </article>
+</BaseLayout>

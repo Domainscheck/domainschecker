@@ -11,6 +11,7 @@
 /redirect /domain-redirect-checker 301
 /redirects /domain-redirect-checker 301
 /monitoring /domain-monitoring 301
+/blog /guides 301
 /bulk-dns-checker/ /bulk-dns-checker 301
 /bulk-ssl-checker/ /bulk-ssl-checker 301
 /bulk-spf-dmarc-checker/ /bulk-spf-dmarc-checker 301
@@ -18,3 +19,7 @@
 /domain-redirect-checker/ /domain-redirect-checker 301
 /mxtoolbox-alternative/ /mxtoolbox-alternative 301
 /domain-monitoring/ /domain-monitoring 301
+/guides/ /guides 301
+/about/ /about 301
+/privacy/ /privacy 301
+/contact/ /contact 301

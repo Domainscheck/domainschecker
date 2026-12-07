@@ -12,12 +12,19 @@
 - https://domainschecker.net/mxtoolbox-alternative : Ad-free MXToolbox Alternative comparison and bulk domain health workflow
 - https://domainschecker.net/domain-monitoring : Daily Automated Domain Monitoring Service ($9/month Early Access waitlist)
 
+## Troubleshooting Guides
+- https://domainschecker.net/guides : Website Health and Troubleshooting Guides hub
+- https://domainschecker.net/guides/fix-spf-too-many-dns-lookups : How to Fix SPF Too Many DNS Lookups (10-Lookup Limit Guide)
+- https://domainschecker.net/guides/dmarc-policy-guide : DMARC Explained: p=none vs p=quarantine vs p=reject
+- https://domainschecker.net/guides/fix-ssl-certificate-errors : How to Fix Common SSL Certificate Errors (Expired, Mismatch & Chain)
+- https://domainschecker.net/guides/fix-too-many-redirects : How to Fix ERR_TOO_MANY_REDIRECTS on WordPress & Cloudflare
+
+## Site Information
+- https://domainschecker.net/about : About domainschecker.net and verification standards
+- https://domainschecker.net/privacy : Privacy Policy
+- https://domainschecker.net/contact : Contact and support
+
 ## Public Check Endpoint
 - Single-domain JSON check:
   `GET https://api.domainschecker.net/api/v1/check?domain=example.com`
   Returns live results across all 6 health checks (DNS and PTR, SPF and DMARC, SSL, security, domain expiry, and redirects).
-
-## Accuracy Standards
-- Live checks only. No guessed or placeholder results.
-- DKIM is marked as informational because it requires a private email selector name.
-- When a registry or server does not respond or hides data, the result is marked Unavailable with a clear explanation.

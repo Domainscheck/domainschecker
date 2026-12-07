@@ -1,0 +1,94 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+---
+
+<BaseLayout
+  activePath="/about"
+  title="About domainschecker.net | Free Website Health Tools"
+  description="Learn why we built domainschecker.net, how our live website health checks work, and our commitment to plain-English explanations and accurate results."
+  canonicalPath="/about"
+  schemaType="page"
+  breadcrumbs={[
+    { name: 'Home', path: '/' },
+    { name: 'About', path: '/about' },
+  ]}
+>
+  <article class="mx-auto max-w-4xl space-y-6">
+    <header class="brutal-card p-6 sm:p-8">
+      <span class="brutal-badge status-PASS">ABOUT US</span>
+      <h1 class="mt-3 text-3xl leading-[1.08] sm:text-5xl">
+        Making Website Health Clear for Everyone
+      </h1>
+      <p class="mt-3 text-base leading-relaxed text-[#2A2A28]">
+        domainschecker.net was built to solve a simple frustration: checking whether a website is
+        healthy should not require jumping between six confusing technical tools or paying enterprise
+        prices.
+      </p>
+    </header>
+
+    <section class="brutal-card space-y-4 p-6 sm:p-8">
+      <h2 class="text-2xl">Why We Built This Tool</h2>
+      <p class="text-sm leading-relaxed text-[#2A2A28] sm:text-[15px]">
+        Whether you run a WordPress blog, an online store, a small business site, or manage dozens
+        of client websites at an agency, the same silent problems cause outages and lost trust:
+        expired SSL certificates, email rules that accidentally exceed the 10-lookup SPF limit,
+        broken HTTPS redirects, or forgotten domain renewals.
+      </p>
+      <p class="text-sm leading-relaxed text-[#2A2A28] sm:text-[15px]">
+        Most older lookup tools were designed strictly for network engineers. They show raw codes
+        without explaining what is actually broken or what to do next. We built domainschecker.net
+        to give website owners plain-English answers and step-by-step fixes while keeping every exact
+        DNS, SSL, and email record ready for developers.
+      </p>
+    </section>
+
+    <section class="brutal-card space-y-4 p-6 sm:p-8">
+      <h2 class="text-2xl">How Our Checks and Guides Are Maintained</h2>
+      <ul class="space-y-3 text-sm leading-relaxed text-[#2A2A28] sm:text-[15px]">
+        <li class="flex items-start gap-2.5">
+          <span class="mt-2 inline-block h-2 w-2 shrink-0 bg-[#111111]" />
+          <span>
+            <strong class="text-[#111111]">Live public verification:</strong> Every scan checks real,
+            live public domain, certificate, and website records based on open internet standards
+            (including IETF RFCs for DNS, SPF, DMARC, TLS, and HTTP).
+          </span>
+        </li>
+        <li class="flex items-start gap-2.5">
+          <span class="mt-2 inline-block h-2 w-2 shrink-0 bg-[#111111]" />
+          <span>
+            <strong class="text-[#111111]">No guessing or fake alerts:</strong> When a domain
+            registry hides an expiration date or an email provider uses a private DKIM selector, we
+            tell you honestly rather than fabricating a pass or fail result.
+          </span>
+        </li>
+        <li class="flex items-start gap-2.5">
+          <span class="mt-2 inline-block h-2 w-2 shrink-0 bg-[#111111]" />
+          <span>
+            <strong class="text-[#111111]">Editorial accuracy:</strong> Our troubleshooting guides
+            are written for clarity and verified against official standards and provider
+            documentation (such as Google Workspace, Cloudflare, Let's Encrypt, and MDN).
+          </span>
+        </li>
+      </ul>
+    </section>
+
+    <section class="brutal-card p-6 sm:p-8">
+      <h2 class="text-2xl">Start Checking or Get in Touch</h2>
+      <p class="mt-2 text-sm leading-relaxed text-[#2A2A28] sm:text-[15px]">
+        Have a question about a result, spotted an error in one of our guides, or want to suggest a
+        new check? We read every message.
+      </p>
+      <div class="mt-5 flex flex-wrap gap-3">
+        <a href="/" class="brutal-btn brutal-btn-primary h-10 px-5 text-xs uppercase">
+          Run a Free Website Check &rarr;
+        </a>
+        <a href="/guides" class="brutal-btn brutal-btn-secondary h-10 px-4 text-xs uppercase">
+          Browse Troubleshooting Guides
+        </a>
+        <a href="/contact" class="brutal-btn brutal-btn-secondary h-10 px-4 text-xs uppercase">
+          Contact Us
+        </a>
+      </div>
+    </section>
+  </article>
+</BaseLayout>

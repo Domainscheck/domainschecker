@@ -17,6 +17,7 @@ interface Props extends SEOProps {
 }
 
 const { activePath, ...seoProps } = Astro.props;
+const isGuidesActive = activePath === '/guides' || activePath.startsWith('/guides/');
 ---
 
 <!doctype html>
@@ -32,7 +33,7 @@ const { activePath, ...seoProps } = Astro.props;
       transition:animate="none"
       class="sticky top-0 z-40 border-b-2 border-[#111111] bg-[#F7F6F2]"
     >
-      <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+      <div class="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
         <a
           href="/"
           class="group inline-flex shrink-0 items-center gap-2.5 focus:outline-none"
@@ -54,9 +55,9 @@ const { activePath, ...seoProps } = Astro.props;
         </a>
 
         <!-- Desktop Cross-Linked Nav -->
-        <nav aria-label="Primary website health tools" class="hidden items-center gap-1.5 lg:flex">
+        <nav aria-label="Primary website health tools" class="hidden items-center gap-1.5 xl:flex">
           {
-            TOOL_ROUTES.map((route) => {
+            TOOL_ROUTES.filter((r) => r.path !== '/domain-monitoring').map((route) => {
               const isActive = activePath === route.path;
               return (
                 <a
@@ -65,9 +66,7 @@ const { activePath, ...seoProps } = Astro.props;
                   class={`inline-flex h-9 items-center justify-center whitespace-nowrap border-2 border-[#111111] px-2.5 font-mono text-xs font-semibold leading-none transition-colors duration-150 ${
                     isActive
                       ? 'bg-[#B7F52A] text-[#111111] shadow-[2px_2px_0px_#111111]'
-                      : route.path === '/domain-monitoring'
-                        ? 'bg-[#111111] text-[#B7F52A] hover:bg-[#2A2A28]'
-                        : 'bg-white text-[#111111] hover:bg-[#FFD026]/35'
+                      : 'bg-white text-[#111111] hover:bg-[#FFD026]/35'
                   }`}
                 >
                   {route.shortLabel}
@@ -75,14 +74,36 @@ const { activePath, ...seoProps } = Astro.props;
               );
             })
           }
+          <a
+            href="/guides"
+            aria-current={isGuidesActive ? 'page' : undefined}
+            class={`inline-flex h-9 items-center justify-center whitespace-nowrap border-2 border-[#111111] px-2.5 font-mono text-xs font-semibold leading-none transition-colors duration-150 ${
+              isGuidesActive
+                ? 'bg-[#B7F52A] text-[#111111] shadow-[2px_2px_0px_#111111]'
+                : 'bg-white text-[#111111] hover:bg-[#FFD026]/35'
+            }`}
+          >
+            Guides
+          </a>
+          <a
+            href="/domain-monitoring"
+            aria-current={activePath === '/domain-monitoring' ? 'page' : undefined}
+            class={`inline-flex h-9 items-center justify-center whitespace-nowrap border-2 border-[#111111] px-2.5 font-mono text-xs font-semibold leading-none transition-colors duration-150 ${
+              activePath === '/domain-monitoring'
+                ? 'bg-[#B7F52A] text-[#111111] shadow-[2px_2px_0px_#111111]'
+                : 'bg-[#111111] text-[#B7F52A] hover:bg-[#2A2A28]'
+            }`}
+          >
+            Monitoring
+          </a>
         </nav>
 
-        <!-- Zero-JS Mobile Menu (<details>) -->
-        <details class="relative lg:hidden">
+        <!-- Zero-JS Mobile & Tablet Menu (<details>) -->
+        <details class="relative xl:hidden">
           <summary
             class="inline-flex h-9 cursor-pointer list-none items-center justify-center border-2 border-[#111111] bg-white px-3 font-mono text-xs font-semibold uppercase leading-none shadow-[2px_2px_0px_#111111]"
           >
-            TOOLS [8]
+            MENU
           </summary>
           <div
             class="absolute right-0 mt-2 w-64 border-2 border-[#111111] bg-white p-2 shadow-[4px_4px_0px_#111111]"
@@ -105,6 +126,16 @@ const { activePath, ...seoProps } = Astro.props;
                   );
                 })
               }
+              <a
+                href="/guides"
+                aria-current={isGuidesActive ? 'page' : undefined}
+                class={`flex h-9 items-center justify-between border-2 border-[#111111] px-2.5 font-mono text-xs font-semibold leading-none transition-colors ${
+                  isGuidesActive ? 'bg-[#B7F52A] text-[#111111]' : 'bg-[#F7F6F2] text-[#111111]'
+                }`}
+              >
+                <span>Guides</span>
+                <span class="text-[10px] opacity-75">LEARN</span>
+              </a>
             </nav>
           </div>
         </details>
@@ -126,7 +157,7 @@ const { activePath, ...seoProps } = Astro.props;
       class="mt-14 border-t-2 border-[#111111] bg-[#111111] text-[#F7F6F2]"
     >
       <div class="mx-auto max-w-7xl px-4 py-10 sm:px-6">
-        <div class="grid gap-8 md:grid-cols-3">
+        <div class="grid gap-8 md:grid-cols-4">
           <div>
             <div class="flex items-center gap-2">
               <span
@@ -138,8 +169,8 @@ const { activePath, ...seoProps } = Astro.props;
             </div>
             <p class="mt-3 text-sm leading-relaxed text-[#E5E5E0]/80">
               Free, clear website health checks for site owners, online stores, agencies, and IT
-              teams. Spot broken security certificates, email delivery problems, and domain renewal
-              risks in seconds.
+              teams. Spot broken SSL certificates, email delivery problems, and domain renewal risks
+              in seconds.
             </p>
           </div>
 
@@ -147,7 +178,7 @@ const { activePath, ...seoProps } = Astro.props;
             <h2 class="font-mono text-xs font-semibold uppercase tracking-widest text-[#B7F52A]">
               Free Health Tools
             </h2>
-            <ul class="mt-3 grid grid-cols-1 gap-1.5 text-sm sm:grid-cols-2">
+            <ul class="mt-3 space-y-1.5 text-sm">
               {
                 TOOL_ROUTES.map((route) => (
                   <li>
@@ -165,6 +196,54 @@ const { activePath, ...seoProps } = Astro.props;
 
           <div>
             <h2 class="font-mono text-xs font-semibold uppercase tracking-widest text-[#B7F52A]">
+              Guides &amp; Company
+            </h2>
+            <ul class="mt-3 space-y-1.5 text-sm">
+              <li>
+                <a href="/guides" class="text-[#E5E5E0] underline-offset-4 hover:text-[#B7F52A] hover:underline">
+                  All Troubleshooting Guides
+                </a>
+              </li>
+              <li>
+                <a href="/guides/fix-spf-too-many-dns-lookups" class="text-[#E5E5E0] underline-offset-4 hover:text-[#B7F52A] hover:underline">
+                  Fix SPF 10-Lookup Limit
+                </a>
+              </li>
+              <li>
+                <a href="/guides/dmarc-policy-guide" class="text-[#E5E5E0] underline-offset-4 hover:text-[#B7F52A] hover:underline">
+                  DMARC Policy Guide
+                </a>
+              </li>
+              <li>
+                <a href="/guides/fix-ssl-certificate-errors" class="text-[#E5E5E0] underline-offset-4 hover:text-[#B7F52A] hover:underline">
+                  Fix SSL Certificate Errors
+                </a>
+              </li>
+              <li>
+                <a href="/guides/fix-too-many-redirects" class="text-[#E5E5E0] underline-offset-4 hover:text-[#B7F52A] hover:underline">
+                  Fix Redirect Loops
+                </a>
+              </li>
+              <li class="pt-2">
+                <a href="/about" class="text-[#E5E5E0] underline-offset-4 hover:text-[#B7F52A] hover:underline">
+                  About Us
+                </a>
+              </li>
+              <li>
+                <a href="/privacy" class="text-[#E5E5E0] underline-offset-4 hover:text-[#B7F52A] hover:underline">
+                  Privacy Policy
+                </a>
+              </li>
+              <li>
+                <a href="/contact" class="text-[#E5E5E0] underline-offset-4 hover:text-[#B7F52A] hover:underline">
+                  Contact
+                </a>
+              </li>
+            </ul>
+          </div>
+
+          <div>
+            <h2 class="font-mono text-xs font-semibold uppercase tracking-widest text-[#B7F52A]">
               Stay Ahead of Downtime
             </h2>
             <p class="mt-3 text-sm leading-relaxed text-[#E5E5E0]/80">
@@ -176,7 +255,7 @@ const { activePath, ...seoProps } = Astro.props;
                 href="/domain-monitoring"
                 class="inline-flex h-9 items-center border-2 border-[#B7F52A] bg-[#B7F52A] px-3.5 font-mono text-xs font-bold uppercase leading-none text-[#111111] transition-colors hover:bg-white"
               >
-                Join $9/mo Monitoring Waitlist &rarr;
+                Join $9/mo Waitlist &rarr;
               </a>
             </div>
           </div>
@@ -187,8 +266,10 @@ const { activePath, ...seoProps } = Astro.props;
         >
           <span>&copy; {new Date().getFullYear()} domainschecker.net. Free website and domain health checks.</span>
           <div class="flex flex-wrap gap-3">
+            <a href="/privacy" class="hover:text-white">Privacy</a>
+            <a href="/about" class="hover:text-white">About</a>
+            <a href="/contact" class="hover:text-white">Contact</a>
             <a href="/sitemap-index.xml" class="hover:text-white">Sitemap</a>
-            <a href="/robots.txt" class="hover:text-white">Robots</a>
             <a href="/llms.txt" class="hover:text-white">AI Guide</a>
           </div>
         </div>

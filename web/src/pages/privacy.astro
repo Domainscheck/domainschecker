@@ -1,0 +1,95 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+---
+
+<BaseLayout
+  activePath="/privacy"
+  title="Privacy Policy | domainschecker.net"
+  description="Read how domainschecker.net handles scanned domain names, early access emails, browser storage, analytics, and privacy requests."
+  canonicalPath="/privacy"
+  schemaType="page"
+  breadcrumbs={[
+    { name: 'Home', path: '/' },
+    { name: 'Privacy Policy', path: '/privacy' },
+  ]}
+>
+  <article class="mx-auto max-w-4xl space-y-6">
+    <header class="brutal-card p-6 sm:p-8">
+      <span class="brutal-badge bg-white">PRIVACY POLICY</span>
+      <h1 class="mt-3 text-3xl leading-[1.08] sm:text-5xl">Privacy Policy</h1>
+      <p class="mt-2 font-mono text-xs text-[#52524E]">Last updated: December 7, 2026</p>
+      <p class="mt-3 text-base leading-relaxed text-[#2A2A28]">
+        We keep domainschecker.net simple and privacy-respecting. You can use all free website
+        health checks without creating an account.
+      </p>
+    </header>
+
+    <section class="brutal-card space-y-4 p-6 sm:p-8">
+      <h2 class="text-xl sm:text-2xl">1. Information You Enter in the Scanner</h2>
+      <p class="text-sm leading-relaxed text-[#2A2A28] sm:text-[15px]">
+        When you run a website health check, we query publicly available domain, DNS, SSL
+        certificate, registry, and HTTP redirect information for the domain names you submit.
+        Results may be temporarily cached in memory for up to 30 minutes to keep the service fast
+        and prevent overload on public registries. We do not require an account and we do not build
+        personal profiles from the domains you check.
+      </p>
+      <p class="text-sm leading-relaxed text-[#2A2A28] sm:text-[15px]">
+        Your most recent scan results are also stored locally inside your own browser session
+        storage so switching between tools on this website does not erase your report. Closing your
+        browser tab or clicking Clear removes that local session data immediately.
+      </p>
+    </section>
+
+    <section class="brutal-card space-y-4 p-6 sm:p-8">
+      <h2 class="text-xl sm:text-2xl">2. Early Access Waitlist Emails</h2>
+      <p class="text-sm leading-relaxed text-[#2A2A28] sm:text-[15px]">
+        If you voluntarily join the waitlist for our upcoming Daily Automated Monitoring service, we
+        collect the email address and website count range you provide. We use this information only
+        to notify you about early access and launch updates. We never sell, rent, or trade your
+        email address to third parties, and you can unsubscribe or request deletion at any time.
+      </p>
+    </section>
+
+    <section class="brutal-card space-y-4 p-6 sm:p-8">
+      <h2 class="text-xl sm:text-2xl">3. Security, Rate Limiting &amp; Analytics</h2>
+      <p class="text-sm leading-relaxed text-[#2A2A28] sm:text-[15px]">
+        To protect the free scanner from automated abuse, our service checks temporary request
+        counts by IP address and may use a lightweight bot verification widget. We use
+        privacy-friendly web analytics to measure aggregate page traffic and site speed without
+        tracking individual visitors across other websites.
+      </p>
+    </section>
+
+    <section class="brutal-card space-y-4 p-6 sm:p-8">
+      <h2 class="text-xl sm:text-2xl">4. Advertising &amp; Cookies</h2>
+      <p class="text-sm leading-relaxed text-[#2A2A28] sm:text-[15px]">
+        If we display third-party advertisements (such as Google AdSense) in the future to help keep
+        our tools free, advertising partners may use cookies or similar technologies to serve
+        relevant ads in accordance with their privacy policies. You can manage or opt out of
+        personalized advertising through Google Ad Settings or your browser cookie controls.
+      </p>
+    </section>
+
+    <section class="brutal-card space-y-4 p-6 sm:p-8">
+      <h2 class="text-xl sm:text-2xl">5. Contact &amp; Data Deletion Requests</h2>
+      <p class="text-sm leading-relaxed text-[#2A2A28] sm:text-[15px]">
+        If you have questions about this Privacy Policy or want your waitlist email removed, reach
+        us through our{' '}
+        <a
+          href="/contact"
+          class="font-semibold text-[#111111] underline decoration-2 underline-offset-4 hover:bg-[#B7F52A]"
+        >
+          Contact page
+        </a>{' '}
+        or email{' '}
+        <a
+          href="mailto:domainsnamechecker@gmail.com"
+          class="font-semibold text-[#111111] underline decoration-2 underline-offset-4 hover:bg-[#B7F52A]"
+        >
+          domainsnamechecker@gmail.com
+        </a>
+        .
+      </p>
+    </section>
+  </article>
+</BaseLayout>

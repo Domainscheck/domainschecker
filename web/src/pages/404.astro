@@ -7,7 +7,7 @@ import { TOOL_ROUTES } from '../data/routes';
   activePath="/404"
   title="Page Not Found | domainschecker.net"
   description="The page you are looking for could not be found on domainschecker.net."
-  canonicalPath="/404"
+  schemaType="none"
   noindex={true}
 >
   <div class="mx-auto max-w-2xl py-10">
@@ -19,11 +19,11 @@ import { TOOL_ROUTES } from '../data/routes';
         homepage or pick a tool below.
       </p>
       <div class="mt-6 flex flex-wrap gap-3">
-        <a href="/" class="brutal-btn brutal-btn-primary px-5 py-2.5 text-sm">
+        <a href="/" class="brutal-btn brutal-btn-primary h-10 px-5 text-sm">
           Go to Website Health Checker &rarr;
         </a>
-        <a href="/domain-monitoring" class="brutal-btn brutal-btn-secondary px-4 py-2.5 text-sm">
-          Daily Monitoring Waitlist
+        <a href="/guides" class="brutal-btn brutal-btn-secondary h-10 px-4 text-sm">
+          Read Website Guides
         </a>
       </div>
       <div class="mt-8 grid gap-2 border-t-2 border-[#111111] pt-6 sm:grid-cols-2">
@@ -31,7 +31,7 @@ import { TOOL_ROUTES } from '../data/routes';
           TOOL_ROUTES.map((r) => (
             <a
               href={r.path}
-              class="flex items-center justify-between border-2 border-[#111111] bg-[#F7F6F2] px-3 py-2 font-mono text-xs font-semibold hover:bg-[#B7F52A]"
+              class="flex h-9 items-center justify-between border-2 border-[#111111] bg-[#F7F6F2] px-3 font-mono text-xs font-semibold hover:bg-[#B7F52A]"
             >
               <span>{r.shortLabel}</span>
               <span>&rarr;</span>

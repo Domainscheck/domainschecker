@@ -1,0 +1,159 @@
+---
+import GuideLayout, { type GuideSource } from '../../layouts/GuideLayout.astro';
+import { GUIDES } from '../../data/guides';
+import type { FaqEntry } from '../../components/SEOHead.astro';
+
+const guide = GUIDES.find((g) => g.slug === 'dmarc-policy-guide')!;
+
+const keyTakeaways = [
+  'DMARC tells Gmail, Outlook, and Yahoo what to do when an email claiming to be from your domain fails SPF and DKIM verification.',
+  'p=none only watches and sends reports; p=quarantine sends suspicious mail to spam; p=reject blocks spoofed mail completely.',
+  'Always roll out DMARC in stages over a few weeks so you verify every real email tool before enforcing p=quarantine or p=reject.',
+];
+
+const sources: GuideSource[] = [
+  {
+    label: 'IETF RFC 7489: Domain-based Message Authentication, Reporting, and Conformance (DMARC)',
+    url: 'https://datatracker.ietf.org/doc/html/rfc7489',
+  },
+  {
+    label: 'Google Email Sender Guidelines (DMARC Requirements)',
+    url: 'https://support.google.com/a/answer/81126',
+  },
+  {
+    label: 'Yahoo Sender Best Practices',
+    url: 'https://senders.yahooinc.com/best-practices/',
+  },
+];
+
+const faqs: FaqEntry[] = [
+  {
+    question: 'Will turning on DMARC p=none break my existing emails?',
+    answer:
+      'No. p=none does not block or filter any email. It simply tells mailbox providers to send daily summary reports to your rua= address while leaving delivery unchanged.',
+  },
+  {
+    question: 'Do I need both SPF and DKIM to pass DMARC?',
+    answer:
+      'An email passes DMARC when at least one of SPF or DKIM passes and aligns with the domain shown in the visible From address. Enabling both is strongly recommended so forwarded emails still pass via DKIM.',
+  },
+  {
+    question: 'Where do I add a DMARC record in GoDaddy, Namecheap, or Cloudflare?',
+    answer:
+      'Open your DNS management screen, add a new TXT record with Host/Name set to _dmarc, and paste your v=DMARC1 policy string into the Value field.',
+  },
+];
+---
+
+<GuideLayout
+  guide={guide}
+  seoTitle="DMARC Guide: p=none vs Quarantine vs Reject | domainschecker.net"
+  seoDescription="Learn the difference between DMARC p=none, p=quarantine, and p=reject, and follow a safe 3-step rollout plan to stop email spoofing without losing real emails."
+  keyTakeaways={keyTakeaways}
+  sources={sources}
+  faqs={faqs}
+  figureCaption="Figure 1: Moving from p=none to p=quarantine and p=reject in three measured stages protects your brand from spoofing without risking legitimate customer emails."
+>
+  <section class="space-y-3">
+    <h2 class="text-2xl">What DMARC Actually Does for Your Website</h2>
+    <p>
+      Without a DMARC record, anyone on the internet can send phishing emails that appear to come
+      from <code class="bg-[#F7F6F2] px-1">billing@yourdomain.com</code> or{' '}
+      <code class="bg-[#F7F6F2] px-1">support@yourdomain.com</code>. Even if you already configured
+      SPF and DKIM, inbox providers still need explicit instructions on what to do when an email
+      fails those checks.
+    </p>
+    <p>
+      DMARC sits at a dedicated DNS hostname (<code class="bg-[#F7F6F2] px-1">_dmarc.yourdomain.com</code>)
+      and gives mailbox providers two things: a policy (<code class="bg-[#F7F6F2] px-1">p=</code>)
+      for unverified messages and an email address (<code class="bg-[#F7F6F2] px-1">rua=</code>)
+      where they can send daily delivery summaries.
+    </p>
+  </section>
+
+  <section class="space-y-3">
+    <h2 class="text-2xl">Comparing p=none, p=quarantine, and p=reject</h2>
+    <div class="overflow-x-auto">
+      <table class="w-full border-collapse border-2 border-[#111111] text-left text-sm">
+        <thead>
+          <tr class="border-b-2 border-[#111111] bg-[#F7F6F2] font-mono text-xs uppercase">
+            <th class="px-3 py-2.5">Policy</th>
+            <th class="px-3 py-2.5">What Inbox Providers Do</th>
+            <th class="px-3 py-2.5">Best Used When</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y-2 divide-[#111111]/15">
+          <tr class="bg-white">
+            <td class="px-3 py-2.5 font-mono text-xs font-bold">p=none</td>
+            <td class="px-3 py-2.5">Deliver email normally and send aggregate reports.</td>
+            <td class="px-3 py-2.5">Weeks 1 to 4 while discovering all services sending email for your domain.</td>
+          </tr>
+          <tr class="bg-white">
+            <td class="px-3 py-2.5 font-mono text-xs font-bold">p=quarantine</td>
+            <td class="px-3 py-2.5">Send emails failing SPF and DKIM alignment to the spam folder.</td>
+            <td class="px-3 py-2.5">Once legitimate senders are passing and you want a safety net before full blocking.</td>
+          </tr>
+          <tr class="bg-white">
+            <td class="px-3 py-2.5 font-mono text-xs font-bold">p=reject</td>
+            <td class="px-3 py-2.5">Block unauthenticated spoofed emails before delivery.</td>
+            <td class="px-3 py-2.5">Steady-state goal for maximum brand protection and inbox trust.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="space-y-4">
+    <h2 class="text-2xl">How to Roll Out DMARC Safely in 3 Steps</h2>
+
+    <h3 class="text-lg font-bold">Step 1: Verify SPF and publish p=none first</h3>
+    <p>
+      Before enforcing anything, check that your SPF record is valid and under the 10-lookup cap
+      (see our{' '}
+      <a
+        href="/guides/fix-spf-too-many-dns-lookups"
+        class="font-semibold text-[#111111] underline decoration-2 underline-offset-4 hover:bg-[#B7F52A]"
+      >
+        SPF 10-Lookup Limit Guide
+      </a>
+      ). Then publish a monitoring-only DMARC TXT record at{' '}
+      <code class="bg-[#F7F6F2] px-1">_dmarc</code>:
+    </p>
+    <pre class="overflow-x-auto border-2 border-[#111111] bg-[#111111] p-3.5 font-mono text-xs text-[#B7F52A]">v=DMARC1; p=none; rua=mailto:dmarc@yourdomain.com</pre>
+
+    <h3 class="text-lg font-bold">Step 2: Review every legitimate sender and step up to p=quarantine</h3>
+    <p>
+      Watch your reports for 2 to 4 weeks. Look for forgotten senders like WordPress contact forms,
+      accounting tools (QuickBooks, Xero, Stripe), or store order notifications. Once each real
+      tool has aligned SPF or DKIM enabled, switch to quarantine, starting with{' '}
+      <code class="bg-[#F7F6F2] px-1">pct=25</code> if you send high volume, then moving to{' '}
+      <code class="bg-[#F7F6F2] px-1">pct=100</code>:
+    </p>
+    <pre class="overflow-x-auto border-2 border-[#111111] bg-[#111111] p-3.5 font-mono text-xs text-[#B7F52A]">v=DMARC1; p=quarantine; pct=100; rua=mailto:dmarc@yourdomain.com</pre>
+
+    <h3 class="text-lg font-bold">Step 3: Lock in full spoofing protection with p=reject</h3>
+    <p>
+      After 2 to 4 clean weeks on <code class="bg-[#F7F6F2] px-1">p=quarantine</code> with no
+      legitimate emails landing in spam, update your TXT record to{' '}
+      <code class="bg-[#F7F6F2] px-1">p=reject</code>:
+    </p>
+    <pre class="overflow-x-auto border-2 border-[#111111] bg-[#111111] p-3.5 font-mono text-xs text-[#B7F52A]">v=DMARC1; p=reject; rua=mailto:dmarc@yourdomain.com</pre>
+    <p>
+      Confirm your new syntax immediately using our free{' '}
+      <a
+        href="/bulk-spf-dmarc-checker"
+        class="font-semibold text-[#111111] underline decoration-2 underline-offset-4 hover:bg-[#B7F52A]"
+      >
+        Bulk SPF &amp; DMARC Checker
+      </a>
+      , and if you manage multiple business domains, consider setting up{' '}
+      <a
+        href="/domain-monitoring"
+        class="font-semibold text-[#111111] underline decoration-2 underline-offset-4 hover:bg-[#B7F52A]"
+      >
+        daily automated monitoring
+      </a>{' '}
+      so accidental DNS edits never weaken your policy unnoticed.
+    </p>
+  </section>
+</GuideLayout>

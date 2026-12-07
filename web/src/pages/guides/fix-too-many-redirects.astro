@@ -1,0 +1,150 @@
+---
+import GuideLayout, { type GuideSource } from '../../layouts/GuideLayout.astro';
+import { GUIDES } from '../../data/guides';
+import type { FaqEntry } from '../../components/SEOHead.astro';
+
+const guide = GUIDES.find((g) => g.slug === 'fix-too-many-redirects')!;
+
+const keyTakeaways = [
+  'The #1 cause of ERR_TOO_MANY_REDIRECTS is Cloudflare Flexible SSL combined with WordPress or a web server forcing HTTPS.',
+  'Always switch your CDN SSL mode to Full (Strict) once your origin server has a valid SSL certificate.',
+  'Combine http:// and www redirects into a single permanent 301 step so visitors load your site faster and Google indexes one clean URL.',
+];
+
+const sources: GuideSource[] = [
+  {
+    label: 'Cloudflare Docs: Troubleshooting ERR_TOO_MANY_REDIRECTS',
+    url: 'https://developers.cloudflare.com/ssl/troubleshooting/too-many-redirects/',
+  },
+  {
+    label: 'Google Search Central: Redirects and Google Search',
+    url: 'https://developers.google.com/search/docs/crawling-indexing/301-redirects',
+  },
+  {
+    label: 'MDN Web Docs: HTTP Redirections (301, 302, 307, 308)',
+    url: 'https://developer.mozilla.org/en-US/docs/Web/HTTP/Redirections',
+  },
+];
+
+const faqs: FaqEntry[] = [
+  {
+    question: 'Why did ERR_TOO_MANY_REDIRECTS start right after I connected Cloudflare?',
+    answer:
+      'Cloudflare sometimes defaults new sites to Flexible SSL mode, which connects to your web host over plain HTTP. If WordPress or your host already redirects HTTP to HTTPS, the two bounce every visitor in an endless circle.',
+  },
+  {
+    question: 'Does a 2-step or 3-step redirect chain hurt Google SEO?',
+    answer:
+      'A single 301 redirect from http:// to https:// is normal and healthy. Longer chains (3+ hops) slow down mobile page loads and waste crawl efficiency, so collapsing them into one step is best practice.',
+  },
+  {
+    question: 'Should I use a 301 or 302 redirect for my homepage?',
+    answer:
+      'Use a permanent 301 (or 308) redirect for moving http:// to https:// and for choosing between www and non-www. Only use 302 for short-term temporary redirects.',
+  },
+];
+---
+
+<GuideLayout
+  guide={guide}
+  seoTitle="Fix ERR_TOO_MANY_REDIRECTS (WordPress) | domainschecker.net"
+  seoDescription="Solve ERR_TOO_MANY_REDIRECTS and slow redirect chains on WordPress, Cloudflare, and custom hosts with clear step-by-step HTTPS redirect rules."
+  keyTakeaways={keyTakeaways}
+  sources={sources}
+  faqs={faqs}
+  figureCaption="Figure 1: Flexible SSL creates an infinite loop when your web host forces HTTPS. Switching to Full (Strict) SSL with a single 301 redirect fixes the loop and speeds up page loads."
+>
+  <section class="space-y-3">
+    <h2 class="text-2xl">Why Redirect Loops Happen</h2>
+    <p>
+      When a browser shows <strong>ERR_TOO_MANY_REDIRECTS</strong>, it means your website kept
+      sending the visitor to a new URL over and over until the browser gave up. This almost never
+      means your site files are lost. It means two layers of your setup disagree about what the
+      correct URL should be (for example, <code class="bg-[#F7F6F2] px-1">http://</code> vs{' '}
+      <code class="bg-[#F7F6F2] px-1">https://</code>, or{' '}
+      <code class="bg-[#F7F6F2] px-1">www</code> vs non-www).
+    </p>
+    <p>
+      Start by entering your domain into our{' '}
+      <a
+        href="/domain-redirect-checker"
+        class="font-semibold text-[#111111] underline decoration-2 underline-offset-4 hover:bg-[#B7F52A]"
+      >
+        Domain Redirect Checker
+      </a>{' '}
+      to see the exact step-by-step hop list showing which two URLs are bouncing back and forth.
+    </p>
+  </section>
+
+  <section class="space-y-4">
+    <h2 class="text-2xl">Step-by-Step Fixes for the 3 Most Common Causes</h2>
+
+    <h3 class="text-lg font-bold">1. Fix Cloudflare Flexible SSL Loops (Most Common)</h3>
+    <p>
+      In Cloudflare <strong>Flexible</strong> mode, Cloudflare talks to your visitors over HTTPS,
+      but talks to your hosting server over unencrypted HTTP. If your server or WordPress sees an
+      HTTP request and immediately issues a 301 redirect back to HTTPS, Cloudflare repeats the same
+      request in an endless loop.
+    </p>
+    <ol class="list-decimal space-y-1.5 pl-5">
+      <li>Confirm your web host has a valid SSL certificate installed (use our{' '}
+        <a
+          href="/guides/fix-ssl-certificate-errors"
+          class="font-semibold text-[#111111] underline decoration-2 underline-offset-4 hover:bg-[#B7F52A]"
+        >
+          SSL Certificate Guide
+        </a>{' '}
+        if you need help).
+      </li>
+      <li>Open Cloudflare &rarr; <strong>SSL/TLS</strong> &rarr; <strong>Overview</strong>.</li>
+      <li>Switch the encryption mode from <strong>Flexible</strong> to <strong>Full (Strict)</strong>.</li>
+      <li>Purge your Cloudflare cache and retest your domain.</li>
+    </ol>
+
+    <h3 class="text-lg font-bold">2. Check WordPress Site URL and SSL Plugins</h3>
+    <p>
+      On WordPress, a mismatch between <strong>WordPress Address (URL)</strong> and{' '}
+      <strong>Site Address (URL)</strong> in <em>Settings &rarr; General</em> frequently triggers a
+      loop between <code class="bg-[#F7F6F2] px-1">www</code> and non-www. Make sure both fields
+      match character for character (including <code class="bg-[#F7F6F2] px-1">https://</code>).
+    </p>
+    <p>
+      Also check whether you have both a WordPress redirect plugin (such as Really Simple SSL or
+      Redirection) and a hosting-level "Force HTTPS" toggle enabled at the same time. Keep HTTPS
+      redirection in one place only, ideally at your CDN or web server.
+    </p>
+
+    <h3 class="text-lg font-bold">3. Collapse Multi-Step Redirect Chains Into One 301</h3>
+    <p>
+      Even when a site loads without looping, chaining{' '}
+      <code class="bg-[#F7F6F2] px-1">http://example.com</code> &rarr;{' '}
+      <code class="bg-[#F7F6F2] px-1">https://example.com</code> &rarr;{' '}
+      <code class="bg-[#F7F6F2] px-1">https://www.example.com</code> forces visitors through two
+      round trips before the page starts rendering. Point HTTP directly to your final canonical URL
+      in a single permanent 301 redirect:
+    </p>
+    <pre class="overflow-x-auto border-2 border-[#111111] bg-[#111111] p-3.5 font-mono text-xs text-[#B7F52A]"># Nginx single-step permanent redirect to canonical HTTPS URL
+server &#123;
+  listen 80;
+  server_name example.com www.example.com;
+  return 301 https://example.com$request_uri;
+&#125;</pre>
+  </section>
+
+  <section class="space-y-3">
+    <h2 class="text-2xl">Verify Your Final Redirect Chain</h2>
+    <p>
+      After saving your changes, clear your browser cache (browsers aggressively cache 301
+      redirects) and run a fresh check on our{' '}
+      <a
+        href="/domain-redirect-checker"
+        class="font-semibold text-[#111111] underline decoration-2 underline-offset-4 hover:bg-[#B7F52A]"
+      >
+        Domain Redirect Checker
+      </a>
+      . A healthy site starts at <code class="bg-[#F7F6F2] px-1">http://</code>, issues a single
+      <strong>HTTP 301</strong> (or 308), and finishes with <strong>HTTP 200</strong> on{' '}
+      <code class="bg-[#F7F6F2] px-1">https://</code>.
+    </p>
+  </section>
+</GuideLayout>

@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" width="960" height="420" role="img" aria-label="SPF 10-lookup limit diagram">
+  <rect width="960" height="420" fill="#F7F6F2"/>
+  <text x="40" y="46" font-family="system-ui, sans-serif" font-size="20" font-weight="700" fill="#111111">Why SPF Breaks Past 10 DNS Lookups</text>
+
+  <!-- Broken Side -->
+  <rect x="40" y="70" width="420" height="310" fill="#FFFFFF" stroke="#111111" stroke-width="3"/>
+  <rect x="40" y="70" width="420" height="44" fill="#FF4D4D" stroke="#111111" stroke-width="3"/>
+  <text x="58" y="98" font-family="monospace" font-size="14" font-weight="700" fill="#FFFFFF">BROKEN: 12 / 10 LOOKUPS (PERMERROR)</text>
+
+  <rect x="64" y="136" width="372" height="44" fill="#F7F6F2" stroke="#111111" stroke-width="2"/>
+  <text x="78" y="163" font-family="monospace" font-size="13" font-weight="700" fill="#111111">yourdomain.com (v=spf1 ...)</text>
+
+  <rect x="84" y="196" width="168" height="38" fill="#FFFFFF" stroke="#111111" stroke-width="2"/>
+  <text x="96" y="220" font-family="monospace" font-size="12" fill="#111111">Google (3 lookups)</text>
+
+  <rect x="268" y="196" width="168" height="38" fill="#FFFFFF" stroke="#111111" stroke-width="2"/>
+  <text x="280" y="220" font-family="monospace" font-size="12" fill="#111111">Mailchimp (3 lookups)</text>
+
+  <rect x="84" y="248" width="168" height="38" fill="#FFFFFF" stroke="#111111" stroke-width="2"/>
+  <text x="96" y="272" font-family="monospace" font-size="12" fill="#111111">HubSpot (4 lookups)</text>
+
+  <rect x="268" y="248" width="168" height="38" fill="#FFD026" stroke="#111111" stroke-width="2"/>
+  <text x="280" y="272" font-family="monospace" font-size="12" font-weight="700" fill="#111111">Old CRM (2 lookups)</text>
+
+  <rect x="64" y="308" width="372" height="50" fill="#111111"/>
+  <text x="78" y="330" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#FF4D4D">Result: Exceeds 10 lookups</text>
+  <text x="78" y="348" font-family="system-ui, sans-serif" font-size="12" fill="#F7F6F2">Gmail and Outlook treat SPF as broken (emails hit spam).</text>
+
+  <!-- Fixed Side -->
+  <rect x="500" y="70" width="420" height="310" fill="#FFFFFF" stroke="#111111" stroke-width="3"/>
+  <rect x="500" y="70" width="420" height="44" fill="#B7F52A" stroke="#111111" stroke-width="3"/>
+  <text x="518" y="98" font-family="monospace" font-size="14" font-weight="700" fill="#111111">HEALTHY: 6 / 10 LOOKUPS (PASS)</text>
+
+  <rect x="524" y="136" width="372" height="44" fill="#F7F6F2" stroke="#111111" stroke-width="2"/>
+  <text x="538" y="163" font-family="monospace" font-size="13" font-weight="700" fill="#111111">yourdomain.com (Cleaned SPF)</text>
+
+  <rect x="544" y="196" width="168" height="38" fill="#FFFFFF" stroke="#111111" stroke-width="2"/>
+  <text x="556" y="220" font-family="monospace" font-size="12" fill="#111111">Google (3 lookups)</text>
+
+  <rect x="728" y="196" width="168" height="38" fill="#FFFFFF" stroke="#111111" stroke-width="2"/>
+  <text x="740" y="220" font-family="monospace" font-size="12" fill="#111111">Shopify (3 lookups)</text>
+
+  <rect x="544" y="248" width="352" height="38" fill="#B7F52A" fill-opacity="0.35" stroke="#111111" stroke-width="2"/>
+  <text x="558" y="272" font-family="monospace" font-size="12" fill="#111111">Marketing moved to mail.yourdomain.com (0 root lookups)</text>
+
+  <rect x="524" y="308" width="372" height="50" fill="#111111"/>
+  <text x="538" y="330" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#B7F52A">Result: Safely under 10 lookups</text>
+  <text x="538" y="348" font-family="system-ui, sans-serif" font-size="12" fill="#F7F6F2">SPF passes cleanly with room for future tools.</text>
+</svg>

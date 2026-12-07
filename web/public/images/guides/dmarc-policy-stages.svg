@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" width="960" height="420" role="img" aria-label="DMARC 3-stage rollout diagram">
+  <rect width="960" height="420" fill="#F7F6F2"/>
+  <text x="40" y="48" font-family="system-ui, sans-serif" font-size="20" font-weight="700" fill="#111111">Safe 3-Step DMARC Rollout Path</text>
+
+  <!-- Stage 1 -->
+  <rect x="40" y="78" width="272" height="300" fill="#FFFFFF" stroke="#111111" stroke-width="3"/>
+  <rect x="40" y="78" width="272" height="46" fill="#FFD026" stroke="#111111" stroke-width="3"/>
+  <text x="56" y="107" font-family="monospace" font-size="15" font-weight="700" fill="#111111">STAGE 1: p=none</text>
+  <text x="56" y="152" font-family="system-ui, sans-serif" font-size="15" font-weight="700" fill="#111111">Observe &amp; Audit</text>
+  <text x="56" y="182" font-family="system-ui, sans-serif" font-size="13" fill="#2A2A28">Fake emails are NOT blocked yet.</text>
+  <text x="56" y="204" font-family="system-ui, sans-serif" font-size="13" fill="#2A2A28">Daily XML reports show every</text>
+  <text x="56" y="224" font-family="system-ui, sans-serif" font-size="13" fill="#2A2A28">service sending on your behalf.</text>
+  <rect x="56" y="256" width="240" height="54" fill="#111111"/>
+  <text x="66" y="279" font-family="monospace" font-size="11" fill="#FFD026">v=DMARC1; p=none;</text>
+  <text x="66" y="298" font-family="monospace" font-size="11" fill="#F7F6F2">rua=mailto:dmarc@site.com</text>
+  <text x="56" y="352" font-family="monospace" font-size="12" font-weight="700" fill="#52524E">Duration: 2 to 4 weeks</text>
+
+  <!-- Arrow 1 -->
+  <polygon points="318,225 336,214 336,236" fill="#111111"/>
+
+  <!-- Stage 2 -->
+  <rect x="344" y="78" width="272" height="300" fill="#FFFFFF" stroke="#111111" stroke-width="3"/>
+  <rect x="344" y="78" width="272" height="46" fill="#B7F52A" fill-opacity="0.65" stroke="#111111" stroke-width="3"/>
+  <text x="360" y="107" font-family="monospace" font-size="15" font-weight="700" fill="#111111">STAGE 2: p=quarantine</text>
+  <text x="360" y="152" font-family="system-ui, sans-serif" font-size="15" font-weight="700" fill="#111111">Send Failures to Spam</text>
+  <text x="360" y="182" font-family="system-ui, sans-serif" font-size="13" fill="#2A2A28">Unverified emails go straight</text>
+  <text x="360" y="204" font-family="system-ui, sans-serif" font-size="13" fill="#2A2A28">to the recipient spam folder.</text>
+  <text x="360" y="224" font-family="system-ui, sans-serif" font-size="13" fill="#2A2A28">Start at pct=25, then raise to 100.</text>
+  <rect x="360" y="256" width="240" height="54" fill="#111111"/>
+  <text x="370" y="279" font-family="monospace" font-size="11" fill="#B7F52A">v=DMARC1; p=quarantine;</text>
+  <text x="370" y="298" font-family="monospace" font-size="11" fill="#F7F6F2">pct=100; rua=mailto:...</text>
+  <text x="360" y="352" font-family="monospace" font-size="12" font-weight="700" fill="#52524E">Duration: 2 to 4 weeks</text>
+
+  <!-- Arrow 2 -->
+  <polygon points="622,225 640,214 640,236" fill="#111111"/>
+
+  <!-- Stage 3 -->
+  <rect x="648" y="78" width="272" height="300" fill="#FFFFFF" stroke="#111111" stroke-width="3"/>
+  <rect x="648" y="78" width="272" height="46" fill="#B7F52A" stroke="#111111" stroke-width="3"/>
+  <text x="664" y="107" font-family="monospace" font-size="15" font-weight="700" fill="#111111">STAGE 3: p=reject</text>
+  <text x="664" y="152" font-family="system-ui, sans-serif" font-size="15" font-weight="700" fill="#111111">Block Spoofing Fully</text>
+  <text x="664" y="182" font-family="system-ui, sans-serif" font-size="13" fill="#2A2A28">Scam emails failing SPF and</text>
+  <text x="664" y="204" font-family="system-ui, sans-serif" font-size="13" fill="#2A2A28">DKIM are rejected before they</text>
+  <text x="664" y="224" font-family="system-ui, sans-serif" font-size="13" fill="#2A2A28">ever reach customer inboxes.</text>
+  <rect x="664" y="256" width="240" height="54" fill="#111111"/>
+  <text x="674" y="279" font-family="monospace" font-size="11" fill="#B7F52A">v=DMARC1; p=reject;</text>
+  <text x="674" y="298" font-family="monospace" font-size="11" fill="#F7F6F2">rua=mailto:dmarc@site.com</text>
+  <text x="664" y="352" font-family="monospace" font-size="12" font-weight="700" fill="#111111">Goal: Maximum protection</text>
+</svg>

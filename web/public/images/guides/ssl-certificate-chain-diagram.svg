@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" width="960" height="420" role="img" aria-label="Complete vs broken SSL certificate chain diagram">
+  <rect width="960" height="420" fill="#F7F6F2"/>
+  <text x="40" y="46" font-family="system-ui, sans-serif" font-size="20" font-weight="700" fill="#111111">How an SSL Certificate Chain Builds Browser Trust</text>
+
+  <!-- Valid Chain Row -->
+  <rect x="40" y="72" width="880" height="148" fill="#FFFFFF" stroke="#111111" stroke-width="3"/>
+  <rect x="40" y="72" width="240" height="34" fill="#B7F52A" stroke="#111111" stroke-width="2"/>
+  <text x="54" y="94" font-family="monospace" font-size="13" font-weight="700" fill="#111111">COMPLETE CHAIN (PASS)</text>
+
+  <rect x="64" y="124" width="220" height="72" fill="#F7F6F2" stroke="#111111" stroke-width="2"/>
+  <text x="78" y="150" font-family="monospace" font-size="12" font-weight="700" fill="#111111">1. Leaf Certificate</text>
+  <text x="78" y="172" font-family="system-ui, sans-serif" font-size="12" fill="#52524E">Issued to yourdomain.com</text>
+
+  <line x1="284" y1="160" x2="364" y2="160" stroke="#111111" stroke-width="3"/>
+  <polygon points="364,160 352,153 352,167" fill="#111111"/>
+
+  <rect x="370" y="124" width="220" height="72" fill="#B7F52A" fill-opacity="0.35" stroke="#111111" stroke-width="2"/>
+  <text x="384" y="150" font-family="monospace" font-size="12" font-weight="700" fill="#111111">2. Intermediate CA</text>
+  <text x="384" y="172" font-family="system-ui, sans-serif" font-size="12" fill="#111111">Sent by server (fullchain.pem)</text>
+
+  <line x1="590" y1="160" x2="670" y2="160" stroke="#111111" stroke-width="3"/>
+  <polygon points="670,160 658,153 658,167" fill="#111111"/>
+
+  <rect x="676" y="124" width="220" height="72" fill="#111111"/>
+  <text x="690" y="150" font-family="monospace" font-size="12" font-weight="700" fill="#B7F52A">3. Trusted Root CA</text>
+  <text x="690" y="172" font-family="system-ui, sans-serif" font-size="12" fill="#F7F6F2">Built into browsers &amp; phones</text>
+
+  <!-- Broken Chain Row -->
+  <rect x="40" y="242" width="880" height="148" fill="#FFFFFF" stroke="#111111" stroke-width="3"/>
+  <rect x="40" y="242" width="320" height="34" fill="#FF4D4D" stroke="#111111" stroke-width="2"/>
+  <text x="54" y="264" font-family="monospace" font-size="13" font-weight="700" fill="#FFFFFF">BROKEN CHAIN (MISSING INTERMEDIATE)</text>
+
+  <rect x="64" y="294" width="220" height="72" fill="#F7F6F2" stroke="#111111" stroke-width="2"/>
+  <text x="78" y="320" font-family="monospace" font-size="12" font-weight="700" fill="#111111">1. Leaf Certificate Only</text>
+  <text x="78" y="342" font-family="system-ui, sans-serif" font-size="12" fill="#52524E">Server sent cert.pem alone</text>
+
+  <rect x="370" y="294" width="220" height="72" fill="#FF4D4D" fill-opacity="0.15" stroke="#FF4D4D" stroke-width="2" stroke-dasharray="6,4"/>
+  <text x="384" y="320" font-family="monospace" font-size="12" font-weight="700" fill="#D62828">Missing Intermediate</text>
+  <text x="384" y="342" font-family="system-ui, sans-serif" font-size="12" fill="#2A2A28">Phones &amp; apps cannot verify</text>
+
+  <rect x="676" y="294" width="220" height="72" fill="#E5E5E0" stroke="#111111" stroke-width="2"/>
+  <text x="690" y="320" font-family="monospace" font-size="12" font-weight="700" fill="#111111">Connection Rejected</text>
+  <text x="690" y="342" font-family="monospace" font-size="10" fill="#D62828">UNABLE_TO_VERIFY_LEAF</text>
+</svg>

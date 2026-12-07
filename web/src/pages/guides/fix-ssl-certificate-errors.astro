@@ -1,0 +1,151 @@
+---
+import GuideLayout, { type GuideSource } from '../../layouts/GuideLayout.astro';
+import { GUIDES } from '../../data/guides';
+import type { FaqEntry } from '../../components/SEOHead.astro';
+
+const guide = GUIDES.find((g) => g.slug === 'fix-ssl-certificate-errors')!;
+
+const keyTakeaways = [
+  'Almost every browser HTTPS warning comes from one of four issues: an expired certificate, a domain name mismatch, a missing intermediate certificate, or a self-signed certificate.',
+  'Always cover both your main domain (example.com) and your www address (www.example.com) on the same certificate.',
+  'On custom servers like Nginx or Apache, always serve the full certificate chain bundle (fullchain.pem) so phones, apps, and payment webhooks trust your site.',
+];
+
+const sources: GuideSource[] = [
+  {
+    label: "Let's Encrypt Documentation: Chain of Trust & Intermediate Certificates",
+    url: 'https://letsencrypt.org/certificates/',
+  },
+  {
+    label: 'Mozilla SSL Configuration Generator & TLS Recommendations',
+    url: 'https://ssl-config.mozilla.org/',
+  },
+  {
+    label: 'IETF RFC 5280: Internet X.509 Public Key Infrastructure Certificate Profile',
+    url: 'https://datatracker.ietf.org/doc/html/rfc5280',
+  },
+];
+
+const faqs: FaqEntry[] = [
+  {
+    question: 'Why does my SSL certificate look fine on my laptop Chrome browser but fail on phones or API tools?',
+    answer:
+      'Desktop browsers often fill in a missing intermediate certificate automatically using cached files. Phones, older browsers, curl, and payment webhooks do not, so they reject the connection until your server sends the complete certificate chain.',
+  },
+  {
+    question: 'Do I need to pay for an SSL certificate for my WordPress or business website?',
+    answer:
+      'No. Free certificates from Let\'s Encrypt, Cloudflare, or Google Trust Services use the exact same HTTPS encryption as paid certificates and renew automatically on most modern hosts.',
+  },
+  {
+    question: 'How early should I renew an expiring SSL certificate?',
+    answer:
+      'Most automatic renewal systems (like Let\'s Encrypt) renew 30 days before expiry. If your certificate has fewer than 14 days left, treat it as a warning that auto-renewal has stopped working and check it immediately.',
+  },
+];
+---
+
+<GuideLayout
+  guide={guide}
+  seoTitle="Fix SSL Certificate Errors & Chain Issues | domainschecker.net"
+  seoDescription="Fix expired SSL certificates, hostname mismatches, and incomplete certificate chain errors step by step so visitors never see browser security warnings."
+  keyTakeaways={keyTakeaways}
+  sources={sources}
+  faqs={faqs}
+  figureCaption="Figure 1: A valid HTTPS connection links your website certificate through an intermediate authority to a trusted root certificate built into browsers and phones."
+>
+  <section class="space-y-3">
+    <h2 class="text-2xl">What Causes Browser SSL Security Warnings</h2>
+    <p>
+      When a visitor opens your website over <code class="bg-[#F7F6F2] px-1">https://</code>, their
+      browser performs a quick background handshake to verify three things: the certificate is not
+      expired, the domain name inside the certificate matches the address bar, and the certificate
+      was signed by a trusted public authority. If any one of those checks fails, browsers stop
+      loading your site and show a full-screen privacy warning.
+    </p>
+    <p>
+      To find out which exact condition failed on your site, run it through our{' '}
+      <a
+        href="/bulk-ssl-checker"
+        class="font-semibold text-[#111111] underline decoration-2 underline-offset-4 hover:bg-[#B7F52A]"
+      >
+        Bulk SSL Certificate Checker
+      </a>{' '}
+      and look at the error code and expiry countdown in the report.
+    </p>
+  </section>
+
+  <section class="space-y-4">
+    <h2 class="text-2xl">How to Fix the 4 Most Common SSL Errors</h2>
+
+    <h3 class="text-lg font-bold">1. Expired Certificate (CERT_HAS_EXPIRED)</h3>
+    <p>
+      Free certificates typically last 90 days and rely on automatic renewal. Auto-renewal usually
+      breaks after a DNS change, a firewall rule blocking renewal checks, or a hosting plan change.
+    </p>
+    <p>
+      <strong>How to fix:</strong> Sign in to your hosting panel (cPanel AutoSSL, Plesk, Shopify,
+      or Cloudflare SSL/TLS), click Renew or Reissue SSL, and check your renewal logs to confirm
+      future automatic renewals will succeed. If you run certbot on a VPS, test renewal with{' '}
+      <code class="bg-[#F7F6F2] px-1">sudo certbot renew --dry-run</code>.
+    </p>
+
+    <h3 class="text-lg font-bold">2. Domain Name Mismatch (ERR_TLS_CERT_ALTNAME_INVALID)</h3>
+    <p>
+      This happens when a certificate only lists <code class="bg-[#F7F6F2] px-1">yourdomain.com</code>{' '}
+      but a visitor opens <code class="bg-[#F7F6F2] px-1">www.yourdomain.com</code> (or vice versa),
+      or when your server serves the default certificate for another website hosted on the same IP.
+    </p>
+    <p>
+      <strong>How to fix:</strong> Check the list of Covered Domains (SANs) inside our SSL report.
+      Reissue your certificate so both <code class="bg-[#F7F6F2] px-1">yourdomain.com</code> and{' '}
+      <code class="bg-[#F7F6F2] px-1">www.yourdomain.com</code> are included, then confirm your
+      domain redirects cleanly to one primary address using our{' '}
+      <a
+        href="/domain-redirect-checker"
+        class="font-semibold text-[#111111] underline decoration-2 underline-offset-4 hover:bg-[#B7F52A]"
+      >
+        Domain Redirect Checker
+      </a>
+      .
+    </p>
+
+    <h3 class="text-lg font-bold">3. Incomplete Certificate Chain (UNABLE_TO_VERIFY_LEAF_SIGNATURE)</h3>
+    <p>
+      Browsers trust root certificate authorities, while websites are signed by intermediate
+      authorities. If your web server sends only your domain certificate (<code class="bg-[#F7F6F2] px-1">cert.pem</code>)
+      without the intermediate file, mobile devices and API clients cannot connect the dots.
+    </p>
+    <p>
+      <strong>How to fix:</strong> Update your web server or hosting SSL settings to use the full
+      chain bundle instead of the standalone certificate:
+    </p>
+    <pre class="overflow-x-auto border-2 border-[#111111] bg-[#111111] p-3.5 font-mono text-xs text-[#B7F52A]"># Nginx example: always point ssl_certificate to fullchain.pem
+ssl_certificate     /etc/letsencrypt/live/yourdomain.com/fullchain.pem;
+ssl_certificate_key /etc/letsencrypt/live/yourdomain.com/privkey.pem;</pre>
+
+    <h3 class="text-lg font-bold">4. Self-Signed Certificate (DEPTH_ZERO_SELF_SIGNED_CERT)</h3>
+    <p>
+      A self-signed certificate encrypts traffic technically, but because no public authority vouched
+      for it, every browser treats it as untrusted. Replace it with a free trusted certificate from
+      your hosting panel, Cloudflare Origin + Edge SSL, or Let's Encrypt.
+    </p>
+  </section>
+
+  <section class="space-y-3">
+    <h2 class="text-2xl">Avoid Breaking HTTPS With Conflicting Redirects</h2>
+    <p>
+      After fixing your SSL certificate, always test your plain{' '}
+      <code class="bg-[#F7F6F2] px-1">http://</code> address to confirm visitors upgrade to HTTPS
+      smoothly without entering a loop. If you see a "Too Many Redirects" error right after turning
+      on SSL, follow our{' '}
+      <a
+        href="/guides/fix-too-many-redirects"
+        class="font-semibold text-[#111111] underline decoration-2 underline-offset-4 hover:bg-[#B7F52A]"
+      >
+        ERR_TOO_MANY_REDIRECTS Troubleshooting Guide
+      </a>
+      .
+    </p>
+  </section>
+</GuideLayout>

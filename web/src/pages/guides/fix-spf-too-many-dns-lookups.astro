@@ -1,0 +1,188 @@
+---
+import GuideLayout, { type GuideSource } from '../../layouts/GuideLayout.astro';
+import { GUIDES } from '../../data/guides';
+import type { FaqEntry } from '../../components/SEOHead.astro';
+
+const guide = GUIDES.find((g) => g.slug === 'fix-spf-too-many-dns-lookups')!;
+
+const keyTakeaways = [
+  'The SPF email standard (RFC 7208) strictly limits every domain to 10 DNS lookups, including hidden nested lookups inside third-party services.',
+  'Once you cross 10 lookups, Gmail, Outlook, and Yahoo treat your entire SPF record as a permanent error (PermError), pushing real emails toward spam.',
+  'The fastest permanent fixes are removing retired email apps, moving marketing mail to a subdomain (like mail.yourdomain.com), and removing redundant a or mx entries.',
+];
+
+const sources: GuideSource[] = [
+  {
+    label: 'IETF RFC 7208: Sender Policy Framework (SPF) Section 4.6.4 (DNS Lookup Limits)',
+    url: 'https://datatracker.ietf.org/doc/html/rfc7208#section-4.6.4',
+  },
+  {
+    label: 'Google Workspace Help: Troubleshoot SPF Issues and 10-Lookup Limits',
+    url: 'https://support.google.com/a/answer/10684623',
+  },
+  {
+    label: 'Microsoft Learn: Set up SPF to Help Prevent Spoofing',
+    url: 'https://learn.microsoft.com/en-us/defender-office-365/email-authentication-spf-configure',
+  },
+];
+
+const faqs: FaqEntry[] = [
+  {
+    question: 'Does ip4 or ip6 count toward the 10 SPF DNS lookups?',
+    answer:
+      'No. Direct IP ranges written with ip4: or ip6: do not require a DNS query, so they use 0 lookups. The all mechanism at the end of your record also uses 0 lookups.',
+  },
+  {
+    question: 'Can I split my SPF into two separate TXT records to stay under 10 lookups?',
+    answer:
+      'No. Publishing two v=spf1 TXT records on the same domain breaks SPF immediately under RFC 7208. Every domain must have at most one SPF TXT record.',
+  },
+  {
+    question: 'How long does it take for an SPF fix to take effect?',
+    answer:
+      'Most DNS updates apply within 15 minutes to 1 hour, depending on your TXT record TTL value. You can recheck your live lookup count right after saving.',
+  },
+];
+---
+
+<GuideLayout
+  guide={guide}
+  seoTitle="Fix SPF Too Many DNS Lookups (10-Limit) | domainschecker.net"
+  seoDescription="Fix the SPF 10 DNS lookup limit error so business emails stay out of spam. See which rules count, before-and-after TXT examples, and safe permanent fixes."
+  keyTakeaways={keyTakeaways}
+  sources={sources}
+  faqs={faqs}
+  figureCaption="Figure 1: Each included email service can trigger multiple hidden lookups of its own. Removing unused senders and moving newsletters to a subdomain brings the root domain safely under 10."
+>
+  <section class="space-y-3">
+    <h2 class="text-2xl">Why Your SPF Record Quietly Exceeds 10 Lookups</h2>
+    <p>
+      An SPF record is a short line of text in your domain DNS settings that tells inbox providers
+      which services are allowed to send email as your business. When you first set up a website,
+      your SPF record is usually simple, often containing just Google Workspace or Microsoft 365.
+    </p>
+    <p>
+      Over time, teams connect more tools: a Shopify or WooCommerce store, a newsletter app like
+      Mailchimp or Klaviyo, a helpdesk like Zendesk, and a CRM like HubSpot. Each time a vendor asks
+      you to add an <code class="bg-[#F7F6F2] px-1">include:</code> entry, it looks like you are
+      only adding one line. Behind the scenes, however, a single vendor include often chains two,
+      three, or four additional lookups of its own.
+    </p>
+    <p>
+      Under RFC 7208, receiving mail servers stop counting after 10 DNS lookups and return an
+      <strong>SPF PermError</strong>. When that happens, your SPF check fails even for completely
+      legitimate emails like password resets and customer invoices.
+    </p>
+  </section>
+
+  <section class="space-y-3">
+    <h2 class="text-2xl">Which SPF Terms Count Toward the 10-Lookup Limit</h2>
+    <p>
+      Before editing your DNS settings, check which items inside your record actually spend lookups:
+    </p>
+    <div class="overflow-x-auto">
+      <table class="w-full border-collapse border-2 border-[#111111] text-left text-sm">
+        <thead>
+          <tr class="border-b-2 border-[#111111] bg-[#F7F6F2] font-mono text-xs uppercase">
+            <th class="px-3 py-2.5">SPF Term</th>
+            <th class="px-3 py-2.5">Counts Toward Limit?</th>
+            <th class="px-3 py-2.5">Notes</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y-2 divide-[#111111]/15">
+          <tr class="bg-white">
+            <td class="px-3 py-2.5 font-mono text-xs font-semibold">include:</td>
+            <td class="px-3 py-2.5 font-semibold text-[#D62828]">Yes (1 + nested)</td>
+            <td class="px-3 py-2.5">Counts 1 for itself plus every lookup inside the vendor record.</td>
+          </tr>
+          <tr class="bg-white">
+            <td class="px-3 py-2.5 font-mono text-xs font-semibold">a, mx, exists, redirect=</td>
+            <td class="px-3 py-2.5 font-semibold text-[#D62828]">Yes (1 each)</td>
+            <td class="px-3 py-2.5">Often left over from old hosting setups even when unused.</td>
+          </tr>
+          <tr class="bg-white">
+            <td class="px-3 py-2.5 font-mono text-xs font-semibold">ptr</td>
+            <td class="px-3 py-2.5 font-semibold text-[#D62828]">Yes (Deprecated)</td>
+            <td class="px-3 py-2.5">Slow and discouraged by RFC 7208; remove it whenever found.</td>
+          </tr>
+          <tr class="bg-white">
+            <td class="px-3 py-2.5 font-mono text-xs font-semibold">ip4:, ip6:, ~all, -all</td>
+            <td class="px-3 py-2.5 font-semibold text-[#111111]">No (0 lookups)</td>
+            <td class="px-3 py-2.5">Direct IP ranges never trigger a DNS query.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="space-y-4">
+    <h2 class="text-2xl">4 Proven Ways to Get Back Under 10 Lookups</h2>
+
+    <h3 class="text-lg font-bold">1. Audit your current lookup tree first</h3>
+    <p>
+      Start by running your domain through our{' '}
+      <a
+        href="/bulk-spf-dmarc-checker"
+        class="font-semibold text-[#111111] underline decoration-2 underline-offset-4 hover:bg-[#B7F52A]"
+      >
+        Bulk SPF &amp; DMARC Checker
+      </a>{' '}
+      and expanding the technical email details. You will see every nested domain inside your SPF
+      record so you can identify which services use the most lookups.
+    </p>
+
+    <h3 class="text-lg font-bold">2. Remove retired tools and redundant a / mx terms</h3>
+    <p>
+      Many older SPF records include <code class="bg-[#F7F6F2] px-1">a</code> and{' '}
+      <code class="bg-[#F7F6F2] px-1">mx</code> by default, plus trials of email tools the team
+      stopped using years ago. If your website server does not send email directly, removing{' '}
+      <code class="bg-[#F7F6F2] px-1">a</code> and <code class="bg-[#F7F6F2] px-1">mx</code> alone
+      saves 2 lookups immediately.
+    </p>
+
+    <h3 class="text-lg font-bold">3. Move newsletters and CRM mail to a subdomain</h3>
+    <p>
+      This is the cleanest long-term fix used by high-volume e-commerce stores and SaaS teams. Each
+      subdomain gets its own fresh budget of 10 SPF lookups. Keep your main domain
+      (<code class="bg-[#F7F6F2] px-1">yourdomain.com</code>) for company email like Google
+      Workspace, and send marketing campaigns from{' '}
+      <code class="bg-[#F7F6F2] px-1">news.yourdomain.com</code> or{' '}
+      <code class="bg-[#F7F6F2] px-1">mail.yourdomain.com</code>.
+    </p>
+
+    <h3 class="text-lg font-bold">4. Example: Before and after cleaning an SPF record</h3>
+    <div class="space-y-2 font-mono text-xs">
+      <div class="border-2 border-[#111111] bg-[#111111] p-3.5 text-[#F7F6F2]">
+        <div class="text-[#FF4D4D]">BEFORE (12 lookups, fails SPF):</div>
+        <div class="mt-1 break-all">
+          v=spf1 a mx include:_spf.google.com include:servers.mcsv.net include:sendgrid.net
+          include:_spf.hubspotemail.net include:oldcrm.example.net ~all
+        </div>
+      </div>
+      <div class="border-2 border-[#111111] bg-[#111111] p-3.5 text-[#F7F6F2]">
+        <div class="text-[#B7F52A]">AFTER (5 lookups on root domain, passes cleanly):</div>
+        <div class="mt-1 break-all">
+          v=spf1 include:_spf.google.com include:sendgrid.net ~all
+        </div>
+      </div>
+    </div>
+    <p>
+      Once your SPF lookup count is safely under 10 (aim for 7 or fewer so you have room to grow),
+      review your DMARC settings using our{' '}
+      <a
+        href="/guides/dmarc-policy-guide"
+        class="font-semibold text-[#111111] underline decoration-2 underline-offset-4 hover:bg-[#B7F52A]"
+      >
+        DMARC Policy Guide
+      </a>{' '}
+      and confirm your MX records look clean with our{' '}
+      <a
+        href="/bulk-dns-checker"
+        class="font-semibold text-[#111111] underline decoration-2 underline-offset-4 hover:bg-[#B7F52A]"
+      >
+        Bulk DNS &amp; MX Checker
+      </a>
+      .
+    </p>
+  </section>
+</GuideLayout>

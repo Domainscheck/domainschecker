@@ -11,12 +11,23 @@ export interface BreadcrumbEntry {
   path: string;
 }
 
+export interface ArticleSchemaMeta {
+  headline: string;
+  datePublished: string;
+  dateModified: string;
+  section: string;
+  imagePath?: string;
+}
+
 export interface SEOProps {
   title: string;
   description: string;
-  canonicalPath: string;
+  canonicalPath?: string;
   appName?: string;
   appCategory?: string;
+  schemaType?: 'tool' | 'article' | 'page' | 'none';
+  articleMeta?: ArticleSchemaMeta;
+  ogImagePath?: string;
   faqs?: readonly FaqEntry[];
   breadcrumbs?: readonly BreadcrumbEntry[];
   noindex?: boolean;
@@ -28,47 +39,118 @@ const {
   canonicalPath,
   appName = 'domainschecker.net Website and Domain Health Checker',
   appCategory = 'WebApplication',
+  schemaType = 'tool',
+  articleMeta,
+  ogImagePath = '/images/domainschecker-og.png',
   faqs = [],
   breadcrumbs = [],
   noindex = false,
 } = Astro.props as SEOProps;
 
 // Enforce strict no-trailing-slash canonical parity (except root '/') and strip query strings
-const cleanPath =
-  canonicalPath === '/'
+const cleanPath = canonicalPath
+  ? canonicalPath === '/'
     ? '/'
-    : canonicalPath.replace(/\?.*$/, '').replace(/\/+$/, '');
-const canonicalUrl = `${SITE_ORIGIN}${cleanPath}`;
+    : canonicalPath.replace(/\?.*$/, '').replace(/\/+$/, '')
+  : null;
+const canonicalUrl = cleanPath ? `${SITE_ORIGIN}${cleanPath}` : null;
+const ogImageUrl = `${SITE_ORIGIN}${ogImagePath.startsWith('/') ? ogImagePath : `/${ogImagePath}`}`;
 
 const hasBuildQueryParams = Astro.url.search.length > 0;
 const robotsContent = noindex || hasBuildQueryParams ? 'noindex, follow' : 'index, follow';
 
 const cfAnalyticsToken = import.meta.env.PUBLIC_CF_ANALYTICS_TOKEN as string | undefined;
 
-const softwareAppSchema = {
+const organizationSchema = {
   '@context': 'https://schema.org',
-  '@type': 'SoftwareApplication',
-  name: appName,
-  applicationCategory: appCategory,
-  operatingSystem: 'Any (Web)',
-  url: canonicalUrl,
-  description,
-  offers: {
-    '@type': 'Offer',
-    price: '0',
-    priceCurrency: 'USD',
+  '@type': 'Organization',
+  '@id': `${SITE_ORIGIN}/#organization`,
+  name: 'domainschecker.net',
+  url: SITE_ORIGIN,
+  logo: {
+    '@type': 'ImageObject',
+    url: `${SITE_ORIGIN}/favicon.svg`,
   },
-  featureList: [
-    'Check 1 to 25 websites at once with live results',
-    'DNS and Reverse DNS (PTR) lookup with automatic email provider detection',
-    'SPF 10-lookup validation and DMARC email safety check',
-    'SSL certificate expiry, chain verification, and encryption check',
-    'Website safety check for malware lists, HSTS, DNSSEC, and CAA',
-    'Domain expiration date, age, and registrar lookup',
-    'HTTP to HTTPS redirect chain and loop check',
-    'One-click CSV download, shareable summary, and plain-English fix guide',
-  ],
 };
+
+const websiteSchema =
+  cleanPath === '/'
+    ? {
+        '@context': 'https://schema.org',
+        '@type': 'WebSite',
+        '@id': `${SITE_ORIGIN}/#website`,
+        name: 'domainschecker.net',
+        url: SITE_ORIGIN,
+        publisher: {
+          '@id': `${SITE_ORIGIN}/#organization`,
+        },
+      }
+    : null;
+
+const softwareAppSchema =
+  schemaType === 'tool' && canonicalUrl
+    ? {
+        '@context': 'https://schema.org',
+        '@type': 'SoftwareApplication',
+        name: appName,
+        applicationCategory: appCategory,
+        operatingSystem: 'Any (Web)',
+        url: canonicalUrl,
+        description,
+        publisher: {
+          '@id': `${SITE_ORIGIN}/#organization`,
+        },
+        offers: {
+          '@type': 'Offer',
+          price: '0',
+          priceCurrency: 'USD',
+        },
+        featureList: [
+          'Check 1 to 25 websites at once with live results',
+          'DNS and Reverse DNS (PTR) lookup with automatic email provider detection',
+          'SPF 10-lookup validation and DMARC email safety check',
+          'SSL certificate expiry, chain verification, and encryption check',
+          'Website safety check for malware lists, HSTS, DNSSEC, and CAA',
+          'Domain expiration date, age, and registrar lookup',
+          'HTTP to HTTPS redirect chain and loop check',
+          'One-click CSV download, shareable summary, and plain-English fix guide',
+        ],
+      }
+    : null;
+
+const articleSchema =
+  schemaType === 'article' && articleMeta && canonicalUrl
+    ? {
+        '@context': 'https://schema.org',
+        '@type': 'Article',
+        headline: articleMeta.headline,
+        description,
+        articleSection: articleMeta.section,
+        datePublished: articleMeta.datePublished,
+        dateModified: articleMeta.dateModified,
+        mainEntityOfPage: {
+          '@type': 'WebPage',
+          '@id': canonicalUrl,
+        },
+        image: articleMeta.imagePath
+          ? `${SITE_ORIGIN}${articleMeta.imagePath}`
+          : ogImageUrl,
+        author: {
+          '@type': 'Organization',
+          name: 'domainschecker.net Editorial Team',
+          url: `${SITE_ORIGIN}/about`,
+        },
+        publisher: {
+          '@type': 'Organization',
+          name: 'domainschecker.net',
+          url: SITE_ORIGIN,
+          logo: {
+            '@type': 'ImageObject',
+            url: `${SITE_ORIGIN}/favicon.svg`,
+          },
+        },
+      }
+    : null;
 
 const breadcrumbSchema =
   breadcrumbs.length > 0
@@ -110,19 +192,23 @@ const faqSchema =
 <title>{title}</title>
 <meta name="description" content={description} />
 <meta name="robots" content={robotsContent} />
-<link rel="canonical" href={canonicalUrl} />
+{canonicalUrl && <link rel="canonical" href={canonicalUrl} />}
 <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 <meta name="theme-color" content="#F7F6F2" />
 
 <!-- Open Graph / Twitter parity with stripped canonical URL -->
-<meta property="og:type" content="website" />
+<meta property="og:type" content={schemaType === 'article' ? 'article' : 'website'} />
 <meta property="og:site_name" content="domainschecker.net" />
 <meta property="og:title" content={title} />
 <meta property="og:description" content={description} />
-<meta property="og:url" content={canonicalUrl} />
+{canonicalUrl && <meta property="og:url" content={canonicalUrl} />}
+<meta property="og:image" content={ogImageUrl} />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content={title} />
 <meta name="twitter:description" content={description} />
+<meta name="twitter:image" content={ogImageUrl} />
 
 <!-- Runtime query-param noindex guard for static deployments (e.g., ?domains=...) -->
 <script is:inline>
@@ -138,8 +224,19 @@ const faqSchema =
   })();
 </script>
 
-<!-- Stackable Structured Data (JSON-LD) -->
-<script type="application/ld+json" set:html={JSON.stringify(softwareAppSchema)} />
+<!-- Structured Data (JSON-LD) -->
+{cleanPath === '/' && (
+  <script type="application/ld+json" set:html={JSON.stringify(organizationSchema)} />
+)}
+{websiteSchema && (
+  <script type="application/ld+json" set:html={JSON.stringify(websiteSchema)} />
+)}
+{softwareAppSchema && (
+  <script type="application/ld+json" set:html={JSON.stringify(softwareAppSchema)} />
+)}
+{articleSchema && (
+  <script type="application/ld+json" set:html={JSON.stringify(articleSchema)} />
+)}
 {breadcrumbSchema && (
   <script type="application/ld+json" set:html={JSON.stringify(breadcrumbSchema)} />
 )}

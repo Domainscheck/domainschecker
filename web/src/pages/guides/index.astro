@@ -1,0 +1,97 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { GUIDES } from '../../data/guides';
+---
+
+<BaseLayout
+  activePath="/guides"
+  title="Website Health & Domain Guides | domainschecker.net"
+  description="Practical, plain-English troubleshooting guides for fixing SPF 10-lookup limits, DMARC policies, SSL certificate errors, and website redirect loops."
+  canonicalPath="/guides"
+  schemaType="page"
+  breadcrumbs={[
+    { name: 'Home', path: '/' },
+    { name: 'Guides', path: '/guides' },
+  ]}
+>
+  <section class="mb-8">
+    <div class="flex flex-wrap items-center gap-2">
+      <span class="brutal-badge status-PASS">TROUBLESHOOTING GUIDES</span>
+      <span class="brutal-badge bg-white">PLAIN-ENGLISH FIXES</span>
+    </div>
+    <h1 class="mt-3 text-3xl leading-[1.08] sm:text-5xl">
+      Website Health &amp; Troubleshooting Guides
+    </h1>
+    <p class="mt-2 max-w-3xl text-sm text-[#2A2A28] sm:text-base">
+      Clear, practical walkthroughs written for website owners, online store managers, and agencies.
+      Every guide explains why an issue happens, shows real examples, and links directly to the free
+      check you need to verify your fix.
+    </p>
+  </section>
+
+  <!-- Published Guides Grid (No Empty Categories or Thin Archives) -->
+  <section aria-label="Published guides" class="grid gap-6 md:grid-cols-2">
+    {
+      GUIDES.map((guide) => (
+        <article class="brutal-card flex flex-col justify-between overflow-hidden">
+          <div>
+            <a href={guide.path} class="block border-b-2 border-[#111111] bg-[#F7F6F2] p-3">
+              <img
+                src={guide.imagePath}
+                alt={guide.imageAlt}
+                width="960"
+                height="420"
+                loading="lazy"
+                decoding="async"
+                class="h-auto w-full border-2 border-[#111111] bg-white"
+              />
+            </a>
+            <div class="p-6">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="brutal-badge status-PASS">{guide.topic}</span>
+                <span class="font-mono text-xs text-[#52524E]">{guide.readTime}</span>
+              </div>
+              <h2 class="mt-3 text-xl leading-snug sm:text-2xl">
+                <a href={guide.path} class="hover:underline decoration-2 underline-offset-4">
+                  {guide.title}
+                </a>
+              </h2>
+              <p class="mt-2 text-sm leading-relaxed text-[#2A2A28]">{guide.description}</p>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 border-t-2 border-[#111111]/15 bg-[#F7F6F2] px-6 py-3.5">
+            <a
+              href={guide.path}
+              class="brutal-btn brutal-btn-primary h-9 px-4 text-xs uppercase"
+            >
+              Read Guide &rarr;
+            </a>
+            <a
+              href={guide.relatedToolPath}
+              class="font-mono text-xs font-semibold text-[#111111] underline decoration-2 underline-offset-4 hover:bg-[#B7F52A]"
+            >
+              {guide.relatedToolLabel}
+            </a>
+          </div>
+        </article>
+      ))
+    }
+  </section>
+
+  <!-- Bottom Tool Callout -->
+  <section class="brutal-card-dark mt-10 p-6 sm:p-8">
+    <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div>
+        <h2 class="text-xl text-white sm:text-2xl">Not sure which issue affects your website?</h2>
+        <p class="mt-1 text-sm text-[#E5E5E0]/85">
+          Run our free Website Health Checker to scan DNS, email safety, SSL certificates, domain
+          renewal, and redirects in one pass.
+        </p>
+      </div>
+      <a href="/" class="brutal-btn brutal-btn-primary h-11 shrink-0 px-5 text-xs uppercase">
+        Run Free Health Check &rarr;
+      </a>
+    </div>
+  </section>
+</BaseLayout>

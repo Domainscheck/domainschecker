@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" width="960" height="420" role="img" aria-label="Redirect loop vs clean 301 redirect diagram">
+  <rect width="960" height="420" fill="#F7F6F2"/>
+  <text x="40" y="46" font-family="system-ui, sans-serif" font-size="20" font-weight="700" fill="#111111">Redirect Loop vs Clean Single-Step 301 Redirect</text>
+
+  <!-- Loop Row -->
+  <rect x="40" y="72" width="880" height="148" fill="#FFFFFF" stroke="#111111" stroke-width="3"/>
+  <rect x="40" y="72" width="320" height="34" fill="#FF4D4D" stroke="#111111" stroke-width="2"/>
+  <text x="54" y="94" font-family="monospace" font-size="13" font-weight="700" fill="#FFFFFF">BROKEN: ERR_TOO_MANY_REDIRECTS</text>
+
+  <rect x="64" y="124" width="210" height="70" fill="#F7F6F2" stroke="#111111" stroke-width="2"/>
+  <text x="78" y="150" font-family="monospace" font-size="12" font-weight="700" fill="#111111">Visitor Browser</text>
+  <text x="78" y="172" font-family="monospace" font-size="11" fill="#52524E">Requests https://site.com</text>
+
+  <line x1="274" y1="148" x2="356" y2="148" stroke="#111111" stroke-width="2.5"/>
+  <polygon points="356,148 345,142 345,154" fill="#111111"/>
+
+  <rect x="362" y="124" width="230" height="70" fill="#FFD026" stroke="#111111" stroke-width="2"/>
+  <text x="376" y="150" font-family="monospace" font-size="12" font-weight="700" fill="#111111">CDN (Flexible SSL)</text>
+  <text x="376" y="172" font-family="system-ui, sans-serif" font-size="12" fill="#111111">Connects to server over HTTP</text>
+
+  <line x1="592" y1="145" x2="670" y2="145" stroke="#111111" stroke-width="2.5"/>
+  <polygon points="670,145 659,139 659,151" fill="#111111"/>
+
+  <line x1="670" y1="175" x2="592" y2="175" stroke="#FF4D4D" stroke-width="2.5"/>
+  <polygon points="592,175 603,169 603,181" fill="#FF4D4D"/>
+
+  <rect x="676" y="124" width="220" height="70" fill="#111111"/>
+  <text x="690" y="150" font-family="monospace" font-size="12" font-weight="700" fill="#FF4D4D">WordPress / Origin</text>
+  <text x="690" y="172" font-family="system-ui, sans-serif" font-size="12" fill="#F7F6F2">301 redirects back to HTTPS</text>
+
+  <!-- Clean Row -->
+  <rect x="40" y="242" width="880" height="148" fill="#FFFFFF" stroke="#111111" stroke-width="3"/>
+  <rect x="40" y="242" width="340" height="34" fill="#B7F52A" stroke="#111111" stroke-width="2"/>
+  <text x="54" y="264" font-family="monospace" font-size="13" font-weight="700" fill="#111111">CLEAN: SINGLE-STEP 301 TO HTTPS</text>
+
+  <rect x="64" y="294" width="230" height="70" fill="#F7F6F2" stroke="#111111" stroke-width="2"/>
+  <text x="78" y="320" font-family="monospace" font-size="12" font-weight="700" fill="#111111">http://yourdomain.com</text>
+  <text x="78" y="342" font-family="system-ui, sans-serif" font-size="12" fill="#52524E">Plain HTTP visit</text>
+
+  <line x1="294" y1="329" x2="400" y2="329" stroke="#111111" stroke-width="3"/>
+  <polygon points="400,329 388,322 388,336" fill="#111111"/>
+  <text x="318" y="318" font-family="monospace" font-size="11" font-weight="700" fill="#111111">HTTP 301</text>
+
+  <rect x="406" y="294" width="240" height="70" fill="#B7F52A" fill-opacity="0.35" stroke="#111111" stroke-width="2"/>
+  <text x="420" y="320" font-family="monospace" font-size="12" font-weight="700" fill="#111111">https://yourdomain.com</text>
+  <text x="420" y="342" font-family="system-ui, sans-serif" font-size="12" fill="#111111">Full (Strict) SSL mode active</text>
+
+  <line x1="646" y1="329" x2="722" y2="329" stroke="#111111" stroke-width="3"/>
+  <polygon points="722,329 710,322 710,336" fill="#111111"/>
+
+  <rect x="728" y="294" width="168" height="70" fill="#111111"/>
+  <text x="744" y="322" font-family="monospace" font-size="14" font-weight="700" fill="#B7F52A">HTTP 200 OK</text>
+  <text x="744" y="344" font-family="system-ui, sans-serif" font-size="12" fill="#F7F6F2">Fast &amp; SEO-safe</text>
+</svg>
