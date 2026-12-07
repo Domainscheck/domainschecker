@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Builds & caches
+dist/
+api/dist/
+web/dist/
+web/.astro/
+.wrangler/
+*.tsbuildinfo
+
+# Environment files
+.env
+.env.local
+.env.*.local
+api/.env
+web/.env
+
+# Logs & OS
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

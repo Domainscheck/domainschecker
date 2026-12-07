@@ -1,0 +1,44 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { TOOL_ROUTES } from '../data/routes';
+---
+
+<BaseLayout
+  activePath="/404"
+  title="404 — Route Not Found | domainschecker.net"
+  description="The requested diagnostic route does not exist on domainschecker.net."
+  canonicalPath="/404"
+  noindex={true}
+>
+  <div class="mx-auto max-w-2xl py-10">
+    <div class="brutal-card p-8">
+      <span class="brutal-badge status-FAIL">HTTP 404 // NXDOMAIN</span>
+      <h1 class="mt-4 text-4xl sm:text-5xl">Route Not Found</h1>
+      <p class="mt-3 text-base text-[#2A2A28]">
+        The path you requested is not registered in our static asset manifest. Jump straight into one
+        of our 8 deterministic diagnostic tools below.
+      </p>
+      <div class="mt-6 flex flex-wrap gap-3">
+        <a href="/" class="brutal-btn brutal-btn-primary px-5 py-2.5 text-sm">
+          Open Bulk Domain Health Checker &rarr;
+        </a>
+        <a href="/domain-monitoring" class="brutal-btn brutal-btn-secondary px-4 py-2.5 text-sm">
+          Daily Monitoring Waitlist
+        </a>
+      </div>
+      <div class="mt-8 grid gap-2 border-t-2 border-[#111111] pt-6 sm:grid-cols-2">
+        {
+          TOOL_ROUTES.map((r) => (
+            <a
+              href={r.path}
+              class="flex items-center justify-between border-2 border-[#111111] bg-[#F7F6F2] px-3 py-2 font-mono text-xs font-semibold hover:bg-[#B7F52A]"
+            >
+              <span>{r.shortLabel}</span>
+              <span>&rarr;</span>
+            </a>
+          ))
+        }
+      </div>
+    </div>
+  </div>
+</BaseLayout>

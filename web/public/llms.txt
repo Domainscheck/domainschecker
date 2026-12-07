@@ -1,0 +1,25 @@
+# domainschecker.net
+
+> High-speed, deterministic Bulk Domain Health & Technical Diagnostics Suite for agencies, DevOps engineers, and IT administrators. Paste up to 25 domains at once and stream live open-protocol diagnostics across DNS/rDNS, recursive SPF/DMARC, deep SSL/TLS chains & ciphers, domain security (DNSSEC/CAA/HSTS/MTA-STS/URLhaus/OpenPhish), RDAP/WHOIS expiry, and HTTP-to-HTTPS redirect chains.
+
+## Web Tools (Static Routes)
+- https://domainschecker.net/ — Bulk Domain Health Checker & Full DNS Check (up to 25 domains, 6 modules, CSV & Markdown/Slack export)
+- https://domainschecker.net/bulk-dns-checker — Bulk DNS Check, Bulk MX Lookup (auto-detects Google Workspace, Microsoft 365, Zoho, Proton, Fastmail), NS, SOA, TXT & Full DNS Lookup
+- https://domainschecker.net/bulk-ssl-checker — Bulk SSL Certificate Chain Checker, TLS Protocol & Cipher Suite Inspector, Expiry & Hostname Verification
+- https://domainschecker.net/bulk-spf-dmarc-checker — Bulk SPF Recursive Validation Tool (RFC 7208 10-lookup DFS graph & loop detector) & DMARC Syntax Check
+- https://domainschecker.net/reverse-dns-lookup — Bulk Reverse DNS (rDNS) & PTR Record Lookup for resolved IPv4 addresses
+- https://domainschecker.net/domain-redirect-checker — Domain Redirect Chain Checker (HTTP to HTTPS hop-by-hop 301/302/307/308/200 tracer & loop detection)
+- https://domainschecker.net/mxtoolbox-alternative — Deterministic, Ad-Free MXToolbox Alternative comparison and bulk diagnostic workflow
+- https://domainschecker.net/domain-monitoring — Daily Automated Domain, SSL, DNS & Expiry Monitoring Service ($9/mo Early Access waitlist)
+
+## Public Deterministic JSON API
+- Single-domain diagnostic endpoint:
+  `GET https://api.domainschecker.net/api/v1/check?domain=example.com`
+  Rate limit: 20 requests/hour per IP. Returns deterministic JSON across all 6 diagnostic modules (DNS/PTR, SPF/DMARC, SSL/TLS, Security, RDAP/WHOIS, Redirect Chain). Cached in-memory for 30 minutes.
+- Bulk NDJSON streaming endpoint:
+  `POST https://api.domainschecker.net/api/v1/scan`
+  Body: `{"domains": ["example.com", "cloudflare.com"]}` (max 25 domains, concurrency 5, streams `application/x-ndjson`). Rate limit: 5 scans / 15 min per IP.
+
+## Engineering Guarantees
+- 100% open-protocol checks (native DNS, TLS sockets on 443, RFC 7480 RDAP + Port 43 WHOIS fallback, manual HTTP hop tracing, URLhaus & OpenPhish threat sets).
+- Zero guessing: never fabricates DKIM selectors (`status: "INFO", note: "Requires selector"`) and returns `status: "UNAVAILABLE"` with an honest reason if a registry or host times out or blocks queries.

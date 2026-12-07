@@ -1,0 +1,123 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import BulkScanner from '../components/scanner/BulkScanner';
+import StaticKnowledgeSection, {
+  type KnowledgeSection,
+  type RfcTableRow,
+} from '../components/StaticKnowledgeSection.astro';
+import type { FaqEntry } from '../components/SEOHead.astro';
+
+const sections: KnowledgeSection[] = [
+  {
+    heading: 'How Bulk Reverse DNS (PTR) Verification Works for Production Hosts',
+    body: 'Forward DNS maps a domain name to an IPv4 address (A record), while Reverse DNS (rDNS) maps that IPv4 address back to a canonical hostname via an in-addr.arpa PTR record. Our bulk reverse DNS lookup automatically resolves every apex A record IP across up to 25 domains and runs native dns.reverse() PTR queries on each resolved IP—exposing missing PTR records, unconfigured cloud defaults, and Forward-Confirmed Reverse DNS (FCrDNS) mismatches.',
+    bullets: [
+      'Resolves up to 4 A-record IPv4 addresses per domain and maps each IP to its exact PTR hostname(s).',
+      'Essential for dedicated mail relays, self-hosted SMTP gateways, and enterprise egress IPs where Gmail and Microsoft reject mail lacking valid PTR alignment.',
+      'Highlights whether an apex IP resolves to a CDN edge (Cloudflare, Fastly, AWS CloudFront) versus a bare origin server.',
+    ],
+  },
+  {
+    heading: 'How to Fix Missing or Mismatched PTR Records',
+    body: 'Unlike A, MX, or TXT records, PTR records are NOT edited at your domain registrar or DNS host (such as Namecheap or Cloudflare DNS). PTR authority belongs strictly to the IP block owner—your cloud provider, VPS host, or ISP (AWS EC2 Elastic IP, DigitalOcean droplet hostname, Hetzner Robot, Linode/Akamai, or Vultr). To configure rDNS, set the PTR hostname inside your infrastructure provider’s networking panel so the hostname also resolves forward back to the exact same IP.',
+    bullets: [
+      'Create a matching A record (e.g. mail.yourdomain.com -> 203.0.113.42) before requesting the PTR update at your VPS/cloud host.',
+      'Never use generic ISP hostnames like ip-203-0-113-42.compute.internal on outbound mail servers.',
+      'Pair clean PTR records with aligned SPF and DMARC policies using our Bulk SPF & DMARC Validator.',
+    ],
+  },
+];
+
+const tableRows: RfcTableRow[] = [
+  {
+    code: 'PTR_RESOLVED',
+    severity: 'PASS',
+    rfc: 'RFC 1035 §3.5',
+    meaning: 'Authoritative in-addr.arpa zone returned one or more valid PTR hostnames for the resolved A IP.',
+    fix: 'For mail-sending hosts, verify Forward-Confirmed rDNS (PTR hostname resolves back to the same IP).',
+  },
+  {
+    code: 'NO_PTR_RECORD',
+    severity: 'WARN',
+    rfc: 'RFC 1912 §2.1',
+    meaning: 'IPv4 address returned ENOTFOUND/ENODATA in in-addr.arpa; no reverse hostname is published.',
+    fix: 'Configure a PTR record in your cloud/VPS provider networking panel (not at your domain DNS host).',
+  },
+  {
+    code: 'NO_A_RECORD',
+    severity: 'WARN',
+    rfc: 'RFC 1035 §3.4.1',
+    meaning: 'Apex domain has no IPv4 A record to perform a reverse lookup against.',
+    fix: 'Verify whether the host is IPv6-only, CNAME-aliased, or uses a dedicated subdomain like mail.example.com.',
+  },
+  {
+    code: 'PTR_TIMEOUT',
+    severity: 'UNAVAILABLE',
+    rfc: 'RFC 2317',
+    meaning: 'Classless in-addr.arpa reverse zone delegation timed out past our 4,000 ms module guard.',
+    fix: 'Check upstream ISP reverse zone nameserver reachability and glue delegation.',
+  },
+];
+
+const faqs: FaqEntry[] = [
+  {
+    question: 'Why does a domain behind Cloudflare or another CDN show no PTR or a CDN PTR?',
+    answer:
+      'Anycast CDN edge IPs belong to the CDN provider, not your origin server. Missing or CDN-branded PTR records on web-only apex A records are completely normal and do not hurt website SEO—PTR alignment matters primarily on outbound SMTP mail server hostnames and IPs.',
+  },
+  {
+    question: 'Can I check PTR records for mail server hostnames like mail.example.com?',
+    answer:
+      'Yes. Paste exact hostnames (such as mail.example.com, smtp.client.org) into the batch input—our sanitizer supports subdomains as well as apex domains and resolves the A and PTR records for every hostname.',
+  },
+  {
+    question: 'Where do I add or edit a PTR record if my reverse DNS check shows WARN?',
+    answer:
+      'PTR records are managed by whoever owns the IPv4 address block—typically your VPS provider (DigitalOcean, Hetzner, AWS Elastic IP, GCP, Linode) or business ISP—rather than your domain registrar.',
+  },
+];
+---
+
+<BaseLayout
+  activePath="/reverse-dns-lookup"
+  title="Bulk Reverse DNS (rDNS) & PTR Record Lookup Online | domainschecker.net"
+  description="Check reverse DNS (rDNS) and PTR records across up to 25 domains or mail hostnames at once. Automatically resolves A-record IPs and inspects in-addr.arpa PTR hostnames."
+  canonicalPath="/reverse-dns-lookup"
+  appName="domainschecker.net Bulk Reverse DNS (PTR) Lookup"
+  faqs={faqs}
+  breadcrumbs={[
+    { name: 'Home', path: '/' },
+    { name: 'Reverse DNS Lookup', path: '/reverse-dns-lookup' },
+  ]}
+>
+  <section class="mb-5">
+    <div class="flex flex-wrap items-center gap-2">
+      <span class="brutal-badge status-PASS">BULK rDNS / PTR</span>
+      <span class="brutal-badge bg-white">A IP RESOLUTION • IN-ADDR.ARPA</span>
+    </div>
+    <h1 class="mt-3 text-3xl leading-[1.08] sm:text-5xl">
+      Bulk Reverse DNS (PTR) Lookup Tool
+    </h1>
+    <p class="mt-2 max-w-3xl text-sm text-[#2A2A28] sm:text-base">
+      Resolve IPv4 <code class="bg-white px-1">A</code> records and verify reverse{' '}
+      <code class="bg-white px-1">PTR</code> hostnames across up to 25 domains or mail server
+      hostnames in one deterministic scan.
+    </p>
+  </section>
+
+  <BulkScanner
+    client:load
+    defaultFocus="rdns"
+    ctaLabel="CHECK REVERSE DNS (PTR)"
+    sampleDomains={['dns.google', 'one.one.one.one', 'github.com']}
+  />
+
+  <StaticKnowledgeSection
+    activePath="/reverse-dns-lookup"
+    sections={sections}
+    tableTitle="Reverse DNS (PTR) Diagnostic Reference (RFC 1035 / RFC 1912)"
+    tableIntro="How our rDNS module classifies in-addr.arpa PTR lookups and where to fix missing reverse zones."
+    tableRows={tableRows}
+    faqs={faqs}
+  />
+</BaseLayout>

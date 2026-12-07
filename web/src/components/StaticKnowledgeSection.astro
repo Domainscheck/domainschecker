@@ -1,0 +1,164 @@
+---
+import type { FaqEntry } from './SEOHead.astro';
+import { TOOL_ROUTES } from '../data/routes';
+
+export interface KnowledgeSection {
+  heading: string;
+  body: string;
+  bullets?: readonly string[];
+}
+
+export interface RfcTableRow {
+  code: string;
+  severity: 'PASS' | 'WARN' | 'FAIL' | 'UNAVAILABLE';
+  rfc: string;
+  meaning: string;
+  fix: string;
+}
+
+interface Props {
+  activePath: string;
+  sections: readonly KnowledgeSection[];
+  tableTitle: string;
+  tableIntro: string;
+  tableRows: readonly RfcTableRow[];
+  faqs: readonly FaqEntry[];
+}
+
+const { activePath, sections, tableTitle, tableIntro, tableRows, faqs } = Astro.props;
+const relatedRoutes = TOOL_ROUTES.filter((r) => r.path !== activePath);
+---
+
+<!-- Pure Static .astro HTML Below the Fold (0 KB Client JS) -->
+<section class="mt-14 space-y-10" aria-label="Technical reference and troubleshooting">
+  <!-- Answer-First Troubleshooting H2s -->
+  <div class="grid gap-6 md:grid-cols-2">
+    {
+      sections.map((section) => (
+        <article class="brutal-card p-6">
+          <h2 class="text-xl leading-tight sm:text-2xl">{section.heading}</h2>
+          <p class="mt-3 text-sm leading-relaxed text-[#2A2A28] sm:text-[15px]">{section.body}</p>
+          {section.bullets && section.bullets.length > 0 && (
+            <ul class="mt-4 space-y-2 border-t-2 border-[#111111]/15 pt-3 text-sm text-[#111111]">
+              {section.bullets.map((item) => (
+                <li class="flex items-start gap-2">
+                  <span class="mt-1 inline-block h-2 w-2 shrink-0 bg-[#111111]" />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </article>
+      ))
+    }
+  </div>
+
+  <!-- Concrete RFC Error-Code & Diagnostic Reference Table (Information Gain) -->
+  <div class="brutal-card overflow-hidden">
+    <div class="border-b-2 border-[#111111] bg-[#111111] px-6 py-4 text-white">
+      <div class="font-mono text-[11px] uppercase tracking-widest text-[#B7F52A]">
+        RFC DIAGNOSTIC MATRIX
+      </div>
+      <h2 class="mt-1 text-xl text-white sm:text-2xl">{tableTitle}</h2>
+      <p class="mt-1 text-sm text-[#E5E5E0]/85">{tableIntro}</p>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="w-full border-collapse text-left text-sm">
+        <thead>
+          <tr class="border-b-2 border-[#111111] bg-[#F7F6F2] font-mono text-xs uppercase">
+            <th class="px-4 py-3 font-semibold">Signal / Error Code</th>
+            <th class="px-4 py-3 font-semibold">Status</th>
+            <th class="px-4 py-3 font-semibold">Spec / RFC</th>
+            <th class="px-4 py-3 font-semibold">Deterministic Meaning</th>
+            <th class="px-4 py-3 font-semibold">Remediation</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y-2 divide-[#111111]/15">
+          {
+            tableRows.map((row) => (
+              <tr class="bg-white align-top hover:bg-[#F7F6F2]/70">
+                <td class="px-4 py-3 font-mono text-xs font-semibold text-[#111111]">
+                  {row.code}
+                </td>
+                <td class="px-4 py-3">
+                  <span class={`brutal-badge status-${row.severity}`}>{row.severity}</span>
+                </td>
+                <td class="px-4 py-3 font-mono text-xs text-[#52524E]">{row.rfc}</td>
+                <td class="px-4 py-3 text-sm text-[#111111]">{row.meaning}</td>
+                <td class="px-4 py-3 text-sm text-[#2A2A28]">{row.fix}</td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Visible FAQ Section matching JSON-LD FAQPage (Native <details>, 0 KB JS) -->
+  <div class="brutal-card p-6 sm:p-8">
+    <div class="font-mono text-xs font-semibold uppercase tracking-widest text-[#52524E]">
+      FREQUENTLY ASKED QUESTIONS
+    </div>
+    <h2 class="mt-1 text-2xl sm:text-3xl">Technical Diagnostics FAQ</h2>
+    <div class="mt-5 space-y-3">
+      {
+        faqs.map((faq, idx) => (
+          <details
+            class="brutal-faq border-2 border-[#111111] bg-[#F7F6F2] open:bg-white"
+            open={idx === 0}
+          >
+            <summary class="flex cursor-pointer items-center justify-between gap-4 px-4 py-3.5 font-display text-base font-bold text-[#111111]">
+              <span>{faq.question}</span>
+              <span
+                class="faq-plus flex h-6 w-6 shrink-0 items-center justify-center border-2 border-[#111111] bg-[#B7F52A] font-mono text-sm leading-none transition-transform"
+                aria-hidden="true"
+              >
+                +
+              </span>
+            </summary>
+            <div class="border-t-2 border-[#111111] px-4 py-3.5 text-sm leading-relaxed text-[#2A2A28]">
+              {faq.answer}
+            </div>
+          </details>
+        ))
+      }
+    </div>
+  </div>
+
+  <!-- Internal Cross-Links Across All 8 Static Tools -->
+  <div class="brutal-card p-6">
+    <div class="flex flex-wrap items-end justify-between gap-2">
+      <div>
+        <div class="font-mono text-xs font-semibold uppercase tracking-widest text-[#52524E]">
+          FULL DIAGNOSTIC SUITE
+        </div>
+        <h2 class="mt-1 text-xl sm:text-2xl">Explore Specialized Bulk Tools</h2>
+      </div>
+      <a
+        href="/domain-monitoring"
+        class="font-mono text-xs font-semibold underline decoration-2 underline-offset-4 hover:bg-[#B7F52A]"
+      >
+        Need automated daily alerts? &rarr;
+      </a>
+    </div>
+    <div class="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {
+        relatedRoutes.map((route) => (
+          <a
+            href={route.path}
+            class="group flex flex-col justify-between border-2 border-[#111111] bg-[#F7F6F2] p-4 transition-transform hover:-translate-x-0.5 hover:-translate-y-0.5 hover:bg-white hover:shadow-[4px_4px_0px_#111111]"
+          >
+            <div>
+              <span class="brutal-badge bg-white text-[#111111]">{route.badge}</span>
+              <h3 class="mt-2.5 text-base font-bold text-[#111111]">{route.title}</h3>
+              <p class="mt-1.5 text-xs leading-relaxed text-[#52524E]">{route.summary}</p>
+            </div>
+            <span class="mt-3 font-mono text-xs font-semibold text-[#111111] group-hover:underline">
+              Open tool &rarr;
+            </span>
+          </a>
+        ))
+      }
+    </div>
+  </div>
+</section>

@@ -1,0 +1,151 @@
+---
+import { SITE_ORIGIN } from '../data/routes';
+
+export interface FaqEntry {
+  question: string;
+  answer: string;
+}
+
+export interface BreadcrumbEntry {
+  name: string;
+  path: string;
+}
+
+export interface SEOProps {
+  title: string;
+  description: string;
+  canonicalPath: string;
+  appName?: string;
+  appCategory?: string;
+  faqs?: readonly FaqEntry[];
+  breadcrumbs?: readonly BreadcrumbEntry[];
+  noindex?: boolean;
+}
+
+const {
+  title,
+  description,
+  canonicalPath,
+  appName = 'domainschecker.net Bulk Domain Health Suite',
+  appCategory = 'DeveloperApplication',
+  faqs = [],
+  breadcrumbs = [],
+  noindex = false,
+} = Astro.props as SEOProps;
+
+// Enforce strict no-trailing-slash canonical parity (except root '/') and strip query strings
+const cleanPath =
+  canonicalPath === '/'
+    ? '/'
+    : canonicalPath.replace(/\?.*$/, '').replace(/\/+$/, '');
+const canonicalUrl = `${SITE_ORIGIN}${cleanPath}`;
+
+const hasBuildQueryParams = Astro.url.search.length > 0;
+const robotsContent = noindex || hasBuildQueryParams ? 'noindex, follow' : 'index, follow';
+
+const cfAnalyticsToken = import.meta.env.PUBLIC_CF_ANALYTICS_TOKEN as string | undefined;
+
+const softwareAppSchema = {
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareApplication',
+  name: appName,
+  applicationCategory: appCategory,
+  operatingSystem: 'Any (Web)',
+  url: canonicalUrl,
+  description,
+  offers: {
+    '@type': 'Offer',
+    price: '0',
+    priceCurrency: 'USD',
+  },
+  featureList: [
+    'Bulk scan up to 25 domains with live NDJSON streaming',
+    'DNS & Reverse DNS (PTR) with mail provider auto-detection',
+    'Recursive SPF 10-lookup DFS validator & DMARC policy audit',
+    'Deep SSL/TLS certificate chain & cipher suite inspection',
+    'DNSSEC, CAA, HSTS, MTA-STS & URLhaus/OpenPhish threat check',
+    'RDAP + Port 43 WHOIS domain expiry & age lookup',
+    'HTTP-to-HTTPS redirect chain & loop tracer',
+    '1-click CSV and Markdown/Slack export',
+  ],
+};
+
+const breadcrumbSchema =
+  breadcrumbs.length > 0
+    ? {
+        '@context': 'https://schema.org',
+        '@type': 'BreadcrumbList',
+        itemListElement: breadcrumbs.map((crumb, index) => {
+          const crumbClean =
+            crumb.path === '/' ? '/' : crumb.path.replace(/\?.*$/, '').replace(/\/+$/, '');
+          return {
+            '@type': 'ListItem',
+            position: index + 1,
+            name: crumb.name,
+            item: `${SITE_ORIGIN}${crumbClean}`,
+          };
+        }),
+      }
+    : null;
+
+const faqSchema =
+  faqs.length > 0
+    ? {
+        '@context': 'https://schema.org',
+        '@type': 'FAQPage',
+        mainEntity: faqs.map((faq) => ({
+          '@type': 'Question',
+          name: faq.question,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: faq.answer,
+          },
+        })),
+      }
+    : null;
+---
+
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>{title}</title>
+<meta name="description" content={description} />
+<meta name="robots" content={robotsContent} />
+<link rel="canonical" href={canonicalUrl} />
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+<meta name="theme-color" content="#F7F6F2" />
+
+<!-- Open Graph / Twitter parity with stripped canonical URL -->
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="domainschecker.net" />
+<meta property="og:title" content={title} />
+<meta property="og:description" content={description} />
+<meta property="og:url" content={canonicalUrl} />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content={title} />
+<meta name="twitter:description" content={description} />
+
+<!-- Runtime query-param noindex guard for static deployments (e.g., ?domains=...) -->
+<script is:inline>
+  if (window.location.search && window.location.search.length > 1) {
+    var m = document.querySelector('meta[name="robots"]');
+    if (m) m.setAttribute('content', 'noindex, follow');
+  }
+</script>
+
+<!-- Stackable Structured Data (JSON-LD) -->
+<script type="application/ld+json" set:html={JSON.stringify(softwareAppSchema)} />
+{breadcrumbSchema && (
+  <script type="application/ld+json" set:html={JSON.stringify(breadcrumbSchema)} />
+)}
+{faqSchema && (
+  <script type="application/ld+json" set:html={JSON.stringify(faqSchema)} />
+)}
+
+<!-- Cloudflare Web Analytics (zero third-party bloat) -->
+{cfAnalyticsToken && (
+  <script
+    defer
+    src="https://static.cloudflareinsights.com/beacon.min.js"
+    data-cf-beacon={JSON.stringify({ token: cfAnalyticsToken })}
+  />
+)}

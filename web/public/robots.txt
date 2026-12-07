@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /*?domains=
+
+Sitemap: https://domainschecker.net/sitemap-index.xml

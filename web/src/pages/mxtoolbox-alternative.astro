@@ -1,0 +1,196 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import BulkScanner from '../components/scanner/BulkScanner';
+import StaticKnowledgeSection, {
+  type KnowledgeSection,
+  type RfcTableRow,
+} from '../components/StaticKnowledgeSection.astro';
+import type { FaqEntry } from '../components/SEOHead.astro';
+
+const comparisonRows = [
+  {
+    feature: 'Bulk Batch Scanning (Up to 25 Domains)',
+    dc: 'Free, built-in NDJSON streaming (5 concurrent workers)',
+    mxt: 'Single-domain lookups on free tier; bulk requires paid plans',
+  },
+  {
+    feature: 'Unified 6-Module Audit in One Run',
+    dc: 'DNS/PTR + SPF/DMARC + Deep SSL + Security + RDAP + Redirects',
+    mxt: 'Split across separate dropdown tools (MX, SPF, DMARC, HTTPS, DNS)',
+  },
+  {
+    feature: 'Ad-Free Developer UI & Speed',
+    dc: 'Zero ads, static Cloudflare edge shell, Cmd/Ctrl+Enter keyboard UX',
+    mxt: 'Display ads, upsell banners, multi-page reloads',
+  },
+  {
+    feature: 'Export Formats',
+    dc: '1-click Client-Side CSV + Markdown/Slack Report + Raw JSON',
+    mxt: 'Copy/paste or paid account reporting',
+  },
+  {
+    feature: 'Honest Error Handling (No Guessing)',
+    dc: 'DKIM honestly marked INFO; blocked registries return UNAVAILABLE',
+    mxt: 'Frequent false-positive warnings on optional or CDN configs',
+  },
+  {
+    feature: 'Automated Daily Monitoring Price',
+    dc: '$9/mo Early Access waitlist (up to 50 domains)',
+    mxt: 'Starts at $129/mo+ for delivery & domain monitoring tiers',
+  },
+];
+
+const sections: KnowledgeSection[] = [
+  {
+    heading: 'Why Agencies & DevOps Teams Switch to a Modern MXToolbox Alternative',
+    body: 'MXToolbox pioneered single-domain DNS lookups, but auditing a portfolio of 20 client domains still means opening dozens of tabs, switching dropdown selectors between MX, SPF, DMARC, and HTTPS checks, and dodging upsell banners. domainschecker.net consolidates all 6 open-protocol diagnostics into a single paste-and-stream workspace that delivers complete CSV and Slack-ready reports in seconds.',
+    bullets: [
+      'Zero ad trackers or slow third-party marketing pixels—static Astro HTML served directly from Cloudflare’s edge.',
+      'Real recursive SPF graph traversal showing exact lookup counts (X/10) and circular loops without requiring an account.',
+      'Deep TLS port 443 socket inspection surfaces broken certificate chains and cipher suites alongside DNS and redirect chains.',
+    ],
+  },
+  {
+    heading: 'When You Still Need SMTP Port 25 Tests vs Deterministic Web/DNS Audits',
+    body: 'We believe in transparent engineering tradeoffs. Because our Phase 1 diagnostic engine runs on modern cloud infrastructure where outbound SMTP ports (25, 465, 587) are restricted, domainschecker.net intentionally focuses on 100% deterministic DNS, recursive SPF/DMARC, Web SSL/TLS on 443, DNSSEC/CAA/HSTS, RDAP/WHOIS expiry, and HTTP redirect chains—never faking SMTP handshakes or querying noisy RBLs against CDN web IPs.',
+    bullets: [
+      'Use domainschecker.net for daily agency audits, migrations, SSL chain debugging, SPF flattening, and redirect QA.',
+      'Join our $9/mo automated monitoring waitlist for scheduled daily checks and Phase 2 dedicated VPS mail-TLS diagnostics.',
+      'Integrate our open single-domain endpoint GET /api/v1/check?domain=example.com into internal runbooks.',
+    ],
+  },
+];
+
+const tableRows: RfcTableRow[] = [
+  {
+    code: 'NDJSON STREAMING',
+    severity: 'PASS',
+    rfc: 'application/x-ndjson',
+    meaning: 'Each domain row streams into the UI the moment its 6 checks complete—no waiting for the slowest domain.',
+    fix: 'Click any row mid-scan to inspect raw DNS, SPF graph, SSL chain, or JSON immediately.',
+  },
+  {
+    code: '4,000 MS MODULE GUARD',
+    severity: 'PASS',
+    rfc: 'AbortController Timeout',
+    meaning: 'Every individual module is bounded at 4,000 ms so a dead nameserver or firewalled port 443 never stalls your batch.',
+    fix: 'Timed-out modules return honest UNAVAILABLE status while remaining 5 modules complete normally.',
+  },
+  {
+    code: 'DKIM INFO (NO GUESSING)',
+    severity: 'WARN',
+    rfc: 'RFC 6376 §3.6.2',
+    meaning: 'DKIM selectors are private to each sending service and cannot be enumerated over DNS.',
+    fix: 'Inspect the d= and s= tags inside a received email Authentication-Results header to verify your active selector.',
+  },
+  {
+    code: 'ZERO RBL FALSE POSITIVES',
+    severity: 'PASS',
+    rfc: 'URLhaus / OpenPhish O(1)',
+    meaning: 'Never checks shared web hosting A-record IPs against email spam RBLs; checks domain threat feeds in O(1).',
+    fix: 'Eliminates false alarms on Cloudflare, Vercel, Netlify, and AWS CloudFront domains.',
+  },
+];
+
+const faqs: FaqEntry[] = [
+  {
+    question: 'Is domainschecker.net completely free to use as an MXToolbox alternative?',
+    answer:
+      'Yes. All 6 bulk diagnostic modules, NDJSON streaming for up to 25 domains at once, CSV export, and Markdown/Slack export are 100% free with no account required.',
+  },
+  {
+    question: 'How is domainschecker.net faster than running individual lookups on MXToolbox?',
+    answer:
+      'Instead of checking one domain and one record type per page reload, our backend runs a bounded 5-worker concurrency pool executing all 6 diagnostic modules in parallel per domain and streaming NDJSON results immediately.',
+  },
+  {
+    question: 'Does domainschecker.net offer automated domain monitoring like MXToolbox?',
+    answer:
+      'Yes—automated daily monitoring for SSL expiry, DNS drift, SPF/DMARC regressions, and domain expiry is launching at $9/mo Early Access (vs $129/mo+ enterprise tools). You can lock in founding pricing on our Domain Monitoring page.',
+  },
+];
+---
+
+<BaseLayout
+  activePath="/mxtoolbox-alternative"
+  title="Best Free MXToolbox Alternative — Bulk 25-Domain Diagnostics | domainschecker.net"
+  description="Looking for a fast, ad-free MXToolbox alternative? Scan up to 25 domains at once across DNS/MX, recursive SPF/DMARC, deep SSL chains, RDAP expiry, and redirects with CSV & Slack export."
+  canonicalPath="/mxtoolbox-alternative"
+  appName="domainschecker.net — Free Bulk MXToolbox Alternative"
+  faqs={faqs}
+  breadcrumbs={[
+    { name: 'Home', path: '/' },
+    { name: 'MXToolbox Alternative', path: '/mxtoolbox-alternative' },
+  ]}
+>
+  <section class="mb-5">
+    <div class="flex flex-wrap items-center gap-2">
+      <span class="brutal-badge status-PASS">AD-FREE MXTOOLBOX ALTERNATIVE</span>
+      <span class="brutal-badge bg-white">25 DOMAINS AT ONCE • CSV &amp; SLACK EXPORT</span>
+    </div>
+    <h1 class="mt-3 text-3xl leading-[1.08] sm:text-5xl">
+      The Fast, Deterministic MXToolbox Alternative
+    </h1>
+    <p class="mt-2 max-w-3xl text-sm text-[#2A2A28] sm:text-base">
+      Stop checking client domains one dropdown at a time. Run 6 open-protocol diagnostics across 25
+      domains in parallel—with zero ads, zero login walls, and instant CSV/Slack reports.
+    </p>
+  </section>
+
+  <!-- Live Scanner Above the Fold -->
+  <BulkScanner
+    client:load
+    defaultFocus="overview"
+    ctaLabel="RUN 6-IN-1 BULK AUDIT"
+    sampleDomains={['cloudflare.com', 'stripe.com', 'github.com']}
+  />
+
+  <!-- Pure Static .astro Comparison Table (0 KB JS) -->
+  <section class="mt-10" aria-label="Feature comparison with MXToolbox">
+    <div class="brutal-card overflow-hidden">
+      <div class="border-b-2 border-[#111111] bg-[#111111] px-6 py-4 text-white">
+        <div class="font-mono text-[11px] uppercase tracking-widest text-[#B7F52A]">
+          SIDE-BY-SIDE COMPARISON
+        </div>
+        <h2 class="mt-1 text-xl text-white sm:text-2xl">
+          domainschecker.net vs MXToolbox
+        </h2>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full border-collapse text-left text-sm">
+          <thead>
+            <tr class="border-b-2 border-[#111111] bg-[#F7F6F2] font-mono text-xs uppercase">
+              <th class="px-4 py-3 font-semibold">Capability</th>
+              <th class="border-x-2 border-[#111111] bg-[#B7F52A]/40 px-4 py-3 font-semibold">
+                domainschecker.net
+              </th>
+              <th class="px-4 py-3 font-semibold">MXToolbox</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y-2 divide-[#111111]/15">
+            {
+              comparisonRows.map((row) => (
+                <tr class="bg-white align-top">
+                  <td class="px-4 py-3 font-display font-bold text-[#111111]">{row.feature}</td>
+                  <td class="border-x-2 border-[#111111] bg-[#B7F52A]/10 px-4 py-3 text-[#111111]">
+                    {row.dc}
+                  </td>
+                  <td class="px-4 py-3 text-[#52524E]">{row.mxt}</td>
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <StaticKnowledgeSection
+    activePath="/mxtoolbox-alternative"
+    sections={sections}
+    tableTitle="Engineering Differences & Reliability Guarantees"
+    tableIntro="Why our open-protocol architecture avoids the timeouts, false positives, and single-domain friction of legacy tools."
+    tableRows={tableRows}
+    faqs={faqs}
+  />
+</BaseLayout>

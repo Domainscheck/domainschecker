@@ -1,0 +1,137 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import BulkScanner from '../components/scanner/BulkScanner';
+import StaticKnowledgeSection, {
+  type KnowledgeSection,
+  type RfcTableRow,
+} from '../components/StaticKnowledgeSection.astro';
+import type { FaqEntry } from '../components/SEOHead.astro';
+
+const sections: KnowledgeSection[] = [
+  {
+    heading: 'Deep SSL Certificate Chain & Cipher Suite Inspection on Port 443',
+    body: 'Simple HTTP status checks miss broken intermediate certificate chains, hostname SAN mismatches, expiring Let’s Encrypt certificates, and legacy TLS 1.0/1.1 downgrades. Our bulk SSL checker opens a native Node TLS socket directly to port 443 with Server Name Indication (SNI) and inspects the complete X.509 peer certificate chain—even when verification fails—so you see the exact OpenSSL error code and issuer chain.',
+    bullets: [
+      'Inspects full leaf-to-root certificate chain length, SHA-256 fingerprints, issuer CN/O, and Subject Alternative Names (SANs).',
+      'Reports negotiated TLS protocol (TLSv1.3 vs TLSv1.2) and exact cipher suite (e.g., TLS_AES_256_GCM_SHA384).',
+      'Flags certificates expiring within 14–30 days as WARN and expired or mismatched certificates as FAIL with exact Node/OpenSSL codes.',
+    ],
+  },
+  {
+    heading: 'How to Fix Broken Certificate Chains and Hostname Mismatches',
+    body: 'The most frequent production SSL incident is UNABLE_TO_VERIFY_LEAF_SIGNATURE caused by serving only the leaf certificate without the intermediate CA bundle. While desktop browsers sometimes cache intermediates via AIA fetching, API clients, curl, mobile apps, and webhook consumers reject the handshake immediately. Always serve fullchain.pem in Nginx, Caddy, HAProxy, or your cloud load balancer.',
+    bullets: [
+      'Verify that both apex (example.com) and www (www.example.com) appear in the certificate SAN list.',
+      'Disable TLS 1.0 and TLS 1.1 across load balancers; prefer TLSv1.3 with AEAD ciphers (AES-GCM or ChaCha20-Poly1305).',
+      'Pair valid TLS with a CAA DNS record and Strict-Transport-Security (HSTS) header checked automatically in our Security tab.',
+    ],
+  },
+];
+
+const tableRows: RfcTableRow[] = [
+  {
+    code: 'CERT_HAS_EXPIRED',
+    severity: 'FAIL',
+    rfc: 'RFC 5280 §4.1.2.5',
+    meaning: 'The certificate validity period (notAfter) has passed; HTTPS clients refuse to connect.',
+    fix: 'Renew certificate via ACME/certbot or CA portal, reload web server/edge proxy, and verify cron renewal.',
+  },
+  {
+    code: 'ERR_TLS_CERT_ALTNAME_INVALID',
+    severity: 'FAIL',
+    rfc: 'RFC 6125 §6.4',
+    meaning: 'The queried SNI hostname does not match any DNS entry in the certificate Subject Alternative Name extension.',
+    fix: 'Issue a certificate covering the exact hostname or wildcard (*.domain.com) and verify SNI virtual host mapping.',
+  },
+  {
+    code: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+    severity: 'FAIL',
+    rfc: 'RFC 8446 §4.4.2',
+    meaning: 'Server omitted the intermediate CA certificate required to link the leaf cert to a trusted root.',
+    fix: 'Configure server to send the full chain bundle (fullchain.pem) rather than only cert.pem.',
+  },
+  {
+    code: 'DEPTH_ZERO_SELF_SIGNED_CERT',
+    severity: 'FAIL',
+    rfc: 'RFC 5280 §6',
+    meaning: 'Origin presents a self-signed certificate untrusted by public root stores.',
+    fix: 'Replace with a publicly trusted CA certificate (Let’s Encrypt, ZeroSSL, DigiCert, Google Trust Services).',
+  },
+  {
+    code: 'ECONNREFUSED',
+    severity: 'FAIL',
+    rfc: 'TCP Port 443',
+    meaning: 'Target IP actively refused TCP connection on port 443; HTTPS listener is down or firewalled.',
+    fix: 'Confirm web server or load balancer is bound to port 443 and cloud security groups allow inbound TCP 443.',
+  },
+  {
+    code: 'DAYS_REMAINING <= 14',
+    severity: 'WARN',
+    rfc: 'Operational SLA',
+    meaning: 'Certificate is currently valid but approaching expiry within 14 days (auto-renewal likely stalled).',
+    fix: 'Inspect ACME HTTP-01/DNS-01 challenge logs before automated renewal window closes.',
+  },
+];
+
+const faqs: FaqEntry[] = [
+  {
+    question: 'How does the bulk SSL checker inspect expired or self-signed certificates?',
+    answer:
+      'We connect over native TLS on port 443 with SNI and rejectUnauthorized: false so the handshake completes enough to extract the peer certificate chain, expiration dates, SANs, protocol, and cipher suite, while explicitly recording socket.authorized and tls.checkServerIdentity errors.',
+  },
+  {
+    question: 'Does this SSL cipher checker verify TLS 1.3 and certificate chains?',
+    answer:
+      'Yes. For every domain in your batch, we report the negotiated TLS protocol (TLSv1.3, TLSv1.2, etc.), OpenSSL cipher name, chain validity boolean, chain length, and every certificate node inside the slide-over inspection drawer.',
+  },
+  {
+    question: 'Why are SMTP STARTTLS mail certificates not checked here?',
+    answer:
+      'This tool focuses on deterministic Web HTTPS SSL/TLS on port 443. Outbound SMTP ports (25/465/587) are restricted on our Phase 1 edge/cloud runtime and are scheduled for Phase 2 dedicated VPS workers.',
+  },
+];
+---
+
+<BaseLayout
+  activePath="/bulk-ssl-checker"
+  title="Bulk SSL Checker, Certificate Chain & Cipher Inspector | domainschecker.net"
+  description="Check SSL/TLS certificates on up to 25 domains at once. Inspect expiry days remaining, full certificate chain verification, TLS 1.3 cipher suites, and exact OpenSSL error codes."
+  canonicalPath="/bulk-ssl-checker"
+  appName="domainschecker.net Bulk SSL & Cipher Checker"
+  faqs={faqs}
+  breadcrumbs={[
+    { name: 'Home', path: '/' },
+    { name: 'Bulk SSL Checker', path: '/bulk-ssl-checker' },
+  ]}
+>
+  <section class="mb-5">
+    <div class="flex flex-wrap items-center gap-2">
+      <span class="brutal-badge status-PASS">NATIVE TLS PORT 443</span>
+      <span class="brutal-badge bg-white">CHAIN VERIFICATION • CIPHER SUITE • SNI</span>
+    </div>
+    <h1 class="mt-3 text-3xl leading-[1.08] sm:text-5xl">
+      Bulk SSL Certificate Chain &amp; Cipher Checker
+    </h1>
+    <p class="mt-2 max-w-3xl text-sm text-[#2A2A28] sm:text-base">
+      Inspect X.509 expiry, intermediate certificate chains, TLS 1.3 cipher suites, SAN lists, and
+      exact failure codes (<code class="bg-white px-1">CERT_HAS_EXPIRED</code>,{' '}
+      <code class="bg-white px-1">ERR_TLS_CERT_ALTNAME_INVALID</code>) across 25 domains.
+    </p>
+  </section>
+
+  <BulkScanner
+    client:load
+    defaultFocus="ssl"
+    ctaLabel="RUN BULK SSL CHECK"
+    sampleDomains={['cloudflare.com', 'github.com', 'expired.badssl.com']}
+  />
+
+  <StaticKnowledgeSection
+    activePath="/bulk-ssl-checker"
+    sections={sections}
+    tableTitle="SSL/TLS Error Codes & Chain Verification Reference"
+    tableIntro="Exact TLS socket and X.509 verification errors surfaced when scanning HTTPS endpoints on port 443."
+    tableRows={tableRows}
+    faqs={faqs}
+  />
+</BaseLayout>

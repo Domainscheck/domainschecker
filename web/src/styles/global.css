@@ -1,0 +1,164 @@
+@import "tailwindcss";
+
+@theme {
+  --color-paper: #F7F6F2;
+  --color-surface: #FFFFFF;
+  --color-ink: #111111;
+  --color-charcoal: #111111;
+  --color-lime: #B7F52A;
+  --color-amber: #FFD026;
+  --color-danger: #FF4D4D;
+  --color-muted: #E5E5E0;
+  --color-subtle: #52524E;
+
+  --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --shadow-brutal: 4px 4px 0px #111111;
+  --shadow-brutal-sm: 2px 2px 0px #111111;
+  --shadow-brutal-lg: 6px 6px 0px #111111;
+}
+
+@layer base {
+  html {
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    background-color: var(--color-paper);
+    background-image: radial-gradient(rgba(17, 17, 17, 0.07) 1px, transparent 0);
+    background-size: 20px 20px;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    color: var(--color-ink);
+  }
+
+  code, pre, kbd, .font-mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Reusable Neo-Brutalist Utility Primitives */
+.brutal-card {
+  background-color: var(--color-surface);
+  border: 2px solid var(--color-ink);
+  box-shadow: 4px 4px 0px var(--color-ink);
+}
+
+.brutal-card-dark {
+  background-color: var(--color-charcoal);
+  color: #F7F6F2;
+  border: 2px solid var(--color-ink);
+  box-shadow: 4px 4px 0px #111111;
+}
+
+.brutal-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  font-family: var(--font-display);
+  font-weight: 700;
+  border: 2px solid var(--color-ink);
+  box-shadow: 4px 4px 0px var(--color-ink);
+  transition: transform 75ms ease-out, box-shadow 75ms ease-out, background-color 120ms ease;
+  cursor: pointer;
+}
+
+.brutal-btn:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: 5px 5px 0px var(--color-ink);
+}
+
+.brutal-btn:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 2px 2px 0px var(--color-ink);
+}
+
+.brutal-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.brutal-btn-primary {
+  background-color: var(--color-lime);
+  color: var(--color-ink);
+}
+
+.brutal-btn-secondary {
+  background-color: var(--color-surface);
+  color: var(--color-ink);
+}
+
+.brutal-btn-dark {
+  background-color: var(--color-ink);
+  color: var(--color-lime);
+}
+
+.brutal-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0.15rem 0.45rem;
+  border: 2px solid var(--color-ink);
+  box-shadow: 2px 2px 0px var(--color-ink);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.status-PASS {
+  background-color: #B7F52A;
+  color: #111111;
+}
+
+.status-WARN {
+  background-color: #FFD026;
+  color: #111111;
+}
+
+.status-FAIL {
+  background-color: #FF4D4D;
+  color: #FFFFFF;
+}
+
+.status-UNAVAILABLE {
+  background-color: #E5E5E0;
+  color: #111111;
+}
+
+.status-INFO {
+  background-color: #FFFFFF;
+  color: #111111;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Native <details> FAQ indicator styling (0 KB JS) */
+details.brutal-faq summary {
+  list-style: none;
+}
+details.brutal-faq summary::-webkit-details-marker {
+  display: none;
+}
+details.brutal-faq[open] summary .faq-plus {
+  transform: rotate(45deg);
+}

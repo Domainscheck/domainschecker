@@ -1,0 +1,129 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import BulkScanner from '../components/scanner/BulkScanner';
+import StaticKnowledgeSection, {
+  type KnowledgeSection,
+  type RfcTableRow,
+} from '../components/StaticKnowledgeSection.astro';
+import type { FaqEntry } from '../components/SEOHead.astro';
+
+const sections: KnowledgeSection[] = [
+  {
+    heading: 'Why Run a Bulk DNS & MX Lookup Across Multiple Domains?',
+    body: 'During registrar migrations, DNS provider cutovers (such as moving zones to Cloudflare or Route 53), or agency client onboarding, verifying DNS records one domain at a time is error-prone. Our bulk DNS checker queries live authoritative records for up to 25 domains simultaneously—fetching A, AAAA, MX, NS, TXT, and SOA records plus automatic mail-provider fingerprinting in a single streamed view.',
+    bullets: [
+      'Automatic O(1) MX suffix fingerprinting identifies Google Workspace, Microsoft 365, Zoho Mail, Proton Mail, Fastmail, Cloudflare Email Routing, Mimecast, and Proofpoint.',
+      'Detects single-nameserver redundancy violations (RFC 2182 recommends at least two geographically separated nameservers).',
+      'Inspect raw SOA serial numbers, refresh/retry timers, and full TXT payloads inside the slide-over inspection drawer.',
+    ],
+  },
+  {
+    heading: 'How to Troubleshoot Missing MX, A, or Authoritative NS Records',
+    body: 'When a full DNS lookup returns FAIL or WARN, isolate whether the issue originates at the domain registrar delegation (parent NS records) or inside the authoritative zone file. If both NS and SOA return ENOTFOUND (NXDOMAIN), the domain is either unregistered, expired/clientHold at the registrar, or missing glue records. If NS resolves but A or MX records are empty, the zone exists but lacks host routing.',
+    bullets: [
+      'Check SOA serial increments across nameservers after publishing edits to confirm zone propagation.',
+      'Ensure MX records point to a canonical hostname (never a CNAME or raw IPv4 address per RFC 2181 §10.3).',
+      'Export the full batch to CSV to archive pre-migration DNS baselines before modifying TTLs.',
+    ],
+  },
+];
+
+const tableRows: RfcTableRow[] = [
+  {
+    code: 'ENOTFOUND / NXDOMAIN',
+    severity: 'FAIL',
+    rfc: 'RFC 1035 §4.1.1',
+    meaning: 'Authoritative nameserver confirms the queried domain name does not exist in DNS.',
+    fix: 'Verify domain spelling, check registrar renewal status (clientHold/serverHold), and publish valid NS records.',
+  },
+  {
+    code: 'NS_COUNT < 2',
+    severity: 'WARN',
+    rfc: 'RFC 2182 §5',
+    meaning: 'Domain advertises fewer than two authoritative nameservers, creating a single point of failure.',
+    fix: 'Delegate at least two secondary nameservers on distinct networks at your registrar.',
+  },
+  {
+    code: 'NO_MX_RECORDS',
+    severity: 'WARN',
+    rfc: 'RFC 5321 §5.1',
+    meaning: 'No MX records exist at apex; sending MTAs may fall back to A/AAAA or reject mail delivery.',
+    fix: 'Publish priority-ordered MX records for your mail provider, or publish a Null MX (0 .) if the domain never receives email.',
+  },
+  {
+    code: 'ESERVFAIL',
+    severity: 'UNAVAILABLE',
+    rfc: 'RFC 1035 / RFC 4035',
+    meaning: 'Resolver failed to answer due to broken DNSSEC DS/DNSKEY signatures or lame nameserver delegation.',
+    fix: 'Disable or rotate mismatched DS records at the registrar and verify authoritative nameservers respond on UDP/TCP 53.',
+  },
+  {
+    code: 'A + AAAA + MX OK',
+    severity: 'PASS',
+    rfc: 'RFC 1035 / RFC 3596',
+    meaning: 'Apex resolves cleanly with redundant nameservers and valid mail exchanger priority records.',
+    fix: 'No action required; review SOA serial and TXT records in the inspector drawer for hygiene.',
+  },
+];
+
+const faqs: FaqEntry[] = [
+  {
+    question: 'What record types are included in the bulk DNS check?',
+    answer:
+      'Every domain is queried live for A (IPv4), AAAA (IPv6), MX (sorted by priority with mail provider detection), NS (authoritative nameservers), TXT (SPF, verification tokens, MTA-STS), SOA (primary NS, hostmaster, serial, timers), and PTR reverse records on resolved A IPs.',
+  },
+  {
+    question: 'How does bulk MX lookup identify Google Workspace or Microsoft 365?',
+    answer:
+      'We match each MX exchange hostname against an O(1) indexed suffix map covering Google Workspace, Microsoft 365, Zoho, Proton, Fastmail, Cloudflare Email Routing, Mimecast, Proofpoint, and 20+ other providers.',
+  },
+  {
+    question: 'Are DNS results cached, and how long is the cache TTL?',
+    answer:
+      'To protect upstream authoritative nameservers and keep bulk scans instantaneous, results are cached in an in-memory O(1) LRU cache with a 30-minute TTL.',
+  },
+];
+---
+
+<BaseLayout
+  activePath="/bulk-dns-checker"
+  title="Bulk DNS Checker & Bulk MX Lookup Tool (25 Domains) | domainschecker.net"
+  description="Run a full DNS lookup and bulk MX check on up to 25 domains at once. Inspect A, AAAA, MX + mail provider auto-detection, NS, TXT, SOA, and PTR records with CSV export."
+  canonicalPath="/bulk-dns-checker"
+  appName="domainschecker.net Bulk DNS & MX Checker"
+  faqs={faqs}
+  breadcrumbs={[
+    { name: 'Home', path: '/' },
+    { name: 'Bulk DNS Checker', path: '/bulk-dns-checker' },
+  ]}
+>
+  <section class="mb-5">
+    <div class="flex flex-wrap items-center gap-2">
+      <span class="brutal-badge status-PASS">BULK DNS + MX</span>
+      <span class="brutal-badge bg-white">A • AAAA • MX • NS • TXT • SOA</span>
+    </div>
+    <h1 class="mt-3 text-3xl leading-[1.08] sm:text-5xl">
+      Bulk DNS &amp; MX Record Checker
+    </h1>
+    <p class="mt-2 max-w-3xl text-sm text-[#2A2A28] sm:text-base">
+      Query full DNS records across up to 25 domains concurrently with instant mail-provider
+      fingerprinting (Google Workspace, Microsoft 365, Zoho, Proton, Fastmail) and 1-click CSV export.
+    </p>
+  </section>
+
+  <BulkScanner
+    client:load
+    defaultFocus="dns"
+    ctaLabel="RUN BULK DNS CHECK"
+    sampleDomains={['google.com', 'microsoft.com', 'cloudflare.com']}
+  />
+
+  <StaticKnowledgeSection
+    activePath="/bulk-dns-checker"
+    sections={sections}
+    tableTitle="DNS & MX Lookup Error Codes (RFC 1035 / RFC 5321)"
+    tableIntro="Deterministic DNS response statuses returned during bulk zone audits and how to resolve delegation or routing errors."
+    tableRows={tableRows}
+    faqs={faqs}
+  />
+</BaseLayout>
