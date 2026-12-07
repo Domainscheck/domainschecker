@@ -164,6 +164,7 @@ describe('Network Guard & Fastify API Contract', () => {
       turnstileFetcher: async (_secret, token) => ({
         success: token === 'valid-token-123',
         hostname: 'domainschecker.net',
+        action: 'scan',
         'error-codes': token === 'valid-token-123' ? [] : ['invalid-input-response'],
       }),
     });

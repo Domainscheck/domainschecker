@@ -5,16 +5,53 @@ import { checkSecurity } from './checks/security.js';
 import { checkRdap } from './checks/rdap.js';
 import { checkRedirect } from './checks/redirect.js';
 import { LruCache } from './dsa/lruCache.js';
+import {
+  GlobalDomainSemaphore,
+  MAX_GLOBAL_CONCURRENT_DOMAINS,
+} from './middleware/rateLimiter.js';
 import type { CheckStatus, DomainDiagnosticResult } from './types/diagnostics.js';
 
-const CACHE_MAX_DOMAINS = 2_000;
-const CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
+export const CACHE_MAX_DOMAINS = 5_000;
+export const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
 
 export const domainCache = new LruCache<string, DomainDiagnosticResult>({
   maxCapacity: CACHE_MAX_DOMAINS,
   ttlMs: CACHE_TTL_MS,
   sweepIntervalMs: 5 * 60 * 1000,
 });
+
+export const globalDomainSemaphore = new GlobalDomainSemaphore(MAX_GLOBAL_CONCURRENT_DOMAINS);
+
+/**
+ * In-Flight Request Coalescing (Singleflight):
+ * Ensures N concurrent callers requesting the exact same key share 1 single
+ * underlying execution promise and clean up deterministically in `finally`.
+ */
+export class Singleflight<T> {
+  private readonly inFlight = new Map<string, Promise<T>>();
+
+  public get size(): number {
+    return this.inFlight.size;
+  }
+
+  public async do(key: string, fn: () => Promise<T>): Promise<{ value: T; shared: boolean }> {
+    const existing = this.inFlight.get(key);
+    if (existing) {
+      const value = await existing;
+      return { value, shared: true };
+    }
+
+    const promise = fn().finally(() => {
+      this.inFlight.delete(key);
+    });
+    this.inFlight.set(key, promise);
+
+    const value = await promise;
+    return { value, shared: false };
+  }
+}
+
+export const domainSingleflight = new Singleflight<DomainDiagnosticResult>();
 
 /**
  * Deterministic overall status + health score invariant:
@@ -44,7 +81,6 @@ export function computeOverallAndScore(statuses: readonly CheckStatus[]): {
     return { overallStatus: 'UNAVAILABLE', score: 0 };
   }
 
-  // Weight each module cleanly: PASS=100, UNAVAILABLE=70, WARN=60, FAIL=0
   const rawScore = Math.round(
     (passCount * 100 + unavailableCount * 70 + warnCount * 60) / total
   );
@@ -83,41 +119,58 @@ export async function runDomainDiagnostics(
     }
   }
 
-  const started = performance.now();
+  const { value, shared } = await domainSingleflight.do(domain, async () => {
+    // Re-check cache once inside singleflight in case an earlier flight just populated it
+    if (!options?.bypassCache) {
+      const recheck = domainCache.get(domain);
+      if (recheck) {
+        return {
+          ...recheck,
+          cached: true,
+        };
+      }
+    }
 
-  const [dns, emailAuth, ssl, security, rdap, redirect] = await Promise.all([
-    checkDns(domain),
-    checkEmailAuth(domain),
-    checkSsl(domain),
-    checkSecurity(domain),
-    checkRdap(domain),
-    checkRedirect(domain),
-  ]);
+    return await globalDomainSemaphore.run(async () => {
+      const started = performance.now();
 
-  const { overallStatus, score } = computeOverallAndScore([
-    dns.status,
-    emailAuth.status,
-    ssl.status,
-    security.status,
-    rdap.status,
-    redirect.status,
-  ]);
+      const [dns, emailAuth, ssl, security, rdap, redirect] = await Promise.all([
+        checkDns(domain),
+        checkEmailAuth(domain),
+        checkSsl(domain),
+        checkSecurity(domain),
+        checkRdap(domain),
+        checkRedirect(domain),
+      ]);
 
-  const result: DomainDiagnosticResult = {
-    domain,
-    checkedAt: new Date().toISOString(),
-    cached: false,
-    durationMs: Math.round(performance.now() - started),
-    overallStatus,
-    score,
-    dns,
-    emailAuth,
-    ssl,
-    security,
-    rdap,
-    redirect,
-  };
+      const { overallStatus, score } = computeOverallAndScore([
+        dns.status,
+        emailAuth.status,
+        ssl.status,
+        security.status,
+        rdap.status,
+        redirect.status,
+      ]);
 
-  domainCache.set(domain, result);
-  return result;
+      const result: DomainDiagnosticResult = {
+        domain,
+        checkedAt: new Date().toISOString(),
+        cached: false,
+        durationMs: Math.round(performance.now() - started),
+        overallStatus,
+        score,
+        dns,
+        emailAuth,
+        ssl,
+        security,
+        rdap,
+        redirect,
+      };
+
+      domainCache.set(domain, result);
+      return result;
+    });
+  });
+
+  return shared ? { ...value, cached: true } : value;
 }

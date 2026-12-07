@@ -14,9 +14,11 @@ services:
         value: "10000"
       - key: ALLOWED_ORIGIN
         value: https://domainschecker.net,https://www.domainschecker.net
+      - key: ORIGIN_SECRET
+        sync: false
       - key: TURNSTILE_SECRET_KEY
         sync: false
       - key: TURNSTILE_HOSTNAMES
-        value: domainschecker.net,www.domainschecker.net
+        value: domainschecker.net
       - key: URLHAUS_AUTH_KEY
         sync: false

@@ -2,6 +2,8 @@ import { fetch } from 'undici';
 
 const TURNSTILE_SITEVERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 const MAX_TOKEN_LENGTH = 2048;
+const DEFAULT_EXPECTED_HOSTNAMES = ['domainschecker.net'];
+const DEFAULT_EXPECTED_ACTION = 'scan';
 
 export interface TurnstileSiteverifyResponse {
   success: boolean;
@@ -48,7 +50,11 @@ const defaultSiteverifyFetch: TurnstileFetchFn = async (secret, token, remoteIp)
 
 /**
  * Enforces Cloudflare Turnstile server-side siteverify whenever TURNSTILE_SECRET_KEY is configured.
- * Fails closed on missing/invalid tokens, upstream errors, or hostname mismatch.
+ * Strictly validates:
+ * 1. success === true
+ * 2. hostname matches allowedHostnames (default: "domainschecker.net")
+ * 3. action matches expectedAction (default: "scan")
+ * Fails closed on missing/invalid tokens, replays, upstream errors, or mismatches.
  */
 export async function verifyTurnstileToken(
   token: string | undefined,
@@ -56,6 +62,7 @@ export async function verifyTurnstileToken(
   options?: {
     secretKey?: string;
     expectedHostnames?: readonly string[];
+    expectedAction?: string;
     fetcher?: TurnstileFetchFn;
   }
 ): Promise<TurnstileVerificationResult> {
@@ -77,10 +84,14 @@ export async function verifyTurnstileToken(
     .split(',')
     .map((h) => h.trim().toLowerCase())
     .filter(Boolean);
+
   const allowedHostnames = options?.expectedHostnames
     ? new Set(options.expectedHostnames.map((h) => h.toLowerCase()))
-    : new Set(envHostnames);
+    : envHostnames.length > 0
+      ? new Set(envHostnames)
+      : new Set(DEFAULT_EXPECTED_HOSTNAMES);
 
+  const expectedAction = (options?.expectedAction ?? DEFAULT_EXPECTED_ACTION).trim().toLowerCase();
   const fetcher = options?.fetcher ?? defaultSiteverifyFetch;
 
   let result: TurnstileSiteverifyResponse;
@@ -114,6 +125,15 @@ export async function verifyTurnstileToken(
       ok: false,
       reason: `Turnstile token hostname "${result.hostname ?? 'unknown'}" is not allowed.`,
       errorCodes: ['hostname-mismatch'],
+    };
+  }
+
+  if (expectedAction && (!result.action || result.action.toLowerCase() !== expectedAction)) {
+    return {
+      enforced: true,
+      ok: false,
+      reason: `Turnstile token action "${result.action ?? 'missing'}" does not match "${expectedAction}".`,
+      errorCodes: ['action-mismatch'],
     };
   }
 

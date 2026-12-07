@@ -478,10 +478,9 @@ export default function BulkScanner({
   sampleDomains = DEFAULT_SAMPLES,
   ctaLabel = 'AUDIT DOMAINS NOW',
 }: BulkScannerProps) {
+  const rawApiBase = apiBaseUrl ?? (import.meta.env.PUBLIC_API_URL as string | undefined);
   const resolvedApiBase = (
-    apiBaseUrl ??
-    (import.meta.env.PUBLIC_API_URL as string | undefined) ??
-    'http://localhost:8787'
+    rawApiBase !== undefined ? rawApiBase : import.meta.env.DEV ? 'http://localhost:8787' : ''
   ).replace(/\/+$/, '');
 
   const resolvedWebhook =
@@ -536,7 +535,7 @@ export default function BulkScanner({
       if (turnstileWidgetIdRef.current) return;
       turnstileWidgetIdRef.current = window.turnstile.render(turnstileContainerRef.current, {
         sitekey: resolvedSiteKey,
-        action: 'bulk_scan',
+        action: 'scan',
         theme: 'light',
         callback: (token: string) => setTurnstileToken(token),
         'expired-callback': () => setTurnstileToken(null),

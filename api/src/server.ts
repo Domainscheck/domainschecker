@@ -1,37 +1,35 @@
 import { PassThrough } from 'node:stream';
 import { pathToFileURL } from 'node:url';
-import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
-import { SlidingWindowRateLimiter } from './dsa/rateLimiter.js';
 import { MAX_BULK_DOMAINS, sanitizeDomain, sanitizeDomainBatch } from './dsa/sanitizer.js';
 import { runWorkerPool } from './dsa/workerPool.js';
 import { rdapIndex } from './data/rdapIndex.js';
 import { threatIntel } from './data/threatIntel.js';
-import { domainCache, runDomainDiagnostics } from './scanner.js';
+import {
+  DomainQuotaEngine,
+  IpConcurrencyLock,
+  extractClientIp,
+  verifyOriginSecret,
+  type QuotaConfig,
+} from './middleware/rateLimiter.js';
+import {
+  domainCache,
+  domainSingleflight,
+  globalDomainSemaphore,
+  runDomainDiagnostics,
+} from './scanner.js';
 import { verifyTurnstileToken, type TurnstileFetchFn } from './utils/turnstile.js';
 import type { StreamEvent } from './types/diagnostics.js';
 
 const BULK_CONCURRENCY = 5;
-
-function getClientIp(request: FastifyRequest): string {
-  const cfIp = request.headers['cf-connecting-ip'];
-  if (typeof cfIp === 'string' && cfIp.trim()) return cfIp.trim();
-
-  const forwarded = request.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim()) {
-    const first = forwarded.split(',')[0]?.trim();
-    if (first) return first;
-  }
-
-  return request.ip || 'unknown';
-}
 
 /**
  * Strictly reads ALLOWED_ORIGIN from environment variables (comma-separated origins).
  * In production, fails closed if ALLOWED_ORIGIN is unset.
  * In local dev/test when ALLOWED_ORIGIN is unset, allows localhost:4321 / 127.0.0.1:4321 only.
  */
-export function parseAllowedOrigins(override?: string): Set<string> {
+export function parseAllowedOrigins(override?: string, isProduction?: boolean): Set<string> {
   const raw = (override ?? process.env['ALLOWED_ORIGIN'] ?? '').trim();
   if (raw) {
     return new Set(
@@ -42,7 +40,7 @@ export function parseAllowedOrigins(override?: string): Set<string> {
     );
   }
 
-  if (process.env['NODE_ENV'] === 'production') {
+  if (isProduction ?? process.env['NODE_ENV'] === 'production') {
     return new Set<string>();
   }
 
@@ -52,22 +50,34 @@ export function parseAllowedOrigins(override?: string): Set<string> {
 export interface ServerOptions {
   skipRemoteBootstrap?: boolean;
   logger?: boolean;
+  isProduction?: boolean;
   allowedOrigin?: string;
+  originSecret?: string;
   turnstileSecretKey?: string;
+  turnstileExpectedHostnames?: readonly string[];
+  turnstileExpectedAction?: string;
   turnstileFetcher?: TurnstileFetchFn;
+  quotaConfig?: QuotaConfig;
+}
+
+interface ScanBody {
+  domains?: string | string[];
+  turnstileToken?: string;
+  'cf-turnstile-response'?: string;
 }
 
 export async function buildServer(options?: ServerOptions): Promise<FastifyInstance> {
+  const isProduction = options?.isProduction ?? process.env['NODE_ENV'] === 'production';
+
   const app = Fastify({
     logger: options?.logger ?? process.env['NODE_ENV'] !== 'test',
-    trustProxy: true,
+    trustProxy: false, // Never trust spoofable X-Forwarded-For chains
     bodyLimit: 64 * 1024, // 64 KB max body size
   });
 
-  const allowedOrigins = parseAllowedOrigins(options?.allowedOrigin);
+  const allowedOrigins = parseAllowedOrigins(options?.allowedOrigin, isProduction);
   await app.register(cors, {
     origin: (origin, cb) => {
-      // Non-browser clients (curl, server-to-server) omit Origin header
       if (!origin) {
         cb(null, true);
         return;
@@ -84,23 +94,35 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
     exposedHeaders: ['X-RateLimit-Limit', 'X-RateLimit-Remaining', 'Retry-After'],
   });
 
-  // Strict per-IP O(1) rate limiters per AGENTS.md:
-  // - 5 bulk scans / 15 min on POST /api/v1/scan
-  // - 20 requests / hour on GET /api/v1/check
-  const scanLimiter = new SlidingWindowRateLimiter({
-    limit: 5,
-    windowMs: 15 * 60 * 1000,
+  const originSecret = (options?.originSecret ?? process.env['ORIGIN_SECRET'] ?? '').trim();
+  const originLockEnforced = Boolean(originSecret) || isProduction;
+
+  // Zero-trust Origin Lock: block direct Render bypass on all /api/* routes (exempt /health & OPTIONS)
+  app.addHook('onRequest', async (request, reply) => {
+    if (request.method === 'OPTIONS') return;
+    const path = request.url.split('?')[0] ?? '';
+    if (!path.startsWith('/api/')) return;
+
+    if (!originLockEnforced) return;
+
+    if (!originSecret) {
+      return reply.code(403).send({
+        error: 'ORIGIN_LOCK_MISCONFIGURED',
+        message: 'Forbidden.',
+      });
+    }
+
+    const provided = request.headers['x-origin-secret'];
+    if (!verifyOriginSecret(provided, originSecret)) {
+      return reply.code(403).send({
+        error: 'FORBIDDEN_ORIGIN',
+        message: 'Forbidden.',
+      });
+    }
   });
 
-  const checkLimiter = new SlidingWindowRateLimiter({
-    limit: 20,
-    windowMs: 60 * 60 * 1000,
-  });
-
-  app.addHook('onClose', async () => {
-    scanLimiter.destroy();
-    checkLimiter.destroy();
-  });
+  const quotaEngine = new DomainQuotaEngine(options?.quotaConfig);
+  const ipLock = new IpConcurrencyLock();
 
   app.get('/health', async () => {
     const mem = process.memoryUsage();
@@ -109,21 +131,59 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
       service: 'domainschecker-api',
       uptimeSec: Math.round(process.uptime()),
       rssMb: Math.round((mem.rss / (1024 * 1024)) * 10) / 10,
+      originLockEnforced,
       turnstileEnforced: Boolean(
         (options?.turnstileSecretKey ?? process.env['TURNSTILE_SECRET_KEY'] ?? '').trim()
       ),
       cache: domainCache.stats(),
+      quota: quotaEngine.stats(),
+      concurrency: {
+        activeIps: ipLock.size,
+        activeGlobalDomains: globalDomainSemaphore.active,
+        queuedGlobalDomains: globalDomainSemaphore.queued,
+        singleflightInFlight: domainSingleflight.size,
+      },
       rdap: rdapIndex.status(),
       threatIntel: threatIntel.status(),
     };
   });
 
-  app.get<{ Querystring: { domain?: string; fresh?: string } }>(
-    '/api/v1/check',
-    async (request, reply) => {
-      const ip = getClientIp(request);
-      const decision = checkLimiter.consume(ip);
+  app.get<{ Querystring: { domain?: string } }>('/api/v1/check', async (request, reply) => {
+    const ip = extractClientIp(request, isProduction);
+    if (!ip) {
+      return reply.code(403).send({
+        error: 'MISSING_CLIENT_IP',
+        message: 'Forbidden.',
+      });
+    }
 
+    const rawDomain = request.query.domain;
+    if (typeof rawDomain !== 'string' || !rawDomain.trim()) {
+      return reply.code(400).send({
+        error: 'MISSING_DOMAIN',
+        message: 'Query parameter ?domain=example.com is required.',
+      });
+    }
+
+    const sanitized = sanitizeDomain(rawDomain);
+    if (!sanitized.ok || !sanitized.domain) {
+      return reply.code(400).send({
+        error: 'INVALID_DOMAIN',
+        message: sanitized.reason ?? 'Invalid domain name.',
+      });
+    }
+
+    if (!ipLock.tryAcquire(ip)) {
+      reply.header('Retry-After', '5');
+      return reply.code(429).send({
+        error: 'CONCURRENT_SCAN_ACTIVE',
+        message: 'An active scan is already running for your IP. Wait for it to finish.',
+        retryAfterSec: 5,
+      });
+    }
+
+    try {
+      const decision = quotaEngine.consume(ip, 1);
       reply.header('X-RateLimit-Limit', String(decision.limit));
       reply.header('X-RateLimit-Remaining', String(decision.remaining));
 
@@ -131,47 +191,36 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
         reply.header('Retry-After', String(decision.retryAfterSec));
         return reply.code(429).send({
           error: 'RATE_LIMITED',
-          message: `Rate limit exceeded (20 requests / hour). Retry in ${decision.retryAfterSec}s.`,
+          reason: decision.reason,
+          message: `Domain scan quota exceeded. Retry in ${decision.retryAfterSec}s.`,
           retryAfterSec: decision.retryAfterSec,
         });
       }
 
-      const rawDomain = request.query.domain;
-      if (typeof rawDomain !== 'string' || !rawDomain.trim()) {
-        return reply.code(400).send({
-          error: 'MISSING_DOMAIN',
-          message: 'Query parameter ?domain=example.com is required.',
-        });
-      }
-
-      const sanitized = sanitizeDomain(rawDomain);
-      if (!sanitized.ok || !sanitized.domain) {
-        return reply.code(400).send({
-          error: 'INVALID_DOMAIN',
-          message: sanitized.reason ?? 'Invalid domain name.',
-        });
-      }
-
-      const bypassCache = request.query.fresh === '1' || request.query.fresh === 'true';
-      const result = await runDomainDiagnostics(sanitized.domain, { bypassCache });
-
+      // Always use forced server LRU cache + Singleflight (ignore client Cache-Control/Pragma)
+      const result = await runDomainDiagnostics(sanitized.domain);
       reply.header('Cache-Control', 'public, max-age=60');
       return result;
+    } finally {
+      ipLock.release(ip);
     }
-  );
+  });
 
-  app.post<{
-    Body: {
-      domains?: string | string[];
-      fresh?: boolean;
-      turnstileToken?: string;
-      'cf-turnstile-response'?: string;
-    };
-  }>('/api/v1/scan', async (request, reply) => {
-    const ip = getClientIp(request);
+  const handleBulkScan = async (
+    request: FastifyRequest<{ Body: ScanBody }>,
+    reply: FastifyReply
+  ) => {
+    const ip = extractClientIp(request, isProduction);
+    if (!ip) {
+      return reply.code(403).send({
+        error: 'MISSING_CLIENT_IP',
+        message: 'Forbidden.',
+      });
+    }
+
     const body = request.body;
 
-    // 1. Enforce Cloudflare Turnstile (siteverify) when TURNSTILE_SECRET_KEY is configured
+    // 1. Server-side Cloudflare Turnstile verification (strict success + hostname + action="scan")
     const headerToken = request.headers['x-turnstile-token'];
     const token =
       body?.turnstileToken ??
@@ -180,6 +229,8 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
 
     const turnstileCheck = await verifyTurnstileToken(token, ip, {
       secretKey: options?.turnstileSecretKey,
+      expectedHostnames: options?.turnstileExpectedHostnames,
+      expectedAction: options?.turnstileExpectedAction ?? 'scan',
       fetcher: options?.turnstileFetcher,
     });
 
@@ -191,20 +242,6 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
       });
     }
 
-    // 2. Enforce O(1) per-IP sliding-window rate limit (5 bulk scans / 15 min)
-    const decision = scanLimiter.consume(ip);
-    reply.header('X-RateLimit-Limit', String(decision.limit));
-    reply.header('X-RateLimit-Remaining', String(decision.remaining));
-
-    if (!decision.allowed) {
-      reply.header('Retry-After', String(decision.retryAfterSec));
-      return reply.code(429).send({
-        error: 'RATE_LIMITED',
-        message: `Bulk scan rate limit exceeded (5 scans / 15 min). Retry in ${decision.retryAfterSec}s.`,
-        retryAfterSec: decision.retryAfterSec,
-      });
-    }
-
     if (!body || (typeof body.domains !== 'string' && !Array.isArray(body.domains))) {
       return reply.code(400).send({
         error: 'INVALID_BODY',
@@ -212,16 +249,42 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
       });
     }
 
+    // 2. Deduplicate and normalize domains BEFORE counting quota or scanning
     const batch = sanitizeDomainBatch(body.domains, MAX_BULK_DOMAINS);
     if (batch.valid.length === 0) {
       return reply.code(400).send({
         error: 'NO_VALID_DOMAINS',
         message: 'No valid public domains found in input.',
-        invalid: batch.invalid.slice(0, 25),
+        invalid: batch.invalid.slice(0, MAX_BULK_DOMAINS),
       });
     }
 
-    const bypassCache = body.fresh === true;
+    // 3. O(1) Per-IP Concurrency Lock (max 1 active scan per IP)
+    if (!ipLock.tryAcquire(ip)) {
+      reply.header('Retry-After', '5');
+      return reply.code(429).send({
+        error: 'CONCURRENT_SCAN_ACTIVE',
+        message: 'An active scan is already running for your IP. Wait for it to finish.',
+        retryAfterSec: 5,
+      });
+    }
+
+    // 4. Dual-Key Weighted Sliding-Window Domain Budget (10/req, 30/hr IP, 60/day IP, 120/hr subnet)
+    const decision = quotaEngine.consume(ip, batch.valid.length);
+    reply.header('X-RateLimit-Limit', String(decision.limit));
+    reply.header('X-RateLimit-Remaining', String(decision.remaining));
+
+    if (!decision.allowed) {
+      ipLock.release(ip);
+      reply.header('Retry-After', String(decision.retryAfterSec));
+      return reply.code(429).send({
+        error: 'RATE_LIMITED',
+        reason: decision.reason,
+        message: `Domain scan quota exceeded (${decision.limit} domains limit). Retry in ${decision.retryAfterSec}s.`,
+        retryAfterSec: decision.retryAfterSec,
+      });
+    }
+
     const stream = new PassThrough();
     const writeEvent = (event: StreamEvent): void => {
       if (!stream.destroyed) {
@@ -243,7 +306,7 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
           type: 'meta',
           total: batch.valid.length,
           domains: batch.valid,
-          invalid: batch.invalid.slice(0, 25),
+          invalid: batch.invalid.slice(0, MAX_BULK_DOMAINS),
           truncatedCount: batch.truncatedCount,
           duplicateCount: batch.duplicateCount,
           startedAt: new Date().toISOString(),
@@ -253,7 +316,8 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
 
         await runWorkerPool(batch.valid, BULK_CONCURRENCY, async (domain) => {
           try {
-            const res = await runDomainDiagnostics(domain, { bypassCache });
+            // Forced server LRU cache + Singleflight (client Cache-Control / Pragma ignored)
+            const res = await runDomainDiagnostics(domain);
             writeEvent({ type: 'result', data: res });
             completed++;
             return res;
@@ -270,6 +334,7 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
           durationMs: Math.round(performance.now() - started),
         });
       } finally {
+        ipLock.release(ip);
         if (!stream.destroyed) {
           stream.end();
         }
@@ -277,7 +342,10 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
     })();
 
     return reply.send(stream);
-  });
+  };
+
+  app.post<{ Body: ScanBody }>('/api/v1/scan', handleBulkScan);
+  app.post<{ Body: ScanBody }>('/api/scan', handleBulkScan);
 
   const skipBootstrap =
     options?.skipRemoteBootstrap ?? process.env['SKIP_REMOTE_BOOTSTRAP'] === 'true';
