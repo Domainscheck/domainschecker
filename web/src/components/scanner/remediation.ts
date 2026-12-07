@@ -567,7 +567,10 @@ export function buildDomainActionPlan(result: DomainDiagnosticResult): DomainAct
         id: 'security-shields',
         category: 'Website Safety',
         severity: 'WARN',
-        title: `Missing ${missingShields.length} recommended security header or DNS lock${missingShields.length > 1 ? 's' : ''}`,
+        title:
+          missingShields.length === 1
+            ? `Missing 1 recommended security setting (${missingShields[0]})`
+            : `Missing ${missingShields.length} recommended security headers or DNS locks`,
         description: 'Your domain is clean on malware/phishing lists, but key browser security headers or DNS locks are not enabled.',
         impact: 'Missing headers like CSP, X-Frame-Options, and HSTS leave visitors more exposed to clickjacking, script injection, and downgrade attacks.',
         fix: `Enable ${missingShields.join(', ')} in your web server, CDN (such as Cloudflare Transform Rules), or registrar security settings.`,

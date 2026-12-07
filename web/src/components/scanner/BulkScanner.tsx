@@ -162,21 +162,47 @@ function writePersistedState(state: PersistedScanState | null): void {
   }
 }
 
+function formatDaysHuman(days: number | null): string {
+  if (days === null) return 'Hidden';
+  if (days <= 0) return 'Expired';
+  if (days >= 365) {
+    const yrs = (days / 365.25).toFixed(1).replace(/\.0$/, '');
+    return `${yrs} yrs left`;
+  }
+  return `${days}d left`;
+}
+
+function formatHopsHuman(hopCount: number, upgradesToHttps: boolean, loopDetected: boolean): string {
+  if (loopDetected) return 'Redirect loop';
+  const hopWord = hopCount === 1 ? 'hop' : 'hops';
+  return upgradesToHttps ? `${hopCount} ${hopWord} to HTTPS` : `${hopCount} ${hopWord} (HTTP)`;
+}
+
 /**
- * Single-Website Spotlight Banner:
- * When checking 1 website, immediately answers "What is wrong with my website?"
- * before the user even opens the full inspection modal.
+ * Unified Single-Website Report Card:
+ * Replaces the redundant 1-row table + duplicate filter strip when checking 1 domain.
+ * Shows the verdict, top issues, clean 6-check status grid, and direct export/report actions.
  */
-const SingleSiteSpotlight = memo(function SingleSiteSpotlight({
+const SingleSiteReport = memo(function SingleSiteReport({
   result,
+  copiedMarkdown,
+  pdfPanelOpen,
+  onTogglePdf,
+  onDownloadCsv,
+  onCopySummary,
   onOpenReport,
 }: {
   result: DomainDiagnosticResult;
-  onOpenReport: (row: DomainDiagnosticResult) => void;
+  copiedMarkdown: boolean;
+  pdfPanelOpen: boolean;
+  onTogglePdf: () => void;
+  onDownloadCsv: () => void;
+  onCopySummary: () => void;
+  onOpenReport: (row: DomainDiagnosticResult, tab?: DrawerTab) => void;
 }) {
   const plan = useMemo(() => buildDomainActionPlan(result), [result]);
   const topProblems = useMemo(
-    () => [...plan.criticalItems, ...plan.warningItems].slice(0, 3),
+    () => [...plan.criticalItems, ...plan.warningItems].slice(0, 4),
     [plan]
   );
 
@@ -187,56 +213,191 @@ const SingleSiteSpotlight = memo(function SingleSiteSpotlight({
         ? 'border-l-[6px] border-l-[#FFD026]'
         : 'border-l-[6px] border-l-[#B7F52A]';
 
+  const checkCards: ReadonlyArray<{
+    label: string;
+    status: CheckStatus;
+    detail: string;
+    tab: DrawerTab;
+  }> = [
+    {
+      label: 'DNS & Mail',
+      status: result.dns.status,
+      detail: result.dns.mailProvider ?? result.dns.a[0] ?? 'No server IP',
+      tab: 'dns',
+    },
+    {
+      label: 'Email Safety',
+      status: result.emailAuth.status,
+      detail: `SPF ${result.emailAuth.spf.lookupCount}/10, DMARC ${result.emailAuth.dmarc.policy === 'none' ? 'monitor only' : result.emailAuth.dmarc.policy}`,
+      tab: 'email',
+    },
+    {
+      label: 'SSL Certificate',
+      status: result.ssl.status,
+      detail:
+        result.ssl.daysRemaining !== null
+          ? `${result.ssl.daysRemaining} days left (${result.ssl.protocol ?? 'HTTPS'})`
+          : (result.ssl.errorCode ?? 'Unavailable'),
+      tab: 'ssl',
+    },
+    {
+      label: 'Safety & Blacklists',
+      status: result.security.status,
+      detail:
+        result.security.dnsbl && result.security.dnsbl.hits.length > 0
+          ? 'Mail IP blacklisted'
+          : result.security.threatIntel.listed
+            ? 'Flagged on threat list'
+            : result.security.httpHeaders && result.security.httpHeaders.missing.length > 0
+              ? `Clean, ${result.security.httpHeaders.missing.length} ${result.security.httpHeaders.missing.length === 1 ? 'header' : 'headers'} missing`
+              : 'Clean reputation',
+      tab: 'security',
+    },
+    {
+      label: 'Domain Renewal',
+      status: result.rdap.status,
+      detail: formatDaysHuman(result.rdap.daysUntilExpiry),
+      tab: 'rdap',
+    },
+    {
+      label: 'HTTPS Redirects',
+      status: result.redirect.status,
+      detail: formatHopsHuman(
+        result.redirect.hopCount,
+        result.redirect.upgradesToHttps,
+        result.redirect.loopDetected
+      ),
+      tab: 'redirect',
+    },
+  ];
+
   return (
-    <div className={`brutal-card p-5 sm:p-6 ${borderAccent}`}>
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <StatusPill status={result.overallStatus} />
-            <span className="inline-flex h-6 items-center border-2 border-[#111111] bg-[#F7F6F2] px-2 font-mono text-xs font-bold leading-none tabular-nums">
-              SCORE {result.score}/100
-            </span>
-            <span className="font-mono text-xs font-semibold text-[#52524E]">{result.domain}</span>
+    <div className={`brutal-card overflow-hidden ${borderAccent}`}>
+      {/* Header & Verdict */}
+      <div className="p-5 sm:p-6">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusPill status={result.overallStatus} />
+              <span className="inline-flex h-6 items-center border-2 border-[#111111] bg-[#F7F6F2] px-2 font-mono text-xs font-bold leading-none tabular-nums">
+                SCORE {result.score}/100
+              </span>
+              <span className="font-mono text-xs font-bold text-[#111111]">{result.domain}</span>
+              <span className="font-mono text-[11px] text-[#52524E]">
+                ({(result.durationMs / 1000).toFixed(2)}s)
+              </span>
+            </div>
+
+            <h2 className="mt-2.5 text-xl font-bold leading-snug text-[#111111] sm:text-2xl">
+              {plan.headline}
+            </h2>
+            <p className="mt-1 text-sm leading-relaxed text-[#2A2A28]">{plan.summary}</p>
           </div>
 
-          <h2 className="mt-2.5 text-xl font-bold leading-snug text-[#111111] sm:text-2xl">
-            {plan.headline}
-          </h2>
-          <p className="mt-1 text-sm leading-relaxed text-[#2A2A28]">{plan.summary}</p>
-
-          {topProblems.length > 0 && (
-            <ul className="mt-4 space-y-2 border-t-2 border-[#111111]/10 pt-3">
-              {topProblems.map((item) => (
-                <li key={item.id} className="flex items-start gap-2.5 text-sm">
-                  {item.severity === 'FAIL' ? (
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#FF4D4D]" aria-hidden="true" />
-                  ) : (
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#B8860B]" aria-hidden="true" />
-                  )}
-                  <span className="min-w-0 leading-snug text-[#111111]">
-                    <strong>{item.category}:</strong> {item.title}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {topProblems.length === 0 && result.overallStatus === 'PASS' && (
-            <div className="mt-3 flex items-center gap-2 text-sm font-medium text-[#111111]">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#111111]" aria-hidden="true" />
-              <span>All 6 website health checks passed with no critical issues or warnings.</span>
-            </div>
-          )}
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onOpenReport(result)}
+              className="brutal-btn brutal-btn-primary h-10 px-4 text-xs uppercase tracking-wide"
+            >
+              <span>{topProblems.length > 0 ? 'Open Report & Fixes' : 'Open Full Report'}</span>
+              <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
-        <div className="flex shrink-0 flex-col gap-2 sm:flex-row lg:flex-col">
+        {/* Top Findings List */}
+        {topProblems.length > 0 ? (
+          <ul className="mt-4 space-y-2 border-t-2 border-[#111111]/10 pt-4">
+            {topProblems.map((item) => (
+              <li key={item.id} className="flex items-start gap-2.5 text-sm">
+                {item.severity === 'FAIL' ? (
+                  <AlertCircle
+                    className="mt-0.5 h-4 w-4 shrink-0 text-[#FF4D4D]"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <AlertTriangle
+                    className="mt-0.5 h-4 w-4 shrink-0 text-[#B8860B]"
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="min-w-0 leading-snug text-[#111111]">
+                  <strong>{item.category}:</strong> {item.title}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          result.overallStatus === 'PASS' && (
+            <div className="mt-4 flex items-center gap-2 border-t-2 border-[#111111]/10 pt-4 text-sm font-medium text-[#111111]">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#111111]" aria-hidden="true" />
+              <span>All 6 checks passed with no critical issues or warnings.</span>
+            </div>
+          )
+        )}
+
+        {/* Clean 6-Check Summary Grid (Click Any Card to Open Report) */}
+        <div className="mt-5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+          {checkCards.map((card) => (
+            <button
+              key={card.label}
+              type="button"
+              onClick={() => onOpenReport(result, card.tab)}
+              className="flex cursor-pointer flex-col justify-between border-2 border-[#111111] bg-[#F7F6F2] p-3 text-left transition-colors hover:bg-white"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#111111]">
+                  {card.label}
+                </span>
+                <StatusPill status={card.status} />
+              </div>
+              <div className="mt-2 truncate font-mono text-xs text-[#52524E]">{card.detail}</div>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Clean Single Export Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t-2 border-[#111111] bg-[#F7F6F2] px-5 py-3">
+        <span className="font-mono text-[11px] text-[#52524E]">
+          Click any check above for step-by-step fixes and technical records.
+        </span>
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => onOpenReport(result)}
-            className="brutal-btn brutal-btn-primary h-10 px-4 text-xs uppercase tracking-wide"
+            onClick={onTogglePdf}
+            className={`brutal-btn h-9 px-3 font-mono text-xs ${
+              pdfPanelOpen ? 'brutal-btn-primary' : 'brutal-btn-dark'
+            }`}
           >
-            <span>{topProblems.length > 0 ? 'Open Report & Fixes' : 'Open Full Report'}</span>
-            <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>PDF AUDIT</span>
+          </button>
+          <button
+            type="button"
+            onClick={onDownloadCsv}
+            className="brutal-btn brutal-btn-secondary h-9 px-3 font-mono text-xs"
+          >
+            <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>CSV</span>
+          </button>
+          <button
+            type="button"
+            onClick={onCopySummary}
+            className="brutal-btn brutal-btn-secondary h-9 px-3 font-mono text-xs"
+          >
+            {copiedMarkdown ? (
+              <>
+                <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>COPIED</span>
+              </>
+            ) : (
+              <>
+                <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>COPY SUMMARY</span>
+              </>
+            )}
           </button>
         </div>
       </div>
@@ -337,15 +498,17 @@ const ResultRow = memo(function ResultRow({
           <td className="px-3 py-3">
             <StatusPill status={row.rdap.status} />
             <div className="mt-1 font-mono text-[11px] text-[#52524E]">
-              {row.rdap.daysUntilExpiry !== null ? `${row.rdap.daysUntilExpiry}d left` : 'Hidden'}
+              {formatDaysHuman(row.rdap.daysUntilExpiry)}
             </div>
           </td>
           <td className="px-3 py-3">
             <StatusPill status={row.redirect.status} />
             <div className="mt-1 font-mono text-[11px] text-[#52524E]">
-              {row.redirect.loopDetected
-                ? 'Redirect loop'
-                : `${row.redirect.hopCount} step(s) -> ${row.redirect.finalStatusCode ?? 'ERR'}`}
+              {formatHopsHuman(
+                row.redirect.hopCount,
+                row.redirect.upgradesToHttps,
+                row.redirect.loopDetected
+              )}
             </div>
           </td>
         </>
@@ -512,6 +675,7 @@ export default function BulkScanner({
   const [agencyName, setAgencyName] = useState('');
   const [agencyContact, setAgencyContact] = useState('');
   const [selectedDomain, setSelectedDomain] = useState<string | null>(null);
+  const [modalInitialTab, setModalInitialTab] = useState<DrawerTab | null>(null);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
@@ -670,12 +834,14 @@ export default function BulkScanner({
     [results, selectedDomain]
   );
 
-  const handleSelectRow = useCallback((row: DomainDiagnosticResult) => {
+  const handleSelectRow = useCallback((row: DomainDiagnosticResult, tab?: DrawerTab) => {
+    setModalInitialTab(tab ?? null);
     setSelectedDomain(row.domain);
   }, []);
 
   const handleCloseModal = useCallback(() => {
     setSelectedDomain(null);
+    setModalInitialTab(null);
   }, []);
 
   const handleStreamEvent = useCallback((event: StreamEvent) => {
@@ -1034,12 +1200,89 @@ export default function BulkScanner({
         )}
       </div>
 
-      {/* Single-Site Instant Executive Summary (When Checking 1 Website) */}
+      {/* Single-Site Unified Report (Clean, Zero Duplicate Table/Filters) */}
       {results.length === 1 && !scanning && (
-        <SingleSiteSpotlight result={results[0]!} onOpenReport={handleSelectRow} />
+        <div className="space-y-4">
+          <SingleSiteReport
+            result={results[0]!}
+            copiedMarkdown={copiedMarkdown}
+            pdfPanelOpen={pdfPanelOpen}
+            onTogglePdf={() => setPdfPanelOpen((prev) => !prev)}
+            onDownloadCsv={() => downloadCsvReport(results)}
+            onCopySummary={handleCopyMarkdown}
+            onOpenReport={handleSelectRow}
+          />
+
+          {pdfPanelOpen && (
+            <div className="brutal-card bg-[#B7F52A]/15 p-4 sm:p-5">
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+                <div className="grid flex-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="pdf-agency-name-single"
+                      className="block font-mono text-[11px] font-bold uppercase text-[#111111]"
+                    >
+                      Prepared By (Optional Agency / Name)
+                    </label>
+                    <input
+                      id="pdf-agency-name-single"
+                      type="text"
+                      value={agencyName}
+                      onChange={(e) => setAgencyName(e.target.value)}
+                      placeholder="Acme Digital"
+                      className="mt-1 h-9 w-full border-2 border-[#111111] bg-white px-2.5 font-mono text-xs text-[#111111] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="pdf-agency-contact-single"
+                      className="block font-mono text-[11px] font-bold uppercase text-[#111111]"
+                    >
+                      Contact Info (Optional Email / Website)
+                    </label>
+                    <input
+                      id="pdf-agency-contact-single"
+                      type="text"
+                      value={agencyContact}
+                      onChange={(e) => setAgencyContact(e.target.value)}
+                      placeholder="hello@acmedigital.com"
+                      className="mt-1 h-9 w-full border-2 border-[#111111] bg-white px-2.5 font-mono text-xs text-[#111111] focus:outline-none"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => printAuditPdfReport(results, { agencyName, agencyContact })}
+                    className="brutal-btn brutal-btn-primary h-9 px-4 font-mono text-xs uppercase"
+                  >
+                    <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>PRINT / SAVE PDF</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPdfPanelOpen(false)}
+                    className="brutal-btn brutal-btn-secondary h-9 px-3 font-mono text-xs"
+                  >
+                    CLOSE
+                  </button>
+                </div>
+              </div>
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-[#2A2A28]">
+                <span>Free PDF includes a subtle &quot;Audited by domainschecker.net&quot; footer.</span>
+                <a
+                  href="/domain-monitoring"
+                  className="font-bold text-[#111111] underline decoration-2 underline-offset-4 hover:bg-[#B7F52A]"
+                >
+                  Unbranded PDFs + Custom Logo on Agency ($29/mo) &rarr;
+                </a>
+              </div>
+            </div>
+          )}
+        </div>
       )}
 
-      {/* Multi-Site Batch Health KPI Bar (When Checking 2 to 25 Websites) */}
+      {/* Multi-Site Batch Health KPI Filter Bar (Only Shown for 2+ Domains — Single Source of Filtering) */}
       {results.length > 1 && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <button
@@ -1052,7 +1295,7 @@ export default function BulkScanner({
             }`}
           >
             <div className="font-mono text-[10px] font-semibold uppercase tracking-wider opacity-75">
-              Websites Checked
+              All Checked
             </div>
             <div className="mt-1 font-display text-2xl font-bold tabular-nums">{results.length}</div>
           </button>
@@ -1067,7 +1310,7 @@ export default function BulkScanner({
             }`}
           >
             <div className="font-mono text-[10px] font-semibold uppercase tracking-wider opacity-80">
-              Critical Issues
+              Critical
             </div>
             <div className="mt-1 font-display text-2xl font-bold tabular-nums">{summary.fail}</div>
           </button>
@@ -1104,8 +1347,8 @@ export default function BulkScanner({
         </div>
       )}
 
-      {/* Results Table + View Tabs + Exports */}
-      {results.length > 0 && (
+      {/* Multi-Site Results Table (Shown When Scanning or When 2+ Domains Checked) */}
+      {(results.length > 1 || (results.length === 1 && scanning)) && (
         <div className="brutal-card overflow-hidden">
           {/* Top Toolbar: View Tabs & Export Buttons */}
           <div className="flex flex-col gap-3 border-b-2 border-[#111111] bg-[#F7F6F2] p-4 lg:flex-row lg:items-center lg:justify-between">
@@ -1135,7 +1378,7 @@ export default function BulkScanner({
                 className="brutal-btn brutal-btn-dark h-9 px-3 font-mono text-xs"
               >
                 <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>PDF AUDIT REPORT</span>
+                <span>PDF AUDIT</span>
               </button>
               <button
                 type="button"
@@ -1182,7 +1425,7 @@ export default function BulkScanner({
                       type="text"
                       value={agencyName}
                       onChange={(e) => setAgencyName(e.target.value)}
-                      placeholder="Acme Digital Agency"
+                      placeholder="Acme Digital"
                       className="mt-1 h-9 w-full border-2 border-[#111111] bg-white px-2.5 font-mono text-xs text-[#111111] focus:outline-none"
                     />
                   </div>
@@ -1238,36 +1481,15 @@ export default function BulkScanner({
             </div>
           )}
 
-          {/* Filter, Search & Sort Controls Bar */}
-          <div className="flex flex-col gap-2.5 border-b-2 border-[#111111] bg-white px-4 py-3 md:flex-row md:items-center md:justify-between">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  ['ALL', `ALL (${results.length})`],
-                  ['FAIL', `CRITICAL (${summary.fail})`],
-                  ['WARN', `WARNINGS (${summary.warn})`],
-                  ['PASS', `HEALTHY (${summary.pass})`],
-                  ...(summary.unavailable > 0
-                    ? ([['UNAVAILABLE', `UNAVAILABLE (${summary.unavailable})`]] as const)
-                    : []),
-                ] as ReadonlyArray<readonly ['ALL' | CheckStatus, string]>
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setStatusFilter(key)}
-                  className={`inline-flex h-8 cursor-pointer items-center justify-center border-2 border-[#111111] px-2.5 font-mono text-[11px] font-semibold leading-none transition-colors ${
-                    statusFilter === key
-                      ? 'bg-[#B7F52A] text-[#111111]'
-                      : 'bg-[#F7F6F2] text-[#111111] hover:bg-[#E5E5E0]'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+          {/* Clean Search & Sort Bar (No Duplicate Status Filter Buttons) */}
+          {results.length > 1 && (
+            <div className="flex flex-col gap-2.5 border-b-2 border-[#111111] bg-white px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="font-mono text-xs text-[#52524E]">
+                Showing <strong className="text-[#111111]">{displayedResults.length}</strong> of{' '}
+                <strong className="text-[#111111]">{results.length}</strong> domains
+                {scanDurationMs !== null ? ` (${(scanDurationMs / 1000).toFixed(1)}s)` : ''}
+              </div>
 
-            {results.length > 1 ? (
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative flex-1 sm:w-52 sm:flex-none">
                   <Search
@@ -1275,14 +1497,14 @@ export default function BulkScanner({
                     aria-hidden="true"
                   />
                   <label className="sr-only" htmlFor="results-domain-search">
-                    Filter websites
+                    Filter domains
                   </label>
                   <input
                     id="results-domain-search"
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Filter websites..."
+                    placeholder="Filter domains..."
                     className="h-8 w-full border-2 border-[#111111] bg-[#F7F6F2] pl-8 pr-2.5 font-mono text-xs text-[#111111] placeholder:text-[#52524E] focus:bg-white focus:outline-none"
                   />
                 </div>
@@ -1290,7 +1512,7 @@ export default function BulkScanner({
                 <div className="flex items-center gap-1.5">
                   <ArrowUpDown className="h-3.5 w-3.5 shrink-0 text-[#52524E]" aria-hidden="true" />
                   <label className="sr-only" htmlFor="results-sort-select">
-                    Sort websites
+                    Sort domains
                   </label>
                   <select
                     id="results-sort-select"
@@ -1301,19 +1523,13 @@ export default function BulkScanner({
                     <option value="urgent">Most urgent first</option>
                     <option value="score_asc">Score: Low to high</option>
                     <option value="score_desc">Score: High to low</option>
-                    <option value="domain">Website A to Z</option>
+                    <option value="domain">Domain A to Z</option>
                     <option value="order">Scan order</option>
                   </select>
                 </div>
               </div>
-            ) : (
-              <div className="font-mono text-[11px] text-[#52524E]">
-                {scanDurationMs !== null
-                  ? `Finished in ${(scanDurationMs / 1000).toFixed(2)}s. Click the row to inspect full details.`
-                  : 'Click the row to inspect full details.'}
-              </div>
-            )}
-          </div>
+            </div>
+          )}
 
           {/* Responsive Table */}
           <div className="overflow-x-auto">
@@ -1417,7 +1633,8 @@ export default function BulkScanner({
       <ResultDrawer
         result={selectedResult}
         allResults={displayedResults}
-        initialTab={focusToDrawerTab(focus)}
+        initialTab={modalInitialTab ?? focusToDrawerTab(focus)}
+        openTechnical={modalInitialTab !== null}
         onSelectResult={handleSelectRow}
         onClose={handleCloseModal}
       />

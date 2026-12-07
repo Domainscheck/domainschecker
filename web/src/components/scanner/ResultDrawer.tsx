@@ -31,6 +31,7 @@ interface ResultDrawerProps {
   result: DomainDiagnosticResult | null;
   allResults?: readonly DomainDiagnosticResult[];
   initialTab?: DrawerTab;
+  openTechnical?: boolean;
   onSelectResult?: (result: DomainDiagnosticResult) => void;
   onClose: () => void;
 }
@@ -146,11 +147,12 @@ export const ResultDrawer = memo(function ResultDrawer({
   result,
   allResults = [],
   initialTab = 'dns',
+  openTechnical = false,
   onSelectResult,
   onClose,
 }: ResultDrawerProps) {
   const [techTab, setTechTab] = useState<TechnicalTab>(initialTab);
-  const [techOpen, setTechOpen] = useState(false);
+  const [techOpen, setTechOpen] = useState(openTechnical);
   const [copiedJson, setCopiedJson] = useState(false);
   const [copiedGuide, setCopiedGuide] = useState(false);
   const [copiedIssueId, setCopiedIssueId] = useState<string | null>(null);
@@ -176,13 +178,18 @@ export const ResultDrawer = memo(function ResultDrawer({
   // Reset scroll position and sync initial technical tab when switching inspected domain
   useEffect(() => {
     setTechTab(initialTab);
+    setTechOpen(openTechnical);
     setCopiedIssueId(null);
     setCopiedGuide(false);
     setCopiedJson(false);
-    if (scrollBodyRef.current) {
+    if (openTechnical) {
+      requestAnimationFrame(() => {
+        techSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    } else if (scrollBodyRef.current) {
       scrollBodyRef.current.scrollTop = 0;
     }
-  }, [initialTab, result?.domain]);
+  }, [initialTab, openTechnical, result?.domain]);
 
   // Strict body scroll lock with scrollbar compensation to prevent background scroll & layout shift
   useEffect(() => {
