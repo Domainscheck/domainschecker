@@ -250,32 +250,110 @@ function formatRedirectMeta(redirect: DomainDiagnosticResult['redirect']): strin
   return `${redirect.hopCount} ${hopWord} to HTTPS`;
 }
 
-const CheckCell = memo(function CheckCell({
-  status,
-  detail,
+interface RowFinding {
+  severity: 'FAIL' | 'WARN' | 'UNAVAILABLE';
+  label: string;
+  tab: DrawerTab;
+}
+
+function getRowFindings(row: DomainDiagnosticResult): RowFinding[] {
+  const findings: RowFinding[] = [];
+
+  if (row.emailAuth.status === 'FAIL' || row.emailAuth.status === 'WARN') {
+    findings.push({
+      severity: row.emailAuth.status,
+      label: formatEmailMeta(row.emailAuth),
+      tab: 'email',
+    });
+  }
+
+  if (row.ssl.status === 'FAIL' || row.ssl.status === 'WARN') {
+    const sslText = formatSslMeta(row.ssl);
+    findings.push({
+      severity: row.ssl.status,
+      label: sslText.toLowerCase().startsWith('ssl') ? sslText : `SSL ${sslText.toLowerCase()}`,
+      tab: 'ssl',
+    });
+  }
+
+  if (row.security.status === 'FAIL' || row.security.status === 'WARN') {
+    findings.push({
+      severity: row.security.status,
+      label: formatSecurityMeta(row.security),
+      tab: 'security',
+    });
+  }
+
+  if (row.redirect.status === 'FAIL' || row.redirect.status === 'WARN') {
+    findings.push({
+      severity: row.redirect.status,
+      label: formatRedirectMeta(row.redirect),
+      tab: 'redirect',
+    });
+  }
+
+  if (row.dns.status === 'FAIL' || row.dns.status === 'WARN') {
+    findings.push({
+      severity: row.dns.status,
+      label: formatDnsMeta(row.dns),
+      tab: 'dns',
+    });
+  }
+
+  if (row.rdap.status === 'FAIL' || row.rdap.status === 'WARN') {
+    const rdapText = formatRdapMeta(row.rdap);
+    findings.push({
+      severity: row.rdap.status,
+      label: `Domain ${rdapText.toLowerCase()}`,
+      tab: 'rdap',
+    });
+  }
+
+  // Sort FAIL before WARN so urgent blockers always surface first
+  findings.sort((a, b) => statusUrgencyRank(a.severity) - statusUrgencyRank(b.severity));
+  return findings;
+}
+
+const CheckMatrix = memo(function CheckMatrix({
+  row,
+  onSelect,
 }: {
-  status: CheckStatus;
-  detail: string;
+  row: DomainDiagnosticResult;
+  onSelect: (row: DomainDiagnosticResult, tab?: DrawerTab) => void;
 }) {
-  const detailTone =
-    status === 'FAIL'
-      ? 'font-medium text-[#B91C1C]'
-      : status === 'WARN'
-        ? 'text-[#7A5600]'
-        : 'text-[#52524E]';
+  const items: ReadonlyArray<{
+    code: string;
+    name: string;
+    status: CheckStatus;
+    detail: string;
+    tab: DrawerTab;
+  }> = [
+    { code: 'DNS', name: 'DNS & Mail', status: row.dns.status, detail: formatDnsMeta(row.dns), tab: 'dns' },
+    { code: 'MAIL', name: 'Email Auth', status: row.emailAuth.status, detail: formatEmailMeta(row.emailAuth), tab: 'email' },
+    { code: 'SSL', name: 'SSL / TLS', status: row.ssl.status, detail: formatSslMeta(row.ssl), tab: 'ssl' },
+    { code: 'SEC', name: 'Security', status: row.security.status, detail: formatSecurityMeta(row.security), tab: 'security' },
+    { code: 'EXP', name: 'Expiry', status: row.rdap.status, detail: formatRdapMeta(row.rdap), tab: 'rdap' },
+    { code: 'WEB', name: 'Redirects', status: row.redirect.status, detail: formatRedirectMeta(row.redirect), tab: 'redirect' },
+  ];
 
   return (
-    <td className="px-3 py-3.5 align-top">
-      <div className="flex h-6 items-center">
-        <StatusPill status={status} compact />
-      </div>
-      <div
-        title={detail}
-        className={`mt-1.5 max-w-[146px] truncate font-mono text-[11px] leading-tight ${detailTone}`}
-      >
-        {detail}
-      </div>
-    </td>
+    <div className="inline-flex items-center gap-1.5">
+      {items.map((item) => (
+        <button
+          key={item.code}
+          type="button"
+          title={`${item.name}: ${item.detail}`}
+          aria-label={`${item.name}: ${item.status} (${item.detail})`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onSelect(row, item.tab);
+          }}
+          className={`inline-flex h-7 w-[44px] cursor-pointer items-center justify-center border-[1.5px] border-[#111111] font-mono text-[10px] font-bold uppercase tracking-wider leading-none transition-transform duration-100 hover:-translate-y-0.5 status-${item.status}`}
+        >
+          {item.code}
+        </button>
+      ))}
+    </div>
   );
 });
 
@@ -503,9 +581,10 @@ const ResultRow = memo(function ResultRow({
 }: {
   row: DomainDiagnosticResult;
   focus: DiagnosticFocus;
-  onSelect: (row: DomainDiagnosticResult) => void;
+  onSelect: (row: DomainDiagnosticResult, tab?: DrawerTab) => void;
 }) {
   const plan = useMemo(() => buildDomainActionPlan(row), [row]);
+  const findings = useMemo(() => getRowFindings(row), [row]);
 
   const issueSubtext = useMemo(() => {
     if (plan.criticalCount > 0 && plan.warningCount > 0) {
@@ -523,24 +602,29 @@ const ResultRow = memo(function ResultRow({
     return 'Check details';
   }, [plan.criticalCount, plan.warningCount, row.overallStatus]);
 
-  const scoreBarFill =
+  const rowRail =
     row.overallStatus === 'FAIL'
-      ? 'bg-[#FF4D4D]'
+      ? 'border-l-4 border-l-[#FF4D4D]'
       : row.overallStatus === 'WARN'
-        ? 'bg-[#FFD026]'
-        : 'bg-[#B7F52A]';
+        ? 'border-l-4 border-l-[#FFD026]'
+        : row.overallStatus === 'PASS'
+          ? 'border-l-4 border-l-[#B7F52A]'
+          : 'border-l-4 border-l-[#E5E5E0]';
+
+  const visibleFindings = findings.slice(0, 2);
+  const extraFindingsCount = Math.max(0, findings.length - visibleFindings.length);
 
   return (
     <tr
       onClick={() => onSelect(row)}
-      className="cursor-pointer bg-white align-top transition-colors duration-100 hover:bg-[#B7F52A]/12"
+      className="cursor-pointer bg-white align-middle transition-colors duration-100 hover:bg-[#B7F52A]/12"
     >
-      <td className="px-4 py-3.5 align-top">
-        <div className="flex h-6 items-center font-mono text-[13px] font-bold tracking-tight text-[#111111]">
+      <td className={`px-4 py-3.5 ${rowRail}`}>
+        <div className="font-mono text-[13px] font-bold leading-snug tracking-tight text-[#111111]">
           {row.domain}
         </div>
         <div
-          className={`mt-1.5 text-[11px] font-medium leading-tight ${
+          className={`mt-0.5 text-[11px] font-medium leading-tight ${
             plan.criticalCount > 0
               ? 'text-[#B91C1C]'
               : plan.warningCount > 0
@@ -552,193 +636,184 @@ const ResultRow = memo(function ResultRow({
         </div>
       </td>
 
-      <td className="px-3 py-3.5 align-top">
-        <div className="flex h-6 items-center">
-          <StatusPill status={row.overallStatus} fixedWidth />
-        </div>
-        <div className="mt-1.5 flex items-center gap-1.5">
-          <span className="font-mono text-[11px] font-semibold leading-tight tabular-nums text-[#2A2A28]">
-            {row.score}/100
-          </span>
+      <td className="px-3 py-3.5">
+        <div className="inline-flex items-center gap-1.5">
           <span
-            aria-hidden="true"
-            className="inline-block h-1.5 w-9 overflow-hidden border border-[#111111] bg-[#E5E5E0]"
+            className={`inline-flex h-7 w-11 items-center justify-center border-2 border-[#111111] font-mono text-xs font-bold leading-none tabular-nums shadow-[2px_2px_0px_#111111] status-${row.overallStatus}`}
           >
-            <span
-              className={`block h-full ${scoreBarFill}`}
-              style={{ width: `${Math.max(4, Math.min(100, row.score))}%` }}
-            />
+            {row.score}
           </span>
+          <span className="font-mono text-[11px] font-medium text-[#52524E]">/100</span>
         </div>
       </td>
 
       {focus === 'overview' && (
         <>
-          <CheckCell status={row.dns.status} detail={formatDnsMeta(row.dns)} />
-          <CheckCell status={row.emailAuth.status} detail={formatEmailMeta(row.emailAuth)} />
-          <CheckCell status={row.ssl.status} detail={formatSslMeta(row.ssl)} />
-          <CheckCell status={row.security.status} detail={formatSecurityMeta(row.security)} />
-          <CheckCell status={row.rdap.status} detail={formatRdapMeta(row.rdap)} />
-          <CheckCell status={row.redirect.status} detail={formatRedirectMeta(row.redirect)} />
+          <td className="px-3 py-3.5">
+            <CheckMatrix row={row} onSelect={onSelect} />
+          </td>
+          <td className="px-3 py-3.5">
+            {visibleFindings.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {visibleFindings.map((item) => (
+                  <button
+                    key={`${item.tab}-${item.label}`}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelect(row, item.tab);
+                    }}
+                    className={`inline-flex h-6 max-w-[200px] cursor-pointer items-center gap-1.5 border px-2 font-mono text-[11px] font-medium leading-none transition-colors ${
+                      item.severity === 'FAIL'
+                        ? 'border-[#FF4D4D] bg-[#FF4D4D]/10 text-[#991B1B] hover:bg-[#FF4D4D]/20'
+                        : 'border-[#D4A000] bg-[#FFD026]/20 text-[#6B4E00] hover:bg-[#FFD026]/35'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                        item.severity === 'FAIL' ? 'bg-[#FF4D4D]' : 'bg-[#D99B00]'
+                      }`}
+                    />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                ))}
+                {extraFindingsCount > 0 && (
+                  <span className="inline-flex h-6 items-center border border-[#111111]/25 bg-[#F7F6F2] px-1.5 font-mono text-[10px] font-semibold text-[#52524E]">
+                    +{extraFindingsCount} more
+                  </span>
+                )}
+              </div>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-[#2A2A28]">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#3F7A00]" aria-hidden="true" />
+                <span>All 6 checks healthy</span>
+              </span>
+            )}
+          </td>
         </>
       )}
 
       {focus === 'dns' && (
         <>
-          <td className="px-3 py-3.5 align-top font-mono text-xs">
-            <div className="flex h-6 items-center font-medium text-[#111111]">
-              {row.dns.a[0] ?? 'None'}
-            </div>
+          <td className="px-3 py-3.5 font-mono text-xs">
+            <div className="font-medium text-[#111111]">{row.dns.a[0] ?? 'None'}</div>
             {row.dns.a.length > 1 && (
-              <div className="mt-1.5 text-[11px] leading-tight text-[#52524E]">
+              <div className="mt-0.5 text-[11px] leading-tight text-[#52524E]">
                 +{row.dns.a.length - 1} more
               </div>
             )}
           </td>
-          <td className="px-3 py-3.5 align-top font-mono text-xs">
-            <div className="flex h-6 items-center font-semibold text-[#111111]">
+          <td className="px-3 py-3.5 font-mono text-xs">
+            <div className="font-semibold text-[#111111]">
               {row.dns.mailProvider ?? (row.dns.mx.length > 0 ? 'Custom MX' : 'No MX')}
             </div>
-            <div className="mt-1.5 max-w-[200px] truncate text-[11px] leading-tight text-[#52524E]">
+            <div className="mt-0.5 max-w-[200px] truncate text-[11px] leading-tight text-[#52524E]">
               {row.dns.mx[0]?.exchange ?? 'None'}
             </div>
           </td>
-          <td className="px-3 py-3.5 align-top font-mono text-xs">
-            <div className="flex h-6 max-w-[180px] items-center truncate text-[#111111]">
-              {row.dns.ns[0] ?? 'None'}
-            </div>
-            <div className="mt-1.5 text-[11px] leading-tight text-[#52524E]">
+          <td className="px-3 py-3.5 font-mono text-xs">
+            <div className="max-w-[180px] truncate text-[#111111]">{row.dns.ns[0] ?? 'None'}</div>
+            <div className="mt-0.5 text-[11px] leading-tight text-[#52524E]">
               {row.dns.ns.length} active
             </div>
           </td>
-          <td className="px-3 py-3.5 align-top">
-            <div className="flex h-6 items-center">
-              <StatusPill status={row.dns.ptr[0]?.status ?? 'UNAVAILABLE'} compact />
-            </div>
+          <td className="px-3 py-3.5">
+            <StatusPill status={row.dns.ptr[0]?.status ?? 'UNAVAILABLE'} compact />
           </td>
         </>
       )}
 
       {focus === 'ssl' && (
         <>
-          <td className="px-3 py-3.5 align-top">
-            <div className="flex h-6 items-center">
-              <StatusPill status={row.ssl.status} compact />
-            </div>
+          <td className="px-3 py-3.5">
+            <StatusPill status={row.ssl.status} compact />
           </td>
-          <td className="px-3 py-3.5 align-top font-mono text-xs font-semibold tabular-nums">
-            <div className="flex h-6 items-center text-[#111111]">
-              {row.ssl.daysRemaining !== null ? `${row.ssl.daysRemaining}d` : 'N/A'}
-            </div>
+          <td className="px-3 py-3.5 font-mono text-xs font-semibold tabular-nums text-[#111111]">
+            {row.ssl.daysRemaining !== null ? `${row.ssl.daysRemaining}d` : 'N/A'}
           </td>
-          <td className="px-3 py-3.5 align-top font-mono text-xs">
-            <div className="flex h-6 items-center font-medium text-[#111111]">
-              {row.ssl.protocol ?? 'N/A'}
-            </div>
-            <div className="mt-1.5 max-w-[210px] truncate text-[11px] leading-tight text-[#52524E]">
+          <td className="px-3 py-3.5 font-mono text-xs">
+            <div className="font-medium text-[#111111]">{row.ssl.protocol ?? 'N/A'}</div>
+            <div className="mt-0.5 max-w-[210px] truncate text-[11px] leading-tight text-[#52524E]">
               {row.ssl.cipherName ?? 'N/A'}
             </div>
           </td>
-          <td className="px-3 py-3.5 align-top font-mono text-xs">
-            <div className="flex h-6 items-center">
-              {row.ssl.errorCode ? (
-                <span className="font-semibold text-[#B91C1C]">{row.ssl.errorCode}</span>
-              ) : (
-                <span>
-                  {row.ssl.chainValid ? 'Verified' : 'Broken'} ({row.ssl.chainLength})
-                </span>
-              )}
-            </div>
+          <td className="px-3 py-3.5 font-mono text-xs">
+            {row.ssl.errorCode ? (
+              <span className="font-semibold text-[#B91C1C]">{row.ssl.errorCode}</span>
+            ) : (
+              <span>
+                {row.ssl.chainValid ? 'Verified' : 'Broken'} ({row.ssl.chainLength})
+              </span>
+            )}
           </td>
         </>
       )}
 
       {focus === 'email' && (
         <>
-          <td className="px-3 py-3.5 align-top">
-            <div className="flex h-6 items-center">
-              <StatusPill
-                status={row.emailAuth.spf.status}
-                label={`${row.emailAuth.spf.lookupCount}/10`}
-                compact
-              />
-            </div>
+          <td className="px-3 py-3.5">
+            <StatusPill
+              status={row.emailAuth.spf.status}
+              label={`${row.emailAuth.spf.lookupCount}/10`}
+              compact
+            />
           </td>
-          <td className="px-3 py-3.5 align-top font-mono text-xs">
-            <div className="flex h-6 items-center text-[#111111]">
-              {row.emailAuth.spf.loopDetected ? 'Loop detected' : row.emailAuth.spf.allQualifier}
-            </div>
+          <td className="px-3 py-3.5 font-mono text-xs text-[#111111]">
+            {row.emailAuth.spf.loopDetected ? 'Loop detected' : row.emailAuth.spf.allQualifier}
           </td>
-          <td className="px-3 py-3.5 align-top">
-            <div className="flex h-6 items-center">
-              <StatusPill
-                status={row.emailAuth.dmarc.status}
-                label={`p=${row.emailAuth.dmarc.policy}`}
-                compact
-              />
-            </div>
+          <td className="px-3 py-3.5">
+            <StatusPill
+              status={row.emailAuth.dmarc.status}
+              label={`p=${row.emailAuth.dmarc.policy}`}
+              compact
+            />
           </td>
-          <td className="px-3 py-3.5 align-top font-mono text-[11px] text-[#52524E]">
-            <div className="flex h-6 items-center">Requires selector</div>
-          </td>
+          <td className="px-3 py-3.5 font-mono text-[11px] text-[#52524E]">Requires selector</td>
         </>
       )}
 
       {focus === 'rdns' && (
         <>
-          <td className="px-3 py-3.5 align-top font-mono text-xs">
-            <div className="flex h-6 items-center text-[#111111]">
-              {row.dns.ptr.length > 0 ? row.dns.ptr.map((p) => p.ip).join(', ') : 'No IPv4 found'}
-            </div>
+          <td className="px-3 py-3.5 font-mono text-xs text-[#111111]">
+            {row.dns.ptr.length > 0 ? row.dns.ptr.map((p) => p.ip).join(', ') : 'No IPv4 found'}
           </td>
-          <td className="max-w-[260px] truncate px-3 py-3.5 align-top font-mono text-xs">
-            <div className="flex h-6 items-center truncate text-[#111111]">
-              {row.dns.ptr.flatMap((p) => p.hostnames).join(', ') || 'No PTR record'}
-            </div>
+          <td className="max-w-[260px] truncate px-3 py-3.5 font-mono text-xs text-[#111111]">
+            {row.dns.ptr.flatMap((p) => p.hostnames).join(', ') || 'No PTR record'}
           </td>
-          <td className="px-3 py-3.5 align-top">
-            <div className="flex h-6 items-center">
-              <StatusPill status={row.dns.ptr[0]?.status ?? 'UNAVAILABLE'} compact />
-            </div>
+          <td className="px-3 py-3.5">
+            <StatusPill status={row.dns.ptr[0]?.status ?? 'UNAVAILABLE'} compact />
           </td>
         </>
       )}
 
       {focus === 'redirect' && (
         <>
-          <td className="px-3 py-3.5 align-top">
-            <div className="flex h-6 items-center">
-              <StatusPill status={row.redirect.status} compact />
-            </div>
+          <td className="px-3 py-3.5">
+            <StatusPill status={row.redirect.status} compact />
           </td>
-          <td className="px-3 py-3.5 align-top font-mono text-xs tabular-nums">
-            <div className="flex h-6 items-center text-[#111111]">
-              {row.redirect.loopDetected
-                ? 'Loop'
-                : `${row.redirect.hopCount} ${row.redirect.hopCount === 1 ? 'hop' : 'hops'}`}
-            </div>
+          <td className="px-3 py-3.5 font-mono text-xs tabular-nums text-[#111111]">
+            {row.redirect.loopDetected
+              ? 'Loop'
+              : `${row.redirect.hopCount} ${row.redirect.hopCount === 1 ? 'hop' : 'hops'}`}
           </td>
-          <td className="px-3 py-3.5 align-top font-mono text-xs">
-            <div className="flex h-6 items-center text-[#111111]">
-              {row.redirect.upgradesToHttps ? 'HTTPS' : 'HTTP only'}
-            </div>
+          <td className="px-3 py-3.5 font-mono text-xs text-[#111111]">
+            {row.redirect.upgradesToHttps ? 'HTTPS' : 'HTTP only'}
           </td>
-          <td className="max-w-[240px] truncate px-3 py-3.5 align-top font-mono text-[11px] text-[#52524E]">
-            <div className="flex h-6 items-center truncate">
-              {row.redirect.finalUrl ?? row.redirect.error ?? 'Unavailable'}
-            </div>
+          <td className="max-w-[240px] truncate px-3 py-3.5 font-mono text-[11px] text-[#52524E]">
+            {row.redirect.finalUrl ?? row.redirect.error ?? 'Unavailable'}
           </td>
         </>
       )}
 
-      <td className="px-4 py-3.5 text-right align-middle">
+      <td className="px-4 py-3.5 text-right">
         <button
           type="button"
           onClick={(e) => {
             e.stopPropagation();
             onSelect(row);
           }}
-          className="inline-flex h-8 w-[98px] cursor-pointer items-center justify-center gap-1.5 border-2 border-[#111111] bg-[#F7F6F2] font-mono text-[11px] font-bold uppercase leading-none text-[#111111] transition-colors hover:bg-[#B7F52A]"
+          className="inline-flex h-8 w-[96px] cursor-pointer items-center justify-center gap-1.5 border-2 border-[#111111] bg-[#F7F6F2] font-mono text-[11px] font-bold uppercase leading-none text-[#111111] transition-colors hover:bg-[#B7F52A]"
         >
           <span>Inspect</span>
           <ArrowRight className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -1652,16 +1727,12 @@ export default function BulkScanner({
             <table className="w-full border-collapse text-left">
               <thead>
                 <tr className="border-b-2 border-[#111111] bg-[#111111] font-mono text-[11px] uppercase tracking-wider text-[#F7F6F2]">
-                  <th className="px-4 py-3">Domain</th>
-                  <th className="px-3 py-3">Health</th>
+                  <th className="w-[22%] px-4 py-3">Domain</th>
+                  <th className="w-[10%] px-3 py-3">Score</th>
                   {focus === 'overview' && (
                     <>
-                      <th className="px-3 py-3">DNS &amp; Mail</th>
-                      <th className="px-3 py-3">Email Auth</th>
-                      <th className="px-3 py-3">SSL / TLS</th>
-                      <th className="px-3 py-3">Security</th>
-                      <th className="px-3 py-3">Expiry</th>
-                      <th className="px-3 py-3">Redirects</th>
+                      <th className="w-[29%] px-3 py-3">Checks</th>
+                      <th className="w-[29%] px-3 py-3">Top Findings</th>
                     </>
                   )}
                   {focus === 'dns' && (
@@ -1703,7 +1774,7 @@ export default function BulkScanner({
                       <th className="px-3 py-3">Final URL</th>
                     </>
                   )}
-                  <th className="px-4 py-3 text-right">Report</th>
+                  <th className="w-[10%] px-4 py-3 text-right">Report</th>
                 </tr>
               </thead>
               <tbody className="divide-y-2 divide-[#111111]/15">
