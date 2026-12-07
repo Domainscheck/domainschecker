@@ -4,6 +4,16 @@ export interface MxRecordInfo {
   exchange: string;
   priority: number;
   provider: string | null;
+  resolvedIps: string[];
+  resolvable: boolean;
+}
+
+export interface MxReadinessInfo {
+  status: CheckStatus;
+  resolvableCount: number;
+  unresolvableHosts: string[];
+  isNullMx: boolean;
+  notes: string[];
 }
 
 export interface PtrRecordInfo {
@@ -29,6 +39,7 @@ export interface DnsCheckResult {
   a: string[];
   aaaa: string[];
   mx: MxRecordInfo[];
+  mxReadiness: MxReadinessInfo;
   mailProvider: string | null;
   ns: string[];
   txt: string[];
@@ -116,6 +127,29 @@ export interface SslCheckResult {
   error?: string;
 }
 
+export interface DnsblHit {
+  ip: string;
+  list: string;
+  code: string;
+  severity: 'FAIL' | 'WARN';
+}
+
+export interface DnsblResult {
+  status: CheckStatus;
+  checkedIps: string[];
+  listsChecked: string[];
+  hits: DnsblHit[];
+  note: string;
+}
+
+export interface HttpSecurityHeadersResult {
+  status: CheckStatus;
+  csp: { present: boolean; value: string | null };
+  xFrameOptions: { present: boolean; value: string | null };
+  xContentTypeOptions: { present: boolean; value: string | null };
+  missing: string[];
+}
+
 export interface SecurityCheckResult {
   status: CheckStatus;
   durationMs: number;
@@ -136,11 +170,13 @@ export interface SecurityCheckResult {
     includeSubDomains: boolean;
     preload: boolean;
   };
+  httpHeaders: HttpSecurityHeadersResult;
   mtaSts: {
     status: CheckStatus;
     present: boolean;
     record: string | null;
   };
+  dnsbl: DnsblResult;
   threatIntel: {
     status: CheckStatus;
     listed: boolean;

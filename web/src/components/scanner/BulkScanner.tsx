@@ -16,6 +16,7 @@ import {
   CheckCircle2,
   Copy,
   Download,
+  FileText,
   Globe,
   Loader2,
   Play,
@@ -30,6 +31,7 @@ import type {
   StreamEvent,
 } from '../../types/diagnostics';
 import { buildMarkdownReport, downloadCsvReport } from './exporters';
+import { printAuditPdfReport } from './pdfReport';
 import { buildDomainActionPlan } from './remediation';
 import { ResultDrawer, type DrawerTab } from './ResultDrawer';
 import { StatusPill } from './StatusPill';
@@ -74,6 +76,7 @@ interface PersistedScanState {
   totalExpected: number;
 }
 
+const MAX_FREE_DOMAINS = 10;
 const SESSION_STORAGE_KEY = 'dc_scan_state_v1';
 const DEFAULT_SAMPLES = ['cloudflare.com', 'github.com', 'example.com'];
 
@@ -471,9 +474,9 @@ export default function BulkScanner({
   apiBaseUrl,
   waitlistWebhookUrl,
   turnstileSiteKey,
-  placeholder = 'Enter your website (for example: mystore.com) or paste up to 25 websites, one per line',
+  placeholder = 'Paste up to 10 client domains (one per line or comma-separated)\nexample.com\nstripe.com\ncloudflare.com',
   sampleDomains = DEFAULT_SAMPLES,
-  ctaLabel = 'CHECK WEBSITE HEALTH',
+  ctaLabel = 'AUDIT DOMAINS NOW',
 }: BulkScannerProps) {
   const resolvedApiBase = (
     apiBaseUrl ??
@@ -506,6 +509,9 @@ export default function BulkScanner({
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [scanDurationMs, setScanDurationMs] = useState<number | null>(null);
   const [copiedMarkdown, setCopiedMarkdown] = useState(false);
+  const [pdfPanelOpen, setPdfPanelOpen] = useState(false);
+  const [agencyName, setAgencyName] = useState('');
+  const [agencyContact, setAgencyContact] = useState('');
   const [selectedDomain, setSelectedDomain] = useState<string | null>(null);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
 
@@ -862,16 +868,16 @@ export default function BulkScanner({
               htmlFor="bulk-domain-input"
               className="font-mono text-xs font-bold uppercase tracking-wider text-[#111111]"
             >
-              ENTER YOUR WEBSITE (OR UP TO 25 SITES)
+              CLIENT OR PROSPECT DOMAINS (FREE: UP TO {MAX_FREE_DOMAINS})
             </label>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <span
               className={`inline-flex h-7 items-center border-2 border-[#111111] px-2.5 font-mono text-xs font-semibold leading-none tabular-nums ${
-                inputCount > 25 ? 'bg-[#FFD026]' : 'bg-[#F7F6F2]'
+                inputCount > MAX_FREE_DOMAINS ? 'bg-[#FFD026]' : 'bg-[#F7F6F2]'
               }`}
             >
-              {inputCount} / 25 SITES
+              {inputCount} / {MAX_FREE_DOMAINS} DOMAINS
             </span>
             <button
               type="button"
@@ -950,15 +956,15 @@ export default function BulkScanner({
           </div>
 
           <div className="font-mono text-[11px] text-[#52524E]">
-            Press{' '}
-            <kbd className="border border-[#111111] bg-white px-1.5 py-0.5 text-[#111111]">
-              Ctrl/⌘
-            </kbd>{' '}
-            +{' '}
-            <kbd className="border border-[#111111] bg-white px-1.5 py-0.5 text-[#111111]">
-              Enter
-            </kbd>{' '}
-            to run | Free, no account needed
+            Free: up to 10 domains/run. Need 25 to 150+ domains, automated Diff Alerts, or unbranded
+            client reports?{' '}
+            <a
+              href="/domain-monitoring"
+              className="font-bold text-[#111111] underline decoration-2 underline-offset-4 hover:bg-[#B7F52A]"
+            >
+              Join the waitlist
+            </a>
+            .
           </div>
         </div>
 
@@ -1006,8 +1012,14 @@ export default function BulkScanner({
           <div className="mt-3 border-2 border-[#111111] bg-[#F7F6F2] p-3 font-mono text-xs text-[#111111]">
             {truncatedCount > 0 && (
               <div>
-                Skipped <strong>{truncatedCount}</strong> extra website(s) beyond the 25-site limit
-                per scan.
+                Free tier scanned the first {MAX_FREE_DOMAINS} domains and skipped{' '}
+                <strong>{truncatedCount}</strong> extra domain(s).{' '}
+                <a
+                  href="/domain-monitoring"
+                  className="font-bold underline decoration-2 underline-offset-4 hover:bg-[#B7F52A]"
+                >
+                  Join Starter ($9/mo) or Agency ($29/mo) for 25 to 150+ domains &rarr;
+                </a>
               </div>
             )}
             {invalidEntries.length > 0 && (
@@ -1120,11 +1132,19 @@ export default function BulkScanner({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                onClick={() => setPdfPanelOpen((prev) => !prev)}
+                className="brutal-btn brutal-btn-dark h-9 px-3 font-mono text-xs"
+              >
+                <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>PDF AUDIT REPORT</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => downloadCsvReport(results)}
                 className="brutal-btn brutal-btn-secondary h-9 px-3 font-mono text-xs"
               >
                 <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>DOWNLOAD CSV</span>
+                <span>CSV</span>
               </button>
               <button
                 type="button"
@@ -1134,7 +1154,7 @@ export default function BulkScanner({
                 {copiedMarkdown ? (
                   <>
                     <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span>COPIED REPORT</span>
+                    <span>COPIED</span>
                   </>
                 ) : (
                   <>
@@ -1145,6 +1165,79 @@ export default function BulkScanner({
               </button>
             </div>
           </div>
+
+          {/* Client-Side Printable PDF Audit Panel */}
+          {pdfPanelOpen && (
+            <div className="border-b-2 border-[#111111] bg-[#B7F52A]/15 px-4 py-4">
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+                <div className="grid flex-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="pdf-agency-name"
+                      className="block font-mono text-[11px] font-bold uppercase text-[#111111]"
+                    >
+                      Prepared By (Optional Agency / Name)
+                    </label>
+                    <input
+                      id="pdf-agency-name"
+                      type="text"
+                      value={agencyName}
+                      onChange={(e) => setAgencyName(e.target.value)}
+                      placeholder="Acme Digital Agency"
+                      className="mt-1 h-9 w-full border-2 border-[#111111] bg-white px-2.5 font-mono text-xs text-[#111111] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="pdf-agency-contact"
+                      className="block font-mono text-[11px] font-bold uppercase text-[#111111]"
+                    >
+                      Contact Info (Optional Email / Website)
+                    </label>
+                    <input
+                      id="pdf-agency-contact"
+                      type="text"
+                      value={agencyContact}
+                      onChange={(e) => setAgencyContact(e.target.value)}
+                      placeholder="hello@acmedigital.com"
+                      className="mt-1 h-9 w-full border-2 border-[#111111] bg-white px-2.5 font-mono text-xs text-[#111111] focus:outline-none"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      printAuditPdfReport(results, { agencyName, agencyContact })
+                    }
+                    className="brutal-btn brutal-btn-primary h-9 px-4 font-mono text-xs uppercase"
+                  >
+                    <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>PRINT / SAVE PDF</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPdfPanelOpen(false)}
+                    className="brutal-btn brutal-btn-secondary h-9 px-3 font-mono text-xs"
+                  >
+                    CLOSE
+                  </button>
+                </div>
+              </div>
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-[#2A2A28]">
+                <span>
+                  Sorted Most Urgent First. Free PDF includes a subtle &quot;Audited by
+                  domainschecker.net&quot; footer.
+                </span>
+                <a
+                  href="/domain-monitoring"
+                  className="font-bold text-[#111111] underline decoration-2 underline-offset-4 hover:bg-[#B7F52A]"
+                >
+                  Remove branding + Custom Logo + Client Folders on Agency ($29/mo) &rarr;
+                </a>
+              </div>
+            </div>
+          )}
 
           {/* Filter, Search & Sort Controls Bar */}
           <div className="flex flex-col gap-2.5 border-b-2 border-[#111111] bg-white px-4 py-3 md:flex-row md:items-center md:justify-between">

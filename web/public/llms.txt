@@ -1,16 +1,16 @@
 # domainschecker.net
 
-> Free website and domain health checker for website owners, online stores, agencies, and IT teams. Check 1 to 25 websites at once across DNS and mail setup, SPF and DMARC email safety, SSL security certificates, malware and security locks, domain renewal dates, and HTTP to HTTPS redirects.
+> Free bulk domain health checker for agencies, developers, and website owners. Audit up to 10 domains per run free across DNS/MX readiness, mail-server IP blacklists (SpamCop, Barracuda, PSBL, UCEPROTECT), SPF/DMARC, SSL certificates, HTTP security headers (HSTS, CSP, X-Frame-Options, X-Content-Type-Options), domain renewal dates, and HTTP to HTTPS redirects, with 1-click PDF Audit Reports and CSV export.
 
 ## Free Web Tools
-- https://domainschecker.net/ : Website and Domain Health Checker (check 1 to 25 websites across 6 health checks with CSV export and plain-English fix guides)
-- https://domainschecker.net/bulk-dns-checker : Bulk DNS Checker and Bulk MX Lookup (A, AAAA, MX with email provider detection, NS, TXT, and SOA records)
-- https://domainschecker.net/bulk-ssl-checker : Bulk SSL Checker, SSL Certificate Chain Checker, and SSL Cipher Checker
-- https://domainschecker.net/bulk-spf-dmarc-checker : Bulk SPF Check, SPF Validation Tool (10-lookup limit and loop detection), and DMARC Syntax Check
-- https://domainschecker.net/reverse-dns-lookup : Bulk Reverse DNS Lookup (rDNS check) and PTR Record Checker
-- https://domainschecker.net/domain-redirect-checker : Domain Redirect Checker and HTTP to HTTPS Redirect Chain Tool
-- https://domainschecker.net/mxtoolbox-alternative : Ad-free MXToolbox Alternative comparison and bulk domain health workflow
-- https://domainschecker.net/domain-monitoring : Daily Automated Domain Monitoring Service ($9/month Early Access waitlist)
+- https://domainschecker.net/ : Bulk Domain Health Checker & Client Audit (free up to 10 domains/run, PDF Audit Report, CSV export)
+- https://domainschecker.net/bulk-dns-checker : Bulk DNS Checker, MX Readiness & Bulk MX Lookup
+- https://domainschecker.net/bulk-ssl-checker : Bulk SSL Certificate Chain & TLS Cipher Checker
+- https://domainschecker.net/bulk-spf-dmarc-checker : Bulk SPF 10-Lookup Validator, DMARC Syntax & Mail Blacklist Checker
+- https://domainschecker.net/reverse-dns-lookup : Bulk Reverse DNS (rDNS) & PTR Record Lookup
+- https://domainschecker.net/domain-redirect-checker : Domain Redirect & HTTP to HTTPS Chain Checker
+- https://domainschecker.net/mxtoolbox-alternative : Ad-free MXToolbox Alternative (no 24-hour lockout)
+- https://domainschecker.net/domain-monitoring : Automated Monitoring & Agency Plans (Starter $9/mo for 25 domains + 90-day Diff Alerts; Agency $29/mo for 150 domains + White-Label PDFs & Client Folders)
 
 ## Troubleshooting Guides
 - https://domainschecker.net/guides : Website Health and Troubleshooting Guides hub

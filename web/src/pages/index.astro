@@ -21,9 +21,9 @@ const sections: KnowledgeSection[] = [
     heading: 'Clear Answers for Website Owners, Full Proof for Developers',
     body: 'You should not need to be a network engineer to know if your website is healthy. Every scan starts with a plain-English Action Plan that explains what is wrong, why it matters to your business, and what to fix first. When you need the exact records for your web host or developer, every DNS record, certificate detail, and error code is one click away.',
     bullets: [
-      'Check 1 website or up to 25 websites at once with no login and no ads.',
-      'Honest results only: when a domain registry hides an expiry date or a server does not respond, we say Unavailable instead of guessing.',
-      'Download a spreadsheet (CSV), copy a summary for Slack, or copy a plain-English fix guide to hand straight to your developer or web host.',
+      'Audit 1 to 10 client domains per run free, with instant PDF audit reports, CSV downloads, and zero login walls.',
+      'Honest checks only: blacklisted mail IPs (SpamCop, Barracuda, PSBL, UCEPROTECT), MX host resolution, HTTP security headers (HSTS, CSP, XFO, XCTO), SPF/DMARC, SSL chains, and redirects.',
+      'Upgrade to Starter ($9/mo) for 90-day Diff Alerts or Agency ($29/mo) for 150 domains, Client Folders, and unbranded white-label PDF reports.',
     ],
   },
 ];
@@ -80,9 +80,9 @@ const faqs: FaqEntry[] = [
       'No. Enter your website address and click Check Website Health. Every result includes a 0 to 100 score and a plain-English Action Plan that explains any issue, how it affects your site, and how to fix it. Technical records are still included for developers and agencies.',
   },
   {
-    question: 'Can I check just one website, or up to 25 websites at once?',
+    question: 'How many domains can I audit for free?',
     answer:
-      'Both. Enter a single website (like mystore.com) or paste up to 25 websites separated by new lines or commas. Full links like https://mystore.com/shop are cleaned up automatically and duplicate entries are removed.',
+      'You can audit up to 10 domains per run for free with no account required, including print-ready PDF audit reports and CSV export. Need 25 to 150+ monitored domains, 90-day Before-and-After Diff Alerts, or unbranded white-label PDFs? Join our Starter ($9/mo) or Agency ($29/mo) waitlist.',
   },
   {
     question: 'Why does DKIM say "Requires selector" instead of Pass or Fail?',
@@ -99,8 +99,8 @@ const faqs: FaqEntry[] = [
 
 <BaseLayout
   activePath="/"
-  title="Website & Domain Health Checker (Free) | domainschecker.net"
-  description="Check 1 to 25 websites for DNS, SSL certificates, SPF and DMARC email safety, domain expiry, and HTTPS redirects with clear fixes."
+  title="Bulk Domain Health Checker & Client Audit | domainschecker.net"
+  description="Audit 10 client domains in seconds. Catch blacklisted mail IPs, missing DMARC, broken redirects, and expiring SSLs, without MxToolbox lockouts."
   canonicalPath="/"
   appName="domainschecker.net Website and Domain Health Checker"
   faqs={faqs}
@@ -109,17 +109,16 @@ const faqs: FaqEntry[] = [
   <!-- Above-the-Fold Hero -->
   <section class="mb-5">
     <div class="flex flex-wrap items-center gap-2">
-      <span class="brutal-badge status-PASS">6 ESSENTIAL HEALTH CHECKS</span>
-      <span class="brutal-badge bg-white">CHECK 1 TO 25 SITES</span>
-      <span class="brutal-badge bg-white">FREE &amp; NO SIGN-UP</span>
+      <span class="brutal-badge status-PASS">FREE: UP TO 10 DOMAINS/RUN</span>
+      <span class="brutal-badge bg-white">MAIL BLACKLISTS, SSL, SPF/DMARC &amp; REDIRECTS</span>
+      <span class="brutal-badge bg-white">1-CLICK PDF AUDIT</span>
     </div>
     <h1 class="mt-3 text-3xl leading-[1.08] sm:text-5xl">
-      Website &amp; Domain Health Checker
+      Audit 10 Client Domains in Seconds
     </h1>
     <p class="mt-2 max-w-3xl text-sm text-[#2A2A28] sm:text-base">
-      Run a full DNS check, test your SSL padlock, verify SPF and DMARC email safety, check domain
-      expiry, and trace redirects for 1 to 25 websites at once. Get plain-English fixes without
-      losing the technical details.
+      Catch blacklisted mail IPs, missing DMARC, broken redirects, missing security headers, and
+      expiring SSLs before your clients do, without MxToolbox&apos;s 24-hour lockout.
     </p>
   </section>
 

@@ -144,7 +144,7 @@ describe('Single-Pass Domain Sanitizer', () => {
     assert.equal(sanitizeDomain('-bad-.com').ok, false);
   });
 
-  it('deduplicates and hard-caps batch at 25 domains', () => {
+  it('deduplicates and hard-caps batch at 10 domains', () => {
     const raw = [
       'example.com',
       'https://example.com/about',
@@ -153,9 +153,9 @@ describe('Single-Pass Domain Sanitizer', () => {
     ].join('\n');
 
     const batch = sanitizeDomainBatch(raw);
-    assert.equal(batch.valid.length, 25);
+    assert.equal(batch.valid.length, 10);
     assert.equal(batch.duplicateCount, 1);
-    assert.equal(batch.truncatedCount, 6);
+    assert.equal(batch.truncatedCount, 21);
     assert.equal(batch.invalid.length, 1);
   });
 });

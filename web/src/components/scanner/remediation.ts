@@ -87,6 +87,36 @@ export function buildDomainActionPlan(result: DomainDiagnosticResult): DomainAct
         tab: 'dns',
       });
     }
+    if (result.dns.mxReadiness && result.dns.mxReadiness.status === 'FAIL') {
+      items.push({
+        id: 'dns-mx-unresolvable',
+        category: 'Email Delivery',
+        severity: 'FAIL',
+        title: 'Your MX mail servers do not resolve to a working IP address',
+        description: `Published MX mail hosts failed to resolve: ${result.dns.mxReadiness.unresolvableHosts.join(', ')}.`,
+        impact: 'Incoming email sent to your domain will bounce because sending servers cannot find your mail host.',
+        fix: 'Open your DNS settings and update your MX records to the exact hostnames provided by your email provider.',
+        technicalDetails: result.dns.mxReadiness.notes,
+        tab: 'dns',
+      });
+    } else if (
+      result.dns.mxReadiness &&
+      result.dns.mxReadiness.status === 'WARN' &&
+      result.dns.mxReadiness.unresolvableHosts.length > 0
+    ) {
+      items.push({
+        id: 'dns-mx-partial',
+        category: 'Email Delivery',
+        severity: 'WARN',
+        title: 'One or more backup MX mail servers do not resolve',
+        description: `Unresolvable MX host(s): ${result.dns.mxReadiness.unresolvableHosts.join(', ')}.`,
+        impact: 'If your primary mail server is busy, backup email delivery may fail or stall.',
+        fix: 'Remove retired or misspelled backup MX entries from your DNS settings.',
+        technicalDetails: result.dns.mxReadiness.notes,
+        tab: 'dns',
+      });
+    }
+
     if (result.dns.status === 'PASS') {
       items.push({
         id: 'dns-pass',
@@ -477,7 +507,34 @@ export function buildDomainActionPlan(result: DomainDiagnosticResult): DomainAct
     });
   }
 
-  // 5. Website Safety (Threat lists, HSTS, DNSSEC, CAA)
+  // 5. Website Safety (Threat lists, Mail-IP DNSBLs, HTTP Headers, HSTS, DNSSEC, CAA)
+  if (result.security.dnsbl && result.security.dnsbl.hits.length > 0) {
+    const isCritical = result.security.dnsbl.status === 'FAIL';
+    const isUceOnly =
+      !isCritical &&
+      result.security.dnsbl.hits.every((h) => h.list === 'dnsbl-1.uceprotect.net');
+
+    items.push({
+      id: 'security-dnsbl',
+      category: 'Email Blacklists',
+      severity: isCritical ? 'FAIL' : 'WARN',
+      title: isUceOnly
+        ? 'Mail IP flagged on UCEPROTECT Level 1 (secondary blacklist)'
+        : 'Your mail server IP is listed on a major email blacklist',
+      description: result.security.dnsbl.note,
+      impact: isUceOnly
+        ? 'Major providers like Gmail and Microsoft generally do not block on UCEPROTECT alone, but some corporate mail filters may score your mail higher for spam.'
+        : 'Receiving mail servers (Gmail, Outlook, corporate filters) actively block or spam-folder emails sent from blacklisted IPs.',
+      fix: isUceOnly
+        ? 'Check outbound mail volume for unusual spikes; UCEPROTECT Level 1 auto-expires after 7 days with no new spam reports. Never pay third-party whitelisting fees.'
+        : 'Contact your email or hosting provider to stop any outbound spam, clean compromised accounts, and request delisting from the affected DNSBL(s).',
+      technicalDetails: result.security.dnsbl.hits.map(
+        (h) => `${h.ip} listed on ${h.list} (code ${h.code})`
+      ),
+      tab: 'security',
+    });
+  }
+
   if (result.security.threatIntel.listed) {
     items.push({
       id: 'security-threat',
@@ -490,45 +547,47 @@ export function buildDomainActionPlan(result: DomainDiagnosticResult): DomainAct
       technicalDetails: [`Flagged by: ${result.security.threatIntel.sources.join(', ')}`],
       tab: 'security',
     });
-  } else if (result.security.status === 'WARN') {
+  } else if (result.security.status === 'WARN' || (result.security.status === 'FAIL' && result.security.dnsbl?.status === 'FAIL')) {
     const missingShields: string[] = [];
     if (!result.security.hsts.present && result.security.hsts.status !== 'UNAVAILABLE') {
-      missingShields.push('HSTS (strict HTTPS lock)');
+      missingShields.push('HSTS');
+    }
+    if (result.security.httpHeaders && result.security.httpHeaders.missing.length > 0) {
+      missingShields.push(...result.security.httpHeaders.missing);
     }
     if (!result.security.dnssec.hasDsRecord && result.security.dnssec.status !== 'UNAVAILABLE') {
-      missingShields.push('DNSSEC (domain tampering protection)');
+      missingShields.push('DNSSEC');
     }
     if (result.security.caa.records.length === 0) {
-      missingShields.push('CAA (approved SSL issuer list)');
+      missingShields.push('CAA');
     }
 
-    items.push({
-      id: 'security-shields',
-      category: 'Website Safety',
-      severity: 'WARN',
-      title: 'Clean on safety lists, with optional security locks available',
-      description: 'Your domain is not on phishing or malware lists, though a few extra security settings are not turned on yet.',
-      impact: 'Your website works normally, but adding browser and DNS locks helps defend against tampering and spoofed certificates.',
-      fix:
-        missingShields.length > 0
-          ? `Turn on ${missingShields.join(', ')} inside your CDN, web host, or domain registrar security settings.`
-          : 'Review your HTTPS security headers and DNS security settings.',
-      technicalDetails: [
-        'Malware/phishing status: Clean',
-        ...(missingShields.length > 0 ? [`Not enabled: ${missingShields.join(', ')}`] : []),
-      ],
-      tab: 'security',
-    });
+    if (missingShields.length > 0) {
+      items.push({
+        id: 'security-shields',
+        category: 'Website Safety',
+        severity: 'WARN',
+        title: `Missing ${missingShields.length} recommended security header or DNS lock${missingShields.length > 1 ? 's' : ''}`,
+        description: 'Your domain is clean on malware/phishing lists, but key browser security headers or DNS locks are not enabled.',
+        impact: 'Missing headers like CSP, X-Frame-Options, and HSTS leave visitors more exposed to clickjacking, script injection, and downgrade attacks.',
+        fix: `Enable ${missingShields.join(', ')} in your web server, CDN (such as Cloudflare Transform Rules), or registrar security settings.`,
+        technicalDetails: [`Missing: ${missingShields.join(', ')}`],
+        tab: 'security',
+      });
+    }
   } else if (result.security.status === 'PASS') {
     items.push({
       id: 'security-pass',
       category: 'Website Safety',
       severity: 'PASS',
-      title: 'Clean safety record with extra security locks active',
-      description: 'Your domain is clear of public malware or phishing lists and has HSTS, DNSSEC, and CAA enabled.',
-      impact: 'Visitors and your domain settings have strong protection against tampering.',
+      title: 'Clean reputation with email blacklists and security headers passing',
+      description: 'Your domain and mail IPs are clean on public blacklists, with HSTS, CSP, X-Frame-Options, X-Content-Type-Options, DNSSEC, and CAA active.',
+      impact: 'Visitors, email delivery, and domain settings have strong protection.',
       fix: 'No action needed.',
-      technicalDetails: ['Safety lists: Clean', 'HSTS, DNSSEC, and CAA active'],
+      technicalDetails: [
+        'Malware/phishing: Clean',
+        ...(result.security.dnsbl ? [`Mail DNSBL: ${result.security.dnsbl.note}`] : []),
+      ],
       tab: 'security',
     });
   }

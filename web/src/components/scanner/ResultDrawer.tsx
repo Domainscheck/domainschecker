@@ -711,8 +711,13 @@ export const ResultDrawer = memo(function ResultDrawer({
                                     key={`${m.priority}-${m.exchange}`}
                                     className="break-all"
                                   >
-                                    [{m.priority}] {m.exchange}
+                                    [{m.priority}] {m.exchange || '(Null MX)'}
                                     {m.provider ? ` (${m.provider})` : ''}
+                                    {m.resolvedIps && m.resolvedIps.length > 0
+                                      ? ` -> ${m.resolvedIps[0]}`
+                                      : m.resolvable === false && m.exchange
+                                        ? ' [UNRESOLVABLE]'
+                                        : ''}
                                   </div>
                                 ))
                               ) : (
@@ -923,6 +928,24 @@ export const ResultDrawer = memo(function ResultDrawer({
 
                     {techTab === 'security' && (
                       <div className="space-y-2.5">
+                        {result.security.dnsbl && (
+                          <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-xs font-bold uppercase">
+                                Mail Server Blacklists (DNSBL)
+                              </span>
+                              <StatusPill status={result.security.dnsbl.status} />
+                            </div>
+                            <p className="mt-1 font-mono text-xs text-[#2A2A28]">
+                              {result.security.dnsbl.note}
+                            </p>
+                            {result.security.dnsbl.checkedIps.length > 0 && (
+                              <div className="mt-1 font-mono text-[11px] text-[#52524E]">
+                                Checked MX IPs: {result.security.dnsbl.checkedIps.join(', ')}
+                              </div>
+                            )}
+                          </div>
+                        )}
                         <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3">
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-mono text-xs font-bold uppercase">
@@ -934,6 +957,29 @@ export const ResultDrawer = memo(function ResultDrawer({
                             {result.security.threatIntel.note}
                           </p>
                         </div>
+                        {result.security.httpHeaders && (
+                          <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-xs font-bold uppercase">
+                                HTTP Security Headers (CSP / XFO / XCTO)
+                              </span>
+                              <StatusPill status={result.security.httpHeaders.status} />
+                            </div>
+                            <div className="mt-1.5 space-y-1 font-mono text-xs text-[#2A2A28]">
+                              <div className="break-all">
+                                CSP: {result.security.httpHeaders.csp.present ? 'Present' : 'Missing'}
+                              </div>
+                              <div>
+                                X-Frame-Options:{' '}
+                                {result.security.httpHeaders.xFrameOptions.value ?? 'Missing'}
+                              </div>
+                              <div>
+                                X-Content-Type-Options:{' '}
+                                {result.security.httpHeaders.xContentTypeOptions.value ?? 'Missing'}
+                              </div>
+                            </div>
+                          </div>
+                        )}
                         <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3">
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-mono text-xs font-bold uppercase">DNSSEC</span>

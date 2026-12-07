@@ -6,6 +6,13 @@ import { isPrivateOrReservedIp } from '../src/utils/networkGuard.js';
 import { buildServer } from '../src/server.js';
 import { computeOverallAndScore } from '../src/scanner.js';
 import { normalizeRdapTarget, PerHostThrottle } from '../src/checks/rdap.js';
+import {
+  checkDnsblForIps,
+  isValidDnsblListingCode,
+  parseSecurityHeadersFromResponse,
+  reverseIpv4,
+} from '../src/checks/security.js';
+import { evaluateMxReadiness } from '../src/checks/dns.js';
 
 describe('SPF Recursive DFS Resolver', () => {
   it('detects circular include/redirect loops in O(V + E)', async () => {
@@ -271,5 +278,91 @@ describe('Score vs OverallStatus Consistency & RDAP Throttling', () => {
 
     assert.ok(maxActive <= 2, `Expected max concurrency <= 2, observed ${maxActive}`);
     assert.ok(startTimes[1]! - startTimes[0]! >= 30, 'Expected stagger delay between starts');
+  });
+});
+
+describe('Phase 1 Checks: Mail-IP DNSBL, HTTP Security Headers & MX Readiness', () => {
+  it('reverses IPv4 octets, detects 127.0.0.2 listings, and rejects 127.255.255.x resolver errors', async () => {
+    assert.equal(reverseIpv4('203.0.113.42'), '42.113.0.203');
+    assert.equal(reverseIpv4('not-an-ip'), null);
+
+    assert.equal(isValidDnsblListingCode('127.0.0.2'), true);
+    assert.equal(isValidDnsblListingCode('127.0.0.11'), true);
+    assert.equal(isValidDnsblListingCode('127.255.255.254'), false);
+    assert.equal(isValidDnsblListingCode('127.255.255.255'), false);
+
+    const listed = await checkDnsblForIps(['203.0.113.55'], async (q) => {
+      if (q === '55.113.0.203.bl.spamcop.net') return ['127.0.0.2'];
+      if (q === '55.113.0.203.b.barracudacentral.org') return ['127.255.255.254'];
+      throw Object.assign(new Error('ENOTFOUND'), { code: 'ENOTFOUND' });
+    });
+
+    assert.equal(listed.status, 'FAIL');
+    assert.equal(listed.hits.length, 1);
+    assert.equal(listed.hits[0]?.list, 'bl.spamcop.net');
+    assert.equal(listed.hits[0]?.code, '127.0.0.2');
+
+    // Private IPs are skipped safely
+    const skippedPrivate = await checkDnsblForIps(['127.0.0.1', '192.168.1.5'], async () => ['127.0.0.2']);
+    assert.equal(skippedPrivate.status, 'INFO');
+    assert.equal(skippedPrivate.checkedIps.length, 0);
+
+    // Single hit on UCEPROTECT Level 1 alone must be WARN, never FAIL
+    const uceOnly = await checkDnsblForIps(['203.0.113.77'], async (q) => {
+      if (q === '77.113.0.203.dnsbl-1.uceprotect.net') return ['127.0.0.2'];
+      throw Object.assign(new Error('ENOTFOUND'), { code: 'ENOTFOUND' });
+    });
+    assert.equal(uceOnly.status, 'WARN');
+    assert.equal(uceOnly.hits.length, 1);
+    assert.equal(uceOnly.hits[0]?.list, 'dnsbl-1.uceprotect.net');
+  });
+
+  it('parses HSTS, CSP, X-Frame-Options, and X-Content-Type-Options headers', () => {
+    const full = parseSecurityHeadersFromResponse({
+      'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
+      'content-security-policy': "default-src 'self'",
+      'x-frame-options': 'DENY',
+      'x-content-type-options': 'nosniff',
+    });
+    assert.equal(full.hsts.status, 'PASS');
+    assert.equal(full.httpHeaders.status, 'PASS');
+    assert.equal(full.httpHeaders.missing.length, 0);
+
+    const partial = parseSecurityHeadersFromResponse({
+      'strict-transport-security': 'max-age=31536000',
+    });
+    assert.equal(partial.hsts.status, 'PASS');
+    assert.equal(partial.httpHeaders.status, 'WARN');
+    assert.deepEqual(partial.httpHeaders.missing, [
+      'Content-Security-Policy',
+      'X-Frame-Options',
+      'X-Content-Type-Options',
+    ]);
+  });
+
+  it('evaluates MX host resolution readiness accurately', () => {
+    const deadMx = evaluateMxReadiness([
+      { exchange: 'mail.dead.example', priority: 10, provider: null, resolvedIps: [], resolvable: false },
+    ]);
+    assert.equal(deadMx.status, 'FAIL');
+    assert.deepEqual(deadMx.unresolvableHosts, ['mail.dead.example']);
+
+    const nullMx = evaluateMxReadiness([
+      { exchange: '', priority: 0, provider: null, resolvedIps: [], resolvable: false },
+    ]);
+    assert.equal(nullMx.status, 'INFO');
+    assert.equal(nullMx.isNullMx, true);
+
+    const healthyMx = evaluateMxReadiness([
+      {
+        exchange: 'aspmx.l.google.com',
+        priority: 1,
+        provider: 'Google Workspace',
+        resolvedIps: ['142.250.27.26'],
+        resolvable: true,
+      },
+    ]);
+    assert.equal(healthyMx.status, 'PASS');
+    assert.equal(healthyMx.resolvableCount, 1);
   });
 });

@@ -9,9 +9,9 @@ import type { FaqEntry } from '../components/SEOHead.astro';
 
 const comparisonRows = [
   {
-    feature: 'Check Up to 25 Websites at Once',
-    dc: 'Included free with live results as each website finishes',
-    mxt: 'One website at a time on the free tier; bulk requires paid plans',
+    feature: 'Free Bulk Scanning (Up to 10 Domains/Run)',
+    dc: 'Included free with live results, mail-IP DNSBLs, and 1-click PDF audit report',
+    mxt: 'Single-domain lookups on free tier with strict daily/24-hour limits',
   },
   {
     feature: 'All 6 Health Checks in One Scan',
@@ -34,8 +34,8 @@ const comparisonRows = [
     mxt: 'Manual copy and paste or paid account reporting',
   },
   {
-    feature: 'Daily Automated Monitoring Price',
-    dc: '$9/month Early Access waitlist (up to 50 websites)',
+    feature: 'Daily Automated Monitoring & Agency Price',
+    dc: 'Starter $9/mo (25 domains + 90-day Diffs) | Agency $29/mo (150 domains + White-Label PDFs)',
     mxt: 'Starts at $129/month+ for monitoring tiers',
   },
 ];
@@ -96,25 +96,25 @@ const faqs: FaqEntry[] = [
   {
     question: 'Is domainschecker.net completely free to use as an MXToolbox alternative?',
     answer:
-      'Yes. All 6 website health checks, bulk scanning for up to 25 sites at once, plain-English fix guides, CSV downloads, and shareable summaries are 100% free with no account required.',
+      'Yes. You can audit up to 10 domains per run for free across DNS/MX, mail-IP blacklists, SPF/DMARC, SSL, security headers, expiry, and redirects, with PDF Audit Report and CSV export included.',
   },
   {
     question: 'How is domainschecker.net easier to use than MXToolbox?',
     answer:
-      'Instead of picking one check at a time from a dropdown menu for a single domain, you paste 1 to 25 websites once and get DNS, email safety, SSL, security, domain expiry, and redirects together in one clean report with plain-English fixes.',
+      'Instead of picking one check at a time from a dropdown menu for a single domain, you paste up to 10 domains once and get DNS, mail blacklists, email safety, SSL, security headers, expiry, and redirects together in one report with plain-English fixes.',
   },
   {
-    question: 'Does domainschecker.net offer daily automated monitoring too?',
+    question: 'Does domainschecker.net offer daily automated monitoring and white-label PDFs?',
     answer:
-      'Yes. Daily automated monitoring for SSL expiry, DNS changes, SPF/DMARC issues, and domain renewal reminders is launching at $9/month Early Access for up to 50 websites, compared to $129/month+ for legacy monitoring plans.',
+      'Yes. Starter ($9/mo) monitors 25 domains daily with 90-day Before-and-After Change Diff History, and Agency ($29/mo) monitors 150 domains with Client Folders, unbranded White-Label PDFs, and 100-domain Prospect Audit Mode.',
   },
 ];
 ---
 
 <BaseLayout
   activePath="/mxtoolbox-alternative"
-  title="Free MXToolbox Alternative (25 Sites) | domainschecker.net"
-  description="A faster, ad-free MXToolbox alternative. Check up to 25 websites at once for DNS, MX, SPF, DMARC, SSL, expiry, and redirects with CSV export."
+  title="Free MXToolbox Alternative (10 Domains/Run) | domainschecker.net"
+  description="Audit 10 client domains in seconds without MxToolbox's 24-hour lockout. Check DNS, mail blacklists, SPF/DMARC, SSL, and redirects with PDF & CSV."
   canonicalPath="/mxtoolbox-alternative"
   appName="domainschecker.net Free MXToolbox Alternative"
   faqs={faqs}
@@ -126,15 +126,15 @@ const faqs: FaqEntry[] = [
   <section class="mb-5">
     <div class="flex flex-wrap items-center gap-2">
       <span class="brutal-badge status-PASS">AD-FREE MXTOOLBOX ALTERNATIVE</span>
-      <span class="brutal-badge bg-white">UP TO 25 SITES AT ONCE, FREE</span>
+      <span class="brutal-badge bg-white">UP TO 10 DOMAINS/RUN FREE</span>
     </div>
     <h1 class="mt-3 text-3xl leading-[1.08] sm:text-5xl">
       A Faster, Clearer MXToolbox Alternative
     </h1>
     <p class="mt-2 max-w-3xl text-sm text-[#2A2A28] sm:text-base">
-      Stop checking websites one dropdown at a time. Run 6 essential health checks across 1 to 25
-      websites in one go, with zero ads, no login wall, and plain-English fix guides you can share
-      instantly.
+      Stop checking client domains one dropdown at a time. Audit up to 10 domains per run for
+      blacklisted mail IPs, missing DMARC, expiring SSLs, and broken redirects, without
+      MxToolbox&apos;s 24-hour lockout.
     </p>
   </section>
 

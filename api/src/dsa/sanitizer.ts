@@ -2,7 +2,7 @@ import { domainToASCII } from 'node:url';
 import { isIP } from 'node:net';
 import type { SanitizedBatch } from '../types/diagnostics.js';
 
-export const MAX_BULK_DOMAINS = 25;
+export const MAX_BULK_DOMAINS = 10;
 
 const RFC1035_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const TLD_ALPHA_OR_PUNYCODE_RE = /^(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$/;
@@ -124,7 +124,7 @@ export function sanitizeDomain(rawInput: string): SingleSanitizeResult {
 /**
  * Single-pass O(N) batch sanitizer:
  * Tokenizes raw text or string array, normalizes & validates each item,
- * deduplicates via Set, and hard-caps at maxDomains (default 25).
+ * deduplicates via Set, and hard-caps at maxDomains (default 10).
  */
 export function sanitizeDomainBatch(
   input: string | readonly string[],

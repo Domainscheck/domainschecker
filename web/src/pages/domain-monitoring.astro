@@ -10,201 +10,254 @@ const webhookUrl = (import.meta.env.PUBLIC_WAITLIST_WEBHOOK_URL as string | unde
 
 const sections: KnowledgeSection[] = [
   {
-    heading: 'Catch Website Problems Before Your Customers Do',
-    body: 'Most domain emergencies start silently: an SSL certificate fails to auto-renew, a teammate adds a new newsletter app that pushes SPF over the 10-lookup limit, or a forgotten credit card causes a domain registration to lapse. Our upcoming $9/month automated domain monitoring service checks your websites every day and notifies you by email or Slack the moment something changes.',
+    heading: 'Why Agencies Upgrade From Generic Uptime Alerts to Before-and-After Diff History',
+    body: 'Basic uptime monitors tell you a site is down after clients are already calling. Our monitoring stores daily DNS, MX, SPF/DMARC, SSL, mail blacklist, and redirect snapshots so every alert shows the exact before-and-after change (for example, which SPF include was deleted yesterday or which IP hit SpamCop today).',
     bullets: [
-      'Early SSL certificate reminders at 30, 14, and 7 days before expiry, plus instant alerts if a certificate breaks.',
-      'DNS and email safety alerts whenever A, MX, nameserver, SPF, or DMARC records change unexpectedly.',
-      'Domain renewal countdowns at 60, 30, and 7 days so you never accidentally lose a business or client domain.',
+      '90-day Before-and-After Change Diff History on Starter ($9/mo) and Agency ($29/mo) so you pinpoint what broke in seconds.',
+      'Daily checks on mail-server IP blacklists (SpamCop, Barracuda, PSBL, UCEPROTECT), SSL expiry (30/14/7 days), DNS drift, and domain renewals.',
+      'No bloated $129/mo enterprise contracts required for clean, dependable client domain coverage.',
     ],
   },
   {
-    heading: 'Simple $9/Month Pricing for Small Businesses and Agencies',
-    body: 'Enterprise domain monitoring tools often charge $129 to $499 per month and lock basic alerts behind sales calls. We are building a straightforward domain monitoring tool priced fairly for small teams, store owners, and digital agencies: $9/month Early Access for up to 50 websites, daily automated checks, plain-English alerts, and no noisy false alarms.',
+    heading: 'Built to Help Agencies Win and Keep Retainers (Agency $29/mo)',
+    body: 'The Agency tier is designed to pay for itself with a single client renewal or cold-outreach win. Organize 150 client domains into dedicated Client Folders, generate unbranded white-label PDF audits with your agency logo, share read-only client status links, and run 100-domain Prospect Audit batches sorted by critical issues.',
     bullets: [
-      'No credit card required to join the waitlist. Lock in the $9/month founding rate before public launch.',
-      'Need to check your websites today? Use our free 25-site Website Health Checker anytime with no account.',
-      'Includes weekly summary digests so you can prove everything is healthy to clients or stakeholders.',
+      'Unbranded White-Label PDF Audit Reports with your custom agency logo and contact details.',
+      '100-domain Prospect Audit Mode to spot expiring SSLs, missing DMARC, and blacklisted mail IPs for outreach.',
+      'Join the waitlist today with no credit card required to lock in early access pricing.',
     ],
   },
 ];
 
 const tableRows: RfcTableRow[] = [
   {
+    code: 'Before & After DNS / SPF Diff',
+    severity: 'FAIL',
+    rfc: '90-Day History',
+    meaning: 'Detects the exact record added, modified, or deleted since yesterday (A, MX, NS, SPF, DMARC).',
+    fix: 'Alert displays yesterday vs today side by side so you can roll back broken edits immediately.',
+  },
+  {
+    code: 'Mail IP Blacklist Alert',
+    severity: 'FAIL',
+    rfc: 'DNSBL Monitor',
+    meaning: 'Detects when a client MX mail IP appears on SpamCop, Barracuda, PSBL, or UCEPROTECT.',
+    fix: 'Alerts your team the same day so you clean outbound spam and delist before client emails bounce.',
+  },
+  {
     code: 'SSL Expiring (30 / 14 / 7 Days)',
     severity: 'WARN',
     rfc: 'SSL Watch',
-    meaning: 'Your website security certificate is approaching expiration or auto-renewal failed to kick in.',
-    fix: 'Sends an alert with exact days remaining and renewal instructions before visitors see a warning.',
-  },
-  {
-    code: 'SPF or DMARC Broken',
-    severity: 'FAIL',
-    rfc: 'Email Safety',
-    meaning: 'A recent DNS edit pushed SPF past 10 lookups, created a loop, or weakened your DMARC policy.',
-    fix: 'Alerts you the same day with the exact before-and-after record so you can fix it quickly.',
-  },
-  {
-    code: 'Unexpected DNS Change',
-    severity: 'WARN',
-    rfc: 'DNS Watch',
-    meaning: 'Your website server IP, mail routing (MX), or nameservers changed since yesterday.',
-    fix: 'Confirm whether the update was planned or undo unauthorized changes right away.',
+    meaning: 'Catches stalled SSL auto-renewals, broken certificate chains, or mismatched domains early.',
+    fix: 'Sends exact expiry countdown and issuer details before browsers show a security warning.',
   },
   {
     code: 'Domain Renewal Due (60 / 30 Days)',
     severity: 'WARN',
-    rfc: 'Domain Expiry',
-    meaning: 'A business or client domain is getting close to its registration renewal deadline.',
-    fix: 'Verify auto-renew is active and check that the billing card at your registrar has not expired.',
+    rfc: 'Renewal Watch',
+    meaning: 'Tracks client domain expiration dates across your entire agency roster.',
+    fix: 'Confirms auto-renew status and billing card validity well before a domain lapses.',
   },
   {
-    code: 'Safety Blocklist Alert',
-    severity: 'FAIL',
-    rfc: 'Website Safety',
-    meaning: 'A monitored website appeared on an active malware or phishing safety list.',
-    fix: 'Audit website plugins, recent uploads, and redirects immediately before browsers block traffic.',
+    code: 'Redirect Loop & Security Header Drift',
+    severity: 'WARN',
+    rfc: 'Web Watch',
+    meaning: 'Catches new HTTP redirect loops or dropped HSTS, CSP, and X-Frame-Options headers after deploys.',
+    fix: 'Pinpoints the exact hop or dropped header right after a hosting or CMS update.',
   },
 ];
 
 const faqs: FaqEntry[] = [
   {
-    question: 'What is included in the $9/month domain monitoring service?',
+    question: 'What is the difference between Starter ($9/mo) and Agency ($29/mo)?',
     answer:
-      'The Early Access plan includes automatic daily health checks for up to 50 websites covering DNS and mail changes, SPF and DMARC email safety, SSL expiry and certificate chains, security locks and safety lists, domain renewal dates, and HTTPS redirects, with alerts sent to email or Slack.',
+      'Starter ($9/mo) covers 25 monitored domains with daily checks, Email/Slack/Webhook alerts, and 90-day Before-and-After Change Diff History. Agency ($29/mo) scales to 150 monitored domains and adds Client Folders, unbranded White-Label PDF reports with your custom logo, shareable read-only client links, and 100-domain Prospect Audit Mode.',
   },
   {
-    question: 'Do I need to enter a credit card to join the waitlist?',
+    question: 'Do I need a credit card to join the Early Access waitlist?',
     answer:
-      'No. Joining only takes your email address and the approximate number of websites you manage. We will email you before launch so you can claim the $9/month founding rate.',
+      'No. Pick Starter ($9/mo) or Agency ($29/mo) and enter your email address. We will notify you with early onboarding access and founding pricing when automated monitoring launches.',
   },
   {
-    question: 'Can I check my websites manually for free right now?',
+    question: 'Can I audit client domains and export a PDF report right now for free?',
     answer:
-      'Yes. Our free Website Health Checker lets you check 1 to 25 websites right now with plain-English fix guides, CSV export, and shareable summaries without creating an account.',
+      'Yes. Our free scanner lets you audit up to 10 domains per run right now and generate a print-ready PDF Audit Report (with subtle domainschecker.net attribution) or CSV export with no account required.',
   },
 ];
 ---
 
 <BaseLayout
   activePath="/domain-monitoring"
-  title="Automated Domain Monitoring ($9/mo) | domainschecker.net"
-  description="Daily automated domain monitoring for SSL expiry, DNS changes, SPF and DMARC issues, and domain renewals. Join the $9/mo waitlist."
+  title="Domain Monitoring ($9 Starter, $29 Agency) | domainschecker.net"
+  description="Daily domain monitoring with 90-day Before-and-After Diff Alerts ($9/mo Starter) and White-Label PDF Audits + Client Folders ($29/mo Agency)."
   canonicalPath="/domain-monitoring"
   appName="domainschecker.net Automated Domain Monitoring"
   faqs={faqs}
   breadcrumbs={[
     { name: 'Home', path: '/' },
-    { name: 'Domain Monitoring', path: '/domain-monitoring' },
+    { name: 'Pricing & Monitoring', path: '/domain-monitoring' },
   ]}
 >
-  <!-- Waitlist Hero -->
-  <section class="grid gap-6 lg:grid-cols-12">
-    <div class="brutal-card p-6 sm:p-8 lg:col-span-7">
-      <div class="flex flex-wrap items-center gap-2">
-        <span class="brutal-badge status-PASS">$9/MO EARLY ACCESS</span>
-        <span class="brutal-badge bg-white">UP TO 50 WEBSITES, CHECKED DAILY</span>
-      </div>
-      <h1 class="mt-4 text-3xl leading-[1.06] sm:text-5xl">
-        Daily Automated Domain &amp; SSL Monitoring
-      </h1>
-      <p class="mt-3 text-base leading-relaxed text-[#2A2A28]">
-        Stop finding out about expired SSL certificates, broken email settings, or unexpected DNS
-        changes from frustrated customers. Get automatic daily health checks across all 6 areas with
-        clear email and Slack alerts.
-      </p>
+  <section class="mb-6">
+    <div class="flex flex-wrap items-center gap-2">
+      <span class="brutal-badge status-PASS">EARLY ACCESS PRICING</span>
+      <span class="brutal-badge bg-white">NO CREDIT CARD REQUIRED</span>
+    </div>
+    <h1 class="mt-3 text-3xl leading-[1.06] sm:text-5xl">
+      Automated Diff Alerts &amp; White-Label Agency Audits
+    </h1>
+    <p class="mt-2 max-w-3xl text-base leading-relaxed text-[#2A2A28]">
+      Stop paying $129/mo for legacy dashboards or relying on basic uptime pings. Catch exact DNS
+      and SPF changes with 90-day Before-and-After Diff History, and ship branded PDF audits your
+      clients actually understand.
+    </p>
+  </section>
 
-      <div class="mt-6 grid gap-3 font-mono text-xs sm:grid-cols-2">
-        <div class="border-2 border-[#111111] bg-[#F7F6F2] p-3">
-          <div class="font-bold text-[#111111]">01. SSL EXPIRY ALERTS</div>
-          <div class="mt-1 text-[#52524E]">30, 14, and 7-day warnings plus broken certificate alerts</div>
+  <!-- Two-Tier Pricing Grid + Tier-Tracked Waitlist Form -->
+  <section class="grid gap-6 lg:grid-cols-12" aria-label="Starter and Agency plans">
+    <!-- Starter Tier ($9/mo) -->
+    <div class="brutal-card flex flex-col justify-between p-6 lg:col-span-4">
+      <div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="brutal-badge bg-white">STARTER</span>
+          <span class="font-mono text-xs text-[#52524E]">SOLO &amp; SMALL TEAMS</span>
         </div>
-        <div class="border-2 border-[#111111] bg-[#F7F6F2] p-3">
-          <div class="font-bold text-[#111111]">02. DNS &amp; MAIL CHANGES</div>
-          <div class="mt-1 text-[#52524E]">Instant notice if website or email routing changes</div>
+        <div class="mt-4 flex items-baseline gap-1.5">
+          <span class="font-display text-5xl font-bold text-[#111111]">$9</span>
+          <span class="font-mono text-sm text-[#52524E]">/ month</span>
         </div>
-        <div class="border-2 border-[#111111] bg-[#F7F6F2] p-3">
-          <div class="font-bold text-[#111111]">03. EMAIL SAFETY GUARD</div>
-          <div class="mt-1 text-[#52524E]">Catches broken SPF lookup limits and DMARC drops</div>
-        </div>
-        <div class="border-2 border-[#111111] bg-[#F7F6F2] p-3">
-          <div class="font-bold text-[#111111]">04. RENEWAL &amp; REDIRECTS</div>
-          <div class="mt-1 text-[#52524E]">Domain renewal reminders plus redirect loop checks</div>
-        </div>
+        <p class="mt-2 text-sm text-[#2A2A28]">
+          Daily automated monitoring with exact change diffs so silent breaks never slip past you.
+        </p>
+        <ul class="mt-5 space-y-2.5 border-t-2 border-[#111111]/15 pt-4 text-sm text-[#111111]">
+          <li class="flex items-start gap-2">
+            <span class="mt-1.5 h-2 w-2 shrink-0 bg-[#111111]" />
+            <span><strong>25 monitored domains</strong> checked daily</span>
+          </li>
+          <li class="flex items-start gap-2">
+            <span class="mt-1.5 h-2 w-2 shrink-0 bg-[#111111]" />
+            <span><strong>90-day Before-and-After Diff History</strong> (DNS, SPF/DMARC, SSL, Redirects)</span>
+          </li>
+          <li class="flex items-start gap-2">
+            <span class="mt-1.5 h-2 w-2 shrink-0 bg-[#111111]" />
+            <span>Email, Slack &amp; Webhook alerts</span>
+          </li>
+          <li class="flex items-start gap-2">
+            <span class="mt-1.5 h-2 w-2 shrink-0 bg-[#111111]" />
+            <span>Mail-IP DNSBL blacklist &amp; SSL expiry alerts</span>
+          </li>
+        </ul>
       </div>
-
-      <div class="mt-6 flex flex-wrap gap-3">
-        <a href="/" class="brutal-btn brutal-btn-secondary px-4 py-2 text-xs uppercase">
-          Run a Free Check Now &rarr;
-        </a>
-      </div>
+      <button
+        type="button"
+        data-select-plan="starter_9"
+        class="brutal-btn brutal-btn-secondary mt-6 h-10 w-full text-xs uppercase"
+      >
+        Select Starter ($9/mo)
+      </button>
     </div>
 
-    <!-- Dedicated Early Access Waitlist Card -->
-    <div class="brutal-card-dark flex flex-col justify-between p-6 sm:p-8 lg:col-span-5">
+    <!-- Agency Tier ($29/mo) -->
+    <div class="brutal-card flex flex-col justify-between border-l-[6px] border-l-[#B7F52A] p-6 lg:col-span-4">
+      <div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="brutal-badge status-PASS">AGENCY (MOST POPULAR)</span>
+          <span class="font-mono text-xs text-[#52524E]">WIN &amp; KEEP RETAINERS</span>
+        </div>
+        <div class="mt-4 flex items-baseline gap-1.5">
+          <span class="font-display text-5xl font-bold text-[#111111]">$29</span>
+          <span class="font-mono text-sm text-[#52524E]">/ month</span>
+        </div>
+        <p class="mt-2 text-sm text-[#2A2A28]">
+          Everything in Starter, plus white-label client reporting and bulk prospect audits.
+        </p>
+        <ul class="mt-5 space-y-2.5 border-t-2 border-[#111111]/15 pt-4 text-sm text-[#111111]">
+          <li class="flex items-start gap-2">
+            <span class="mt-1.5 h-2 w-2 shrink-0 bg-[#111111]" />
+            <span><strong>150 monitored domains</strong> + Client Folders</span>
+          </li>
+          <li class="flex items-start gap-2">
+            <span class="mt-1.5 h-2 w-2 shrink-0 bg-[#111111]" />
+            <span><strong>Unbranded White-Label PDF Reports</strong> (custom agency logo &amp; contact)</span>
+          </li>
+          <li class="flex items-start gap-2">
+            <span class="mt-1.5 h-2 w-2 shrink-0 bg-[#111111]" />
+            <span><strong>Shareable Read-Only Client Status Links</strong></span>
+          </li>
+          <li class="flex items-start gap-2">
+            <span class="mt-1.5 h-2 w-2 shrink-0 bg-[#111111]" />
+            <span><strong>100-domain Prospect Audit Mode</strong> sorted by critical issues</span>
+          </li>
+        </ul>
+      </div>
+      <button
+        type="button"
+        data-select-plan="agency_29"
+        class="brutal-btn brutal-btn-primary mt-6 h-10 w-full text-xs uppercase"
+      >
+        Select Agency ($29/mo)
+      </button>
+    </div>
+
+    <!-- Tier-Tracked Early Access Form -->
+    <div class="brutal-card-dark flex flex-col justify-between p-6 lg:col-span-4">
       <div>
         <div class="flex items-center justify-between">
-          <span class="border-2 border-[#B7F52A] bg-[#B7F52A] px-2 py-0.5 font-mono text-xs font-bold uppercase text-[#111111]">
-            FOUNDING RATE
+          <span class="inline-flex h-6 items-center border-2 border-[#B7F52A] bg-[#B7F52A] px-2 font-mono text-xs font-bold uppercase text-[#111111]">
+            RESERVE FOUNDING RATE
           </span>
-          <span class="font-mono text-xs text-[#E5E5E0]/75">NO CARD REQUIRED</span>
         </div>
 
-        <div class="mt-4 flex items-baseline gap-2">
-          <span class="font-display text-5xl font-bold text-white">$9</span>
-          <span class="font-mono text-sm text-[#B7F52A]">/ month</span>
-        </div>
-        <p class="mt-1 font-mono text-xs text-[#E5E5E0]/80">
-          Daily automated checks for up to 50 websites with email and Slack alerts
+        <h2 class="mt-4 text-2xl text-white">Join Early Access</h2>
+        <p class="mt-1 text-xs text-[#E5E5E0]/80">
+          Pick the plan you want so we prioritize your onboarding and lock in launch pricing.
         </p>
 
         <form
           id="monitoring-waitlist-form"
           data-webhook={webhookUrl}
-          class="mt-6 space-y-4"
+          class="mt-5 space-y-4"
         >
           <div>
             <label
-              for="wl-email"
+              for="wl-plan"
               class="block font-mono text-xs font-semibold uppercase tracking-wider text-[#B7F52A]"
             >
-              Email Address *
+              Selected Plan *
+            </label>
+            <select
+              id="wl-plan"
+              name="planId"
+              class="mt-1.5 h-10 w-full border-2 border-[#B7F52A] bg-black px-3 font-mono text-xs text-white focus:outline-none"
+            >
+              <option value="agency_29" selected>Agency ($29/mo) - 150 domains + White-Label PDF</option>
+              <option value="starter_9">Starter ($9/mo) - 25 domains + 90-day Diff Alerts</option>
+            </select>
+          </div>
+
+          <div>
+            <label
+              for="wl-email"
+              class="block font-mono text-xs font-semibold uppercase tracking-wider text-[#E5E5E0]"
+            >
+              Work Email *
             </label>
             <input
               id="wl-email"
               name="email"
               type="email"
               required
-              placeholder="you@yourwebsite.com"
-              class="mt-1.5 w-full border-2 border-[#B7F52A] bg-white px-3 py-2.5 font-mono text-sm text-[#111111] placeholder:text-[#52524E] focus:outline-none"
+              placeholder="you@agency.com"
+              class="mt-1.5 h-10 w-full border-2 border-[#E5E5E0]/60 bg-white px-3 font-mono text-xs text-[#111111] placeholder:text-[#52524E] focus:border-[#B7F52A] focus:outline-none"
             />
-          </div>
-
-          <div>
-            <label
-              for="wl-count"
-              class="block font-mono text-xs font-semibold uppercase tracking-wider text-[#E5E5E0]"
-            >
-              Websites You Manage
-            </label>
-            <select
-              id="wl-count"
-              name="domainsCount"
-              class="mt-1.5 w-full border-2 border-[#E5E5E0]/50 bg-black px-3 py-2.5 font-mono text-sm text-white focus:border-[#B7F52A] focus:outline-none"
-            >
-              <option value="1-10">1 to 10 websites</option>
-              <option value="11-50" selected>11 to 50 websites</option>
-              <option value="51-200">51 to 200 websites</option>
-              <option value="200+">200+ websites (Agency)</option>
-            </select>
           </div>
 
           <button
             type="submit"
             id="wl-submit"
-            class="brutal-btn brutal-btn-primary w-full py-3 text-sm uppercase tracking-wider"
+            class="brutal-btn brutal-btn-primary h-11 w-full text-xs uppercase tracking-wider"
           >
-            RESERVE $9/MO EARLY ACCESS &rarr;
+            RESERVE EARLY ACCESS &rarr;
           </button>
 
           <p id="wl-status" role="status" class="min-h-[1.25rem] font-mono text-xs text-[#B7F52A]"></p>
@@ -212,26 +265,39 @@ const faqs: FaqEntry[] = [
       </div>
 
       <div class="mt-4 border-t border-[#E5E5E0]/20 pt-4 font-mono text-[11px] text-[#E5E5E0]/70">
-        No spam. Unsubscribe anytime with one click.
+        No credit card required. Unsubscribe anytime.
       </div>
     </div>
   </section>
 
-  <!-- Minimal progressive enhancement for waitlist signup -->
+  <!-- Progressive enhancement for tier selection + waitlist submission -->
   <script is:inline>
     (function () {
       function bindMonitoringForm() {
         var form = document.getElementById('monitoring-waitlist-form');
         if (!form || form.dataset.bound === '1') return;
         form.dataset.bound = '1';
+        var planSelect = document.getElementById('wl-plan');
+        var emailInput = document.getElementById('wl-email');
         var statusEl = document.getElementById('wl-status');
         var btn = document.getElementById('wl-submit');
+
+        document.querySelectorAll('[data-select-plan]').forEach(function (el) {
+          el.addEventListener('click', function () {
+            var chosen = el.getAttribute('data-select-plan');
+            if (planSelect && chosen) {
+              planSelect.value = chosen;
+            }
+            if (emailInput) emailInput.focus();
+          });
+        });
+
         form.addEventListener('submit', async function (e) {
           e.preventDefault();
-          var emailInput = document.getElementById('wl-email');
-          var countSelect = document.getElementById('wl-count');
           var email = emailInput ? emailInput.value.trim() : '';
-          var domainsCount = countSelect ? countSelect.value : '11-50';
+          var planId = planSelect ? planSelect.value : 'agency_29';
+          var planLabel =
+            planId === 'starter_9' ? 'Starter ($9/mo)' : 'Agency ($29/mo)';
           var endpoint = form.getAttribute('data-webhook') || '';
 
           if (!email) return;
@@ -257,8 +323,8 @@ const faqs: FaqEntry[] = [
               headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
               body: JSON.stringify({
                 email: email,
-                domainsCount: domainsCount,
-                plan: '$9/mo Daily Automated Monitoring (Early Access)',
+                planId: planId,
+                plan: planLabel,
                 source: 'domain-monitoring-page',
                 submittedAt: new Date().toISOString(),
               }),
@@ -266,7 +332,7 @@ const faqs: FaqEntry[] = [
             if (!res.ok) throw new Error('Request failed');
             if (statusEl) {
               statusEl.style.color = '#B7F52A';
-              statusEl.textContent = 'Spot reserved! You are locked in for $9/month Early Access.';
+              statusEl.textContent = 'Reserved! You are locked in for ' + planLabel + ' Early Access.';
             }
             if (emailInput) emailInput.value = '';
           } catch (err) {
@@ -287,8 +353,8 @@ const faqs: FaqEntry[] = [
   <StaticKnowledgeSection
     activePath="/domain-monitoring"
     sections={sections}
-    tableTitle="What Daily Monitoring Watches For You"
-    tableIntro="The exact issues our daily check catches early so you can fix them before downtime happens."
+    tableTitle="What Daily Monitoring Tracks & Diffs"
+    tableIntro="Every daily snapshot checks all 6 protocol layers and alerts you with exact before-and-after changes."
     tableRows={tableRows}
     faqs={faqs}
   />

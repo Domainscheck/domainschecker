@@ -1,21 +1,47 @@
 import { memo, useState, type SyntheticEvent } from 'react';
 import { BellRing, Check, Loader2 } from 'lucide-react';
 
+export type WaitlistPlanId = 'starter_9' | 'agency_29';
+
 interface WaitlistBarProps {
   webhookUrl?: string;
   source?: string;
   compact?: boolean;
+  defaultPlan?: WaitlistPlanId;
 }
+
+const PLANS: Record<
+  WaitlistPlanId,
+  { id: WaitlistPlanId; badge: string; name: string; price: string; summary: string }
+> = {
+  starter_9: {
+    id: 'starter_9',
+    badge: 'STARTER $9/MO',
+    name: 'Starter ($9/mo)',
+    price: '$9/mo',
+    summary: '25 monitored domains, daily checks, Email/Slack/Webhook alerts, 90-day Before-and-After Diff History.',
+  },
+  agency_29: {
+    id: 'agency_29',
+    badge: 'AGENCY $29/MO',
+    name: 'Agency ($29/mo)',
+    price: '$29/mo',
+    summary: '150 domains, Client Folders, Unbranded White-Label PDFs (custom logo), Shareable Client Links, 100-domain Prospect Mode.',
+  },
+};
 
 export const WaitlistBar = memo(function WaitlistBar({
   webhookUrl,
   source = 'scanner-bar',
   compact = false,
+  defaultPlan = 'agency_29',
 }: WaitlistBarProps) {
+  const [selectedPlan, setSelectedPlan] = useState<WaitlistPlanId>(defaultPlan);
   const [email, setEmail] = useState('');
-  const [domainsCount, setDomainsCount] = useState('11-50');
   const [state, setState] = useState<'idle' | 'submitting' | 'success' | 'error'>('idle');
   const [message, setMessage] = useState('');
+
+  const activePlan = PLANS[selectedPlan];
 
   async function handleSubmit(e: SyntheticEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -45,8 +71,8 @@ export const WaitlistBar = memo(function WaitlistBar({
         },
         body: JSON.stringify({
           email: trimmed,
-          domainsCount,
-          plan: '$9/mo Daily Automated Monitoring (Early Access)',
+          planId: selectedPlan,
+          plan: activePlan.name,
           source,
           submittedAt: new Date().toISOString(),
         }),
@@ -57,7 +83,7 @@ export const WaitlistBar = memo(function WaitlistBar({
       }
 
       setState('success');
-      setMessage('You are on the early access list. We will email you before launch.');
+      setMessage(`Spot reserved for ${activePlan.name}. We will email you with early access.`);
       setEmail('');
     } catch {
       setState('error');
@@ -67,6 +93,7 @@ export const WaitlistBar = memo(function WaitlistBar({
 
   return (
     <div
+      id="pricing-waitlist"
       className={`border-2 border-[#111111] bg-[#111111] text-[#F7F6F2] shadow-[4px_4px_0px_#111111] ${
         compact ? 'p-4 sm:p-5' : 'p-5 sm:p-6'
       }`}
@@ -77,51 +104,54 @@ export const WaitlistBar = memo(function WaitlistBar({
             <BellRing className="h-4 w-4" aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex h-5 items-center border border-[#B7F52A] bg-[#B7F52A] px-1.5 font-mono text-[10px] font-bold uppercase leading-none text-[#111111]">
-                $9/MO EARLY ACCESS
-              </span>
-              <span className="font-mono text-xs uppercase tracking-wider text-[#E5E5E0]/75">
-                DAILY AUTOMATIC ALERTS
-              </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(['starter_9', 'agency_29'] as const).map((planKey) => {
+                const p = PLANS[planKey];
+                const active = selectedPlan === planKey;
+                return (
+                  <button
+                    key={planKey}
+                    type="button"
+                    onClick={() => setSelectedPlan(planKey)}
+                    className={`inline-flex h-6 cursor-pointer items-center border px-2 font-mono text-[10px] font-bold uppercase leading-none transition-colors ${
+                      active
+                        ? 'border-[#B7F52A] bg-[#B7F52A] text-[#111111]'
+                        : 'border-[#E5E5E0]/40 bg-black text-[#E5E5E0] hover:border-[#B7F52A]'
+                    }`}
+                  >
+                    {p.badge}
+                  </button>
+                );
+              })}
+              <a
+                href="/domain-monitoring"
+                className="ml-1 font-mono text-[10px] uppercase tracking-wider text-[#B7F52A] underline underline-offset-4 hover:text-white"
+              >
+                Compare plans &rarr;
+              </a>
             </div>
-            <p className="mt-1.5 font-display text-base font-bold leading-snug text-white sm:text-lg">
-              Get alerted before an expired SSL certificate or broken email rule costs you visitors
+            <p className="mt-2 font-display text-base font-bold leading-snug text-white sm:text-lg">
+              {selectedPlan === 'agency_29'
+                ? 'Agency Plan ($29/mo): White-Label PDF Audits, 150 Domains & Client Folders'
+                : 'Starter Plan ($9/mo): Daily Diff Alerts & 90-Day Change History for 25 Domains'}
             </p>
-            <p className="mt-0.5 text-xs text-[#E5E5E0]/80">
-              Automatic daily checks for up to 50 websites with email and Slack alerts. Lock in
-              founding pricing at $9/month.
-            </p>
+            <p className="mt-0.5 text-xs text-[#E5E5E0]/80">{activePlan.summary}</p>
           </div>
         </div>
 
         <form onSubmit={handleSubmit} className="flex w-full flex-col gap-2 sm:flex-row lg:w-auto">
           <label className="sr-only" htmlFor={`waitlist-email-${source}`}>
-            Email address for early access
+            Work email for {activePlan.name}
           </label>
           <input
             id={`waitlist-email-${source}`}
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@yourwebsite.com"
+            placeholder="you@agency.com"
             required
-            className="h-10 w-full border-2 border-[#B7F52A] bg-white px-3 font-mono text-xs text-[#111111] placeholder:text-[#52524E] focus:outline-none sm:w-52"
+            className="h-10 w-full border-2 border-[#B7F52A] bg-white px-3 font-mono text-xs text-[#111111] placeholder:text-[#52524E] focus:outline-none sm:w-56"
           />
-          <label className="sr-only" htmlFor={`waitlist-count-${source}`}>
-            Number of websites you manage
-          </label>
-          <select
-            id={`waitlist-count-${source}`}
-            value={domainsCount}
-            onChange={(e) => setDomainsCount(e.target.value)}
-            className="h-10 border-2 border-[#E5E5E0]/60 bg-black px-2.5 font-mono text-xs text-white focus:border-[#B7F52A] focus:outline-none"
-          >
-            <option value="1-10">1 to 10 websites</option>
-            <option value="11-50">11 to 50 websites</option>
-            <option value="51-200">51 to 200 websites</option>
-            <option value="200+">200+ websites</option>
-          </select>
           <button
             type="submit"
             disabled={state === 'submitting'}
@@ -135,10 +165,10 @@ export const WaitlistBar = memo(function WaitlistBar({
             ) : state === 'success' ? (
               <>
                 <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>JOINED</span>
+                <span>RESERVED</span>
               </>
             ) : (
-              <span>JOIN WAITLIST</span>
+              <span>JOIN {activePlan.price} WAITLIST</span>
             )}
           </button>
         </form>

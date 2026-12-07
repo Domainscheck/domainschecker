@@ -1,9 +1,11 @@
+import net from 'node:net';
 import { withTimeout } from '../dsa/workerPool.js';
 import { createPublicResolver } from '../utils/dnsResolver.js';
 import { detectMailProvider, detectPrimaryMailProvider } from '../data/mxProviders.js';
 import type {
   CheckStatus,
   DnsCheckResult,
+  MxReadinessInfo,
   MxRecordInfo,
   PtrRecordInfo,
   SoaRecordInfo,
@@ -11,12 +13,73 @@ import type {
 
 const MODULE_TIMEOUT_MS = 4_000;
 const MAX_PTR_IPS = 4;
+const MAX_MX_RESOLVE = 4;
 
 function getErrorCode(err: unknown): string {
   if (err && typeof err === 'object' && 'code' in err && typeof err.code === 'string') {
     return err.code;
   }
   return 'UNKNOWN';
+}
+
+export function evaluateMxReadiness(mx: readonly MxRecordInfo[]): MxReadinessInfo {
+  if (mx.length === 0) {
+    return {
+      status: 'WARN',
+      resolvableCount: 0,
+      unresolvableHosts: [],
+      isNullMx: false,
+      notes: ['No MX records published (domain cannot reliably receive email)'],
+    };
+  }
+
+  // RFC 7505 Null MX: single record "0 ." normalized to empty string
+  if (mx.length === 1 && mx[0]!.priority === 0 && mx[0]!.exchange === '') {
+    return {
+      status: 'INFO',
+      resolvableCount: 0,
+      unresolvableHosts: [],
+      isNullMx: true,
+      notes: ['Null MX (0 .) published: domain explicitly declines incoming email'],
+    };
+  }
+
+  const checked = mx.slice(0, MAX_MX_RESOLVE);
+  const resolvableCount = checked.filter((m) => m.resolvable).length;
+  const unresolvableHosts = checked.filter((m) => !m.resolvable).map((m) => m.exchange || '(empty)');
+  const notes: string[] = [];
+
+  if (resolvableCount === 0) {
+    notes.push(
+      `None of the MX mail hosts resolved to an IP address: ${unresolvableHosts.join(', ')}`
+    );
+    return {
+      status: 'FAIL',
+      resolvableCount,
+      unresolvableHosts,
+      isNullMx: false,
+      notes,
+    };
+  }
+
+  if (unresolvableHosts.length > 0) {
+    notes.push(`Unresolvable MX mail host(s): ${unresolvableHosts.join(', ')}`);
+    return {
+      status: 'WARN',
+      resolvableCount,
+      unresolvableHosts,
+      isNullMx: false,
+      notes,
+    };
+  }
+
+  return {
+    status: 'PASS',
+    resolvableCount,
+    unresolvableHosts: [],
+    isNullMx: false,
+    notes: [],
+  };
 }
 
 export async function checkDns(domain: string): Promise<DnsCheckResult> {
@@ -50,16 +113,73 @@ export async function checkDns(domain: string): Promise<DnsCheckResult> {
 
           const mxRaw =
             mxRes.status === 'fulfilled'
-              ? [...mxRes.value].sort((x, y) => x.priority - y.priority)
+              ? [...mxRes.value].sort((x, y) => x.priority - y.priority).slice(0, 12)
               : [];
-          const mx: MxRecordInfo[] = mxRaw.slice(0, 12).map((rec) => {
-            const exchange = rec.exchange.toLowerCase().replace(/\.+$/, '');
-            return {
-              exchange,
-              priority: rec.priority,
-              provider: detectMailProvider(exchange),
-            };
-          });
+
+          // Resolve MX mail hostnames AND PTR reverse lookups concurrently
+          const [mx, ptr] = await Promise.all([
+            Promise.all(
+              mxRaw.map(async (rec, idx): Promise<MxRecordInfo> => {
+                const exchange = rec.exchange.toLowerCase().replace(/\.+$/, '');
+                const provider = exchange ? detectMailProvider(exchange) : null;
+
+                // RFC 7505 Null MX or RFC 2181 bare IP violation
+                if (!exchange || net.isIP(exchange) !== 0 || idx >= MAX_MX_RESOLVE) {
+                  return {
+                    exchange,
+                    priority: rec.priority,
+                    provider,
+                    resolvedIps: [],
+                    resolvable: idx >= MAX_MX_RESOLVE ? true : false,
+                  };
+                }
+
+                const [v4, v6] = await Promise.allSettled([
+                  resolver.resolve4(exchange),
+                  resolver.resolve6(exchange),
+                ]);
+                const ipv4 = v4.status === 'fulfilled' ? v4.value : [];
+                const ipv6 = v6.status === 'fulfilled' ? v6.value : [];
+                const resolvedIps = [...ipv4, ...ipv6].slice(0, 4);
+
+                return {
+                  exchange,
+                  priority: rec.priority,
+                  provider,
+                  resolvedIps,
+                  resolvable: resolvedIps.length > 0,
+                };
+              })
+            ),
+            Promise.all(
+              a.slice(0, MAX_PTR_IPS).map(async (ip): Promise<PtrRecordInfo> => {
+                try {
+                  const hosts = await resolver.reverse(ip);
+                  return {
+                    ip,
+                    hostnames: hosts.map((h) => h.toLowerCase().replace(/\.+$/, '')).slice(0, 5),
+                    status: hosts.length > 0 ? 'PASS' : 'WARN',
+                  };
+                } catch (err) {
+                  const code = getErrorCode(err);
+                  if (code === 'ENOTFOUND' || code === 'ENODATA') {
+                    return {
+                      ip,
+                      hostnames: [],
+                      status: 'WARN',
+                      error: 'No PTR record published for IP',
+                    };
+                  }
+                  return {
+                    ip,
+                    hostnames: [],
+                    status: 'UNAVAILABLE',
+                    error: `Reverse lookup failed (${code})`,
+                  };
+                }
+              })
+            ),
+          ]);
 
           const ns =
             nsRes.status === 'fulfilled'
@@ -84,37 +204,8 @@ export async function checkDns(domain: string): Promise<DnsCheckResult> {
             };
           }
 
-          // Reverse DNS (PTR) lookup on resolved A record IPs (capped to MAX_PTR_IPS)
-          const ptr: PtrRecordInfo[] = await Promise.all(
-            a.slice(0, MAX_PTR_IPS).map(async (ip): Promise<PtrRecordInfo> => {
-              try {
-                const hosts = await resolver.reverse(ip);
-                return {
-                  ip,
-                  hostnames: hosts.map((h) => h.toLowerCase().replace(/\.+$/, '')).slice(0, 5),
-                  status: hosts.length > 0 ? 'PASS' : 'WARN',
-                };
-              } catch (err) {
-                const code = getErrorCode(err);
-                if (code === 'ENOTFOUND' || code === 'ENODATA') {
-                  return {
-                    ip,
-                    hostnames: [],
-                    status: 'WARN',
-                    error: 'No PTR record published for IP',
-                  };
-                }
-                return {
-                  ip,
-                  hostnames: [],
-                  status: 'UNAVAILABLE',
-                  error: `Reverse lookup failed (${code})`,
-                };
-              }
-            })
-          );
-
-          const mailProvider = detectPrimaryMailProvider(mx.map((m) => m.exchange));
+          const mxReadiness = evaluateMxReadiness(mx);
+          const mailProvider = detectPrimaryMailProvider(mx.map((m) => m.exchange).filter(Boolean));
           const notes: string[] = [];
 
           const hasAnyRecord =
@@ -131,8 +222,16 @@ export async function checkDns(domain: string): Promise<DnsCheckResult> {
               notes.push(`No DNS records found (${aErr})`);
             }
           } else {
-            if (a.length === 0 && aaaa.length === 0) {
+            if (mxReadiness.status === 'FAIL') {
+              status = 'FAIL';
+              notes.push(...mxReadiness.notes);
+            } else if (mxReadiness.status === 'WARN' && mx.length > 0) {
               status = 'WARN';
+              notes.push(...mxReadiness.notes);
+            }
+
+            if (a.length === 0 && aaaa.length === 0) {
+              if (status === 'PASS') status = 'WARN';
               notes.push('No A or AAAA records found for apex domain');
             }
             if (ns.length < 2) {
@@ -157,6 +256,7 @@ export async function checkDns(domain: string): Promise<DnsCheckResult> {
             a,
             aaaa,
             mx,
+            mxReadiness,
             mailProvider,
             ns,
             txt,
@@ -179,6 +279,13 @@ export async function checkDns(domain: string): Promise<DnsCheckResult> {
       a: [],
       aaaa: [],
       mx: [],
+      mxReadiness: {
+        status: 'UNAVAILABLE',
+        resolvableCount: 0,
+        unresolvableHosts: [],
+        isNullMx: false,
+        notes: [message],
+      },
       mailProvider: null,
       ns: [],
       txt: [],

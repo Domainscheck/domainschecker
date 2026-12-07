@@ -14,7 +14,7 @@ export const TOOL_ROUTES: readonly RouteMeta[] = [
     shortLabel: 'Health Check',
     title: 'Website & Domain Health Checker',
     badge: '6-IN-1',
-    summary: 'Check up to 25 websites at once for DNS, email, SSL, safety, renewal, and redirect issues.',
+    summary: 'Audit up to 10 domains free for DNS, mail blacklists, SPF/DMARC, SSL, expiry, and redirects.',
   },
   {
     path: '/bulk-dns-checker',
@@ -61,8 +61,8 @@ export const TOOL_ROUTES: readonly RouteMeta[] = [
   {
     path: '/domain-monitoring',
     shortLabel: 'Monitoring',
-    title: 'Daily Domain Monitoring',
-    badge: '$9/MO',
-    summary: 'Get automatic daily checks and early alerts before SSL, DNS, email, or domains expire.',
+    title: 'Monitoring & Agency Plans',
+    badge: '$9/$29',
+    summary: '90-day Diff Alerts ($9/mo Starter) and White-Label PDF Audits + 150 domains ($29/mo Agency).',
   },
 ] as const;
