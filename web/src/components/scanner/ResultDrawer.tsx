@@ -1,642 +1,1130 @@
-import { useEffect, useState } from 'react';
-import { Check, Copy, X } from 'lucide-react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  AlertCircle,
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardList,
+  Code2,
+  Copy,
+  HelpCircle,
+  Share2,
+  X,
+} from 'lucide-react';
 import type { DomainDiagnosticResult } from '../../types/diagnostics';
+import {
+  buildDomainActionPlan,
+  buildFixGuideText,
+  buildIssueDeveloperNote,
+  type ActionItem,
+  type TechnicalTab,
+} from './remediation';
 import { StatusPill } from './StatusPill';
 
-type DrawerTab = 'dns' | 'email' | 'ssl' | 'security' | 'rdap' | 'redirect' | 'json';
+export type DrawerTab = TechnicalTab;
 
 interface ResultDrawerProps {
   result: DomainDiagnosticResult | null;
+  allResults?: readonly DomainDiagnosticResult[];
   initialTab?: DrawerTab;
+  onSelectResult?: (result: DomainDiagnosticResult) => void;
   onClose: () => void;
 }
 
-const TABS: ReadonlyArray<{ id: DrawerTab; label: string }> = [
-  { id: 'dns', label: 'DNS & PTR' },
-  { id: 'email', label: 'SPF / DMARC' },
-  { id: 'ssl', label: 'SSL / TLS' },
-  { id: 'security', label: 'Security' },
-  { id: 'rdap', label: 'RDAP / WHOIS' },
+const TECH_TABS: ReadonlyArray<{ id: TechnicalTab; label: string }> = [
+  { id: 'dns', label: 'DNS & Mail' },
+  { id: 'email', label: 'SPF & DMARC' },
+  { id: 'ssl', label: 'SSL Certificate' },
+  { id: 'security', label: 'Safety' },
+  { id: 'rdap', label: 'Renewal' },
   { id: 'redirect', label: 'Redirects' },
   { id: 'json', label: 'Raw JSON' },
 ];
 
-export function ResultDrawer({ result, initialTab = 'dns', onClose }: ResultDrawerProps) {
-  const [activeTab, setActiveTab] = useState<DrawerTab>(initialTab);
+interface IssueCardProps {
+  domain: string;
+  item: ActionItem;
+  copiedId: string | null;
+  onShare: (item: ActionItem) => void;
+  onInspectTech: (tab: TechnicalTab) => void;
+}
+
+const IssueCard = memo(function IssueCard({
+  item,
+  copiedId,
+  onShare,
+  onInspectTech,
+}: IssueCardProps) {
+  const isCritical = item.severity === 'FAIL';
+  const isCopied = copiedId === item.id;
+
+  return (
+    <article
+      className={`border-2 border-[#111111] bg-white p-4 sm:p-5 ${
+        isCritical ? 'border-l-[6px] border-l-[#FF4D4D]' : 'border-l-[6px] border-l-[#FFD026]'
+      }`}
+    >
+      {/* Card Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusPill status={item.severity} />
+          <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#52524E]">
+            {item.category}
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onShare(item)}
+          className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 border-2 border-[#111111] px-2.5 font-mono text-[11px] font-semibold leading-none transition-colors ${
+            isCopied
+              ? 'bg-[#B7F52A] text-[#111111]'
+              : 'bg-[#F7F6F2] text-[#111111] hover:bg-[#B7F52A]'
+          }`}
+        >
+          {isCopied ? (
+            <>
+              <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Copied for developer</span>
+            </>
+          ) : (
+            <>
+              <Share2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Share with developer</span>
+            </>
+          )}
+        </button>
+      </div>
+
+      {/* Problem Title */}
+      <h4 className="mt-3 text-base font-bold leading-snug text-[#111111] sm:text-lg">
+        {item.title}
+      </h4>
+
+      {/* Explanation & Business Impact */}
+      <div className="mt-2 space-y-1.5 text-sm leading-relaxed text-[#2A2A28]">
+        <p>
+          <strong className="font-semibold text-[#111111]">What is wrong:</strong> {item.description}
+        </p>
+        <p>
+          <strong className="font-semibold text-[#111111]">Why it matters:</strong> {item.impact}
+        </p>
+      </div>
+
+      {/* Recommended Fix Immediately Underneath */}
+      <div className="mt-3.5 border-2 border-[#111111] bg-[#F7F6F2] p-3.5">
+        <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#111111]">
+          How to fix it
+        </div>
+        <p className="mt-1 text-sm leading-relaxed text-[#111111]">{item.fix}</p>
+      </div>
+
+      {/* Optional Compact Technical Proof + Jump to Technical Tab */}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-1">
+        <div className="min-w-0 flex-1 font-mono text-[11px] text-[#52524E]">
+          {item.technicalDetails[0] ? (
+            <span className="break-words">{item.technicalDetails[0]}</span>
+          ) : null}
+        </div>
+        <button
+          type="button"
+          onClick={() => onInspectTech(item.tab)}
+          className="inline-flex shrink-0 cursor-pointer items-center gap-1 font-mono text-[11px] font-semibold text-[#111111] underline decoration-2 underline-offset-4 hover:bg-[#B7F52A]"
+        >
+          View technical data
+        </button>
+      </div>
+    </article>
+  );
+});
+
+export const ResultDrawer = memo(function ResultDrawer({
+  result,
+  allResults = [],
+  initialTab = 'dns',
+  onSelectResult,
+  onClose,
+}: ResultDrawerProps) {
+  const [techTab, setTechTab] = useState<TechnicalTab>(initialTab);
+  const [techOpen, setTechOpen] = useState(false);
   const [copiedJson, setCopiedJson] = useState(false);
+  const [copiedGuide, setCopiedGuide] = useState(false);
+  const [copiedIssueId, setCopiedIssueId] = useState<string | null>(null);
+  const [mounted, setMounted] = useState(false);
+
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+  const techSectionRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    setActiveTab(initialTab);
+    setMounted(true);
+  }, []);
+
+  const actionPlan = useMemo(
+    () => (result ? buildDomainActionPlan(result) : null),
+    [result]
+  );
+
+  const currentIndex = useMemo(() => {
+    if (!result || allResults.length === 0) return -1;
+    return allResults.findIndex((r) => r.domain === result.domain);
+  }, [result, allResults]);
+
+  // Reset scroll position and sync initial technical tab when switching inspected domain
+  useEffect(() => {
+    setTechTab(initialTab);
+    setCopiedIssueId(null);
+    setCopiedGuide(false);
+    setCopiedJson(false);
+    if (scrollBodyRef.current) {
+      scrollBodyRef.current.scrollTop = 0;
+    }
   }, [initialTab, result?.domain]);
 
+  // Strict body scroll lock with scrollbar compensation to prevent background scroll & layout shift
+  useEffect(() => {
+    if (!result) return;
+    const prevOverflow = document.body.style.overflow;
+    const prevPaddingRight = document.body.style.paddingRight;
+    const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
+
+    document.body.style.overflow = 'hidden';
+    if (scrollbarWidth > 0) {
+      document.body.style.paddingRight = `${scrollbarWidth}px`;
+    }
+
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.body.style.paddingRight = prevPaddingRight;
+    };
+  }, [result !== null]);
+
+  // Keyboard shortcuts: Escape to close, Left/Right arrows to step through multiple websites
   useEffect(() => {
     if (!result) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      const targetTag = (e.target as HTMLElement | null)?.tagName;
+      if (targetTag === 'SELECT' || targetTag === 'INPUT' || targetTag === 'TEXTAREA') return;
+
+      if (allResults.length > 1 && onSelectResult && currentIndex !== -1) {
+        if (e.key === 'ArrowLeft' && currentIndex > 0) {
+          e.preventDefault();
+          onSelectResult(allResults[currentIndex - 1]!);
+        } else if (e.key === 'ArrowRight' && currentIndex < allResults.length - 1) {
+          e.preventDefault();
+          onSelectResult(allResults[currentIndex + 1]!);
+        }
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [result, onClose]);
+  }, [result, allResults, currentIndex, onSelectResult, onClose]);
 
-  if (!result) return null;
+  const handleShareIssue = useCallback(
+    async (item: ActionItem) => {
+      if (!result) return;
+      const text = buildIssueDeveloperNote(result.domain, item);
+      try {
+        await navigator.clipboard.writeText(text);
+        setCopiedIssueId(item.id);
+        setTimeout(() => {
+          setCopiedIssueId((prev) => (prev === item.id ? null : prev));
+        }, 2200);
+      } catch {
+        // ignore clipboard errors
+      }
+    },
+    [result]
+  );
 
-  const copyRawJson = async () => {
+  const handleCopyFullGuide = useCallback(async () => {
+    if (!result) return;
     try {
-      await navigator.clipboard.writeText(JSON.stringify(result, null, 2));
-      setCopiedJson(true);
-      setTimeout(() => setCopiedJson(false), 1800);
+      await navigator.clipboard.writeText(buildFixGuideText(result));
+      setCopiedGuide(true);
+      setTimeout(() => setCopiedGuide(false), 2200);
     } catch {
       // ignore clipboard errors
     }
-  };
+  }, [result]);
 
-  return (
+  const handleCopyRawJson = useCallback(async () => {
+    if (!result) return;
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(result, null, 2));
+      setCopiedJson(true);
+      setTimeout(() => setCopiedJson(false), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  }, [result]);
+
+  const handleInspectTech = useCallback((tab: TechnicalTab) => {
+    setTechTab(tab);
+    setTechOpen(true);
+    requestAnimationFrame(() => {
+      techSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }, []);
+
+  if (!mounted || !result || !actionPlan) return null;
+
+  const hasMultiple = allResults.length > 1 && onSelectResult && currentIndex !== -1;
+
+  const modalContent = (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/55"
+      className="modal-backdrop-enter fixed inset-0 z-[100] flex items-end justify-center overflow-hidden overscroll-contain bg-[#111111]/70 backdrop-blur-[2px] sm:items-center sm:p-4 md:p-6"
       role="dialog"
       aria-modal="true"
-      aria-label={`Diagnostic inspection for ${result.domain}`}
+      aria-labelledby="inspection-modal-title"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex h-full w-full max-w-2xl flex-col border-l-4 border-[#111111] bg-[#F7F6F2] shadow-[-6px_0px_0px_#111111]">
-        {/* Matte Charcoal Drawer Header */}
-        <div className="border-b-2 border-[#111111] bg-[#111111] p-5 text-[#F7F6F2]">
-          <div className="flex items-start justify-between gap-4">
-            <div>
+      <div className="modal-panel-enter flex h-[100dvh] w-full flex-col overflow-hidden bg-[#F7F6F2] sm:h-[90dvh] sm:max-h-[900px] sm:max-w-4xl sm:border-2 sm:border-[#111111] sm:shadow-[6px_6px_0px_#111111]">
+        {/* Fixed Top Header (Always Accessible, Never Scrolls Away) */}
+        <header className="shrink-0 border-b-2 border-[#111111] bg-[#111111] px-4 py-3.5 text-[#F7F6F2] sm:px-6 sm:py-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <StatusPill status={result.overallStatus} />
-                <span className="border border-[#E5E5E0]/40 px-1.5 py-0.5 font-mono text-[11px] text-[#B7F52A]">
+                <span className="inline-flex h-6 items-center border border-[#E5E5E0]/40 px-2 font-mono text-[11px] font-semibold leading-none text-[#B7F52A]">
                   SCORE {result.score}/100
                 </span>
                 <span className="font-mono text-[11px] text-[#E5E5E0]/70">
-                  {result.durationMs}ms {result.cached ? '• CACHED' : '• LIVE'}
+                  Checked in {(result.durationMs / 1000).toFixed(2)}s
                 </span>
               </div>
-              <h2 className="mt-2 break-all font-mono text-xl font-bold text-white">
+              <h2
+                id="inspection-modal-title"
+                className="mt-2 truncate font-mono text-lg font-bold text-white sm:text-2xl"
+              >
                 {result.domain}
               </h2>
             </div>
 
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close inspection drawer"
-              className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center border-2 border-[#B7F52A] bg-[#111111] text-[#B7F52A] hover:bg-[#B7F52A] hover:text-[#111111]"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          </div>
-
-          {/* Drawer Tabs */}
-          <div className="mt-4 flex flex-wrap gap-1.5">
-            {TABS.map((tab) => (
+            <div className="flex shrink-0 items-center gap-2">
               <button
-                key={tab.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`cursor-pointer border-2 px-2.5 py-1 font-mono text-[11px] font-semibold uppercase ${
-                  activeTab === tab.id
-                    ? 'border-[#B7F52A] bg-[#B7F52A] text-[#111111]'
-                    : 'border-[#E5E5E0]/30 bg-black text-[#E5E5E0] hover:border-[#B7F52A]'
-                }`}
+                onClick={handleCopyFullGuide}
+                className="hidden h-9 cursor-pointer items-center justify-center gap-1.5 border-2 border-[#B7F52A] bg-[#B7F52A] px-3 font-mono text-xs font-bold leading-none text-[#111111] transition-colors hover:bg-white sm:inline-flex"
               >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Scrollable Inspection Body */}
-        <div className="flex-1 overflow-y-auto p-5 text-sm">
-          {activeTab === 'dns' && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-lg font-bold">DNS &amp; Reverse DNS (PTR)</h3>
-                <StatusPill status={result.dns.status} />
-              </div>
-
-              {result.dns.mailProvider && (
-                <div className="border-2 border-[#111111] bg-[#B7F52A]/35 p-3 font-mono text-xs">
-                  AUTO-DETECTED MAIL PROVIDER: <strong>{result.dns.mailProvider}</strong>
-                </div>
-              )}
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="border-2 border-[#111111] bg-white p-3">
-                  <div className="font-mono text-[11px] font-semibold uppercase text-[#52524E]">
-                    A Records ({result.dns.a.length})
-                  </div>
-                  <div className="mt-1.5 space-y-1 font-mono text-xs">
-                    {result.dns.a.length > 0 ? (
-                      result.dns.a.map((ip) => <div key={ip}>{ip}</div>)
-                    ) : (
-                      <span className="text-[#52524E]">None</span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="border-2 border-[#111111] bg-white p-3">
-                  <div className="font-mono text-[11px] font-semibold uppercase text-[#52524E]">
-                    AAAA Records ({result.dns.aaaa.length})
-                  </div>
-                  <div className="mt-1.5 space-y-1 break-all font-mono text-xs">
-                    {result.dns.aaaa.length > 0 ? (
-                      result.dns.aaaa.map((ip) => <div key={ip}>{ip}</div>)
-                    ) : (
-                      <span className="text-[#52524E]">None</span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="border-2 border-[#111111] bg-white p-3">
-                <div className="font-mono text-[11px] font-semibold uppercase text-[#52524E]">
-                  Reverse DNS (PTR) on Resolved A IPs
-                </div>
-                {result.dns.ptr.length > 0 ? (
-                  <div className="mt-2 space-y-1.5 font-mono text-xs">
-                    {result.dns.ptr.map((p) => (
-                      <div
-                        key={p.ip}
-                        className="flex flex-wrap items-center justify-between gap-2 border-b border-[#111111]/10 pb-1.5 last:border-b-0 last:pb-0"
-                      >
-                        <span className="font-semibold">{p.ip}</span>
-                        <span className="break-all text-[#2A2A28]">
-                          {p.hostnames.length > 0 ? p.hostnames.join(', ') : (p.error ?? 'No PTR')}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+                {copiedGuide ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>COPIED REPORT</span>
+                  </>
                 ) : (
-                  <div className="mt-1 font-mono text-xs text-[#52524E]">No A IPs to reverse-lookup</div>
+                  <>
+                    <ClipboardList className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>COPY FULL REPORT</span>
+                  </>
                 )}
-              </div>
+              </button>
 
-              <div className="border-2 border-[#111111] bg-white p-3">
-                <div className="font-mono text-[11px] font-semibold uppercase text-[#52524E]">
-                  MX Records ({result.dns.mx.length})
-                </div>
-                <div className="mt-2 space-y-1 font-mono text-xs">
-                  {result.dns.mx.length > 0 ? (
-                    result.dns.mx.map((m) => (
-                      <div key={`${m.priority}-${m.exchange}`} className="flex justify-between gap-2">
-                        <span className="break-all">
-                          [{m.priority}] {m.exchange}
-                        </span>
-                        {m.provider && (
-                          <span className="shrink-0 bg-[#F7F6F2] px-1.5 text-[10px] font-semibold">
-                            {m.provider}
-                          </span>
-                        )}
-                      </div>
-                    ))
-                  ) : (
-                    <span className="text-[#52524E]">None</span>
-                  )}
-                </div>
-              </div>
-
-              <div className="border-2 border-[#111111] bg-white p-3">
-                <div className="font-mono text-[11px] font-semibold uppercase text-[#52524E]">
-                  Nameservers ({result.dns.ns.length})
-                </div>
-                <div className="mt-1.5 space-y-1 font-mono text-xs">
-                  {result.dns.ns.length > 0 ? (
-                    result.dns.ns.map((n) => <div key={n}>{n}</div>)
-                  ) : (
-                    <span className="text-[#52524E]">None</span>
-                  )}
-                </div>
-              </div>
-
-              {result.dns.soa && (
-                <div className="border-2 border-[#111111] bg-[#111111] p-3 font-mono text-xs text-[#E5E5E0]">
-                  <div className="text-[#B7F52A]">SOA RECORD</div>
-                  <div className="mt-1">
-                    Primary NS: {result.dns.soa.nsname} | Hostmaster: {result.dns.soa.hostmaster}
-                  </div>
-                  <div>
-                    Serial: {result.dns.soa.serial} | Refresh: {result.dns.soa.refresh}s | Retry:{' '}
-                    {result.dns.soa.retry}s | MinTTL: {result.dns.soa.minttl}s
-                  </div>
-                </div>
-              )}
-
-              {result.dns.txt.length > 0 && (
-                <div className="border-2 border-[#111111] bg-white p-3">
-                  <div className="font-mono text-[11px] font-semibold uppercase text-[#52524E]">
-                    TXT Records ({result.dns.txt.length})
-                  </div>
-                  <div className="mt-2 space-y-1.5 font-mono text-[11px]">
-                    {result.dns.txt.map((t, idx) => (
-                      <div
-                        key={idx}
-                        className="break-all border border-[#111111]/20 bg-[#F7F6F2] p-2"
-                      >
-                        {t}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close report"
+                className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center border-2 border-[#E5E5E0]/50 bg-black text-white transition-colors hover:border-[#B7F52A] hover:bg-[#B7F52A] hover:text-[#111111]"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
             </div>
-          )}
+          </div>
 
-          {activeTab === 'email' && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-lg font-bold">Recursive SPF &amp; DMARC Auth</h3>
-                <StatusPill status={result.emailAuth.status} />
+          {/* Multi-Website Switcher Bar (When 2+ Websites Were Checked) */}
+          {hasMultiple && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#E5E5E0]/20 pt-3">
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-[11px] uppercase tracking-wider text-[#E5E5E0]/70">
+                  Website {currentIndex + 1} of {allResults.length}
+                </span>
+                <label className="sr-only" htmlFor="modal-site-switcher">
+                  Switch inspected website
+                </label>
+                <select
+                  id="modal-site-switcher"
+                  value={result.domain}
+                  onChange={(e) => {
+                    const next = allResults.find((r) => r.domain === e.target.value);
+                    if (next) onSelectResult(next);
+                  }}
+                  className="h-8 max-w-[200px] border border-[#E5E5E0]/40 bg-black px-2 font-mono text-xs text-white focus:border-[#B7F52A] focus:outline-none sm:max-w-[260px]"
+                >
+                  {allResults.map((r) => (
+                    <option key={r.domain} value={r.domain}>
+                      {r.domain} ({r.overallStatus === 'FAIL' ? 'Critical' : r.overallStatus === 'WARN' ? 'Warning' : r.overallStatus === 'PASS' ? 'Healthy' : 'N/A'})
+                    </option>
+                  ))}
+                </select>
               </div>
 
-              {/* SPF Box */}
-              <div className="border-2 border-[#111111] bg-white p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono text-xs font-bold uppercase">
-                    SPF (RFC 7208 — {result.emailAuth.spf.lookupCount}/{result.emailAuth.spf.maxLookups}{' '}
-                    LOOKUPS)
-                  </span>
-                  <StatusPill status={result.emailAuth.spf.status} />
-                </div>
-                <pre className="mt-2 overflow-x-auto border border-[#111111] bg-[#111111] p-3 font-mono text-xs text-[#B7F52A]">
-                  {result.emailAuth.spf.record ?? 'No v=spf1 record published'}
-                </pre>
-                {result.emailAuth.spf.loopDetected && (
-                  <div className="mt-2 border-2 border-[#111111] bg-[#FF4D4D] p-2 font-mono text-xs text-white">
-                    CIRCULAR LOOP: {result.emailAuth.spf.loopPath?.join(' -> ')}
-                  </div>
-                )}
-                {result.emailAuth.spf.notes.length > 0 && (
-                  <ul className="mt-2 list-disc pl-5 text-xs text-[#2A2A28]">
-                    {result.emailAuth.spf.notes.map((n, i) => (
-                      <li key={i}>{n}</li>
-                    ))}
-                  </ul>
-                )}
-
-                {result.emailAuth.spf.chain.length > 0 && (
-                  <div className="mt-3">
-                    <div className="font-mono text-[11px] font-semibold uppercase text-[#52524E]">
-                      DFS Resolution Tree ({result.emailAuth.spf.chain.length} nodes)
-                    </div>
-                    <div className="mt-1.5 space-y-1.5 font-mono text-[11px]">
-                      {result.emailAuth.spf.chain.map((hop, idx) => (
-                        <div
-                          key={`${hop.domain}-${idx}`}
-                          style={{ marginLeft: `${Math.min(hop.depth, 4) * 14}px` }}
-                          className="border-l-2 border-[#111111] bg-[#F7F6F2] p-2"
-                        >
-                          <div className="font-semibold text-[#111111]">
-                            [depth {hop.depth}] {hop.domain}
-                          </div>
-                          <div className="mt-0.5 break-all text-[#52524E]">
-                            {hop.record ?? `Error: ${hop.error ?? 'Missing SPF'}`}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* DMARC Box */}
-              <div className="border-2 border-[#111111] bg-white p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono text-xs font-bold uppercase">
-                    DMARC (_dmarc.{result.domain}) — p={result.emailAuth.dmarc.policy}
-                  </span>
-                  <StatusPill status={result.emailAuth.dmarc.status} />
-                </div>
-                <pre className="mt-2 overflow-x-auto border border-[#111111] bg-[#111111] p-3 font-mono text-xs text-[#F7F6F2]">
-                  {result.emailAuth.dmarc.record ?? 'No DMARC record published'}
-                </pre>
-                {result.emailAuth.dmarc.notes.length > 0 && (
-                  <ul className="mt-2 list-disc pl-5 text-xs text-[#2A2A28]">
-                    {result.emailAuth.dmarc.notes.map((n, i) => (
-                      <li key={i}>{n}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-
-              {/* DKIM Honest Box */}
-              <div className="flex items-center justify-between border-2 border-[#111111] bg-white p-3">
-                <div>
-                  <div className="font-mono text-xs font-bold uppercase">DKIM Signature Record</div>
-                  <div className="text-xs text-[#52524E]">
-                    {result.emailAuth.dkim.note} — we never fabricate or brute-force DKIM selectors.
-                  </div>
-                </div>
-                <StatusPill status={result.emailAuth.dkim.status} />
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'ssl' && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-lg font-bold">Deep Web SSL/TLS Inspection (Port 443)</h3>
-                <StatusPill status={result.ssl.status} />
-              </div>
-
-              {result.ssl.errorCode && (
-                <div className="border-2 border-[#111111] bg-[#FF4D4D] p-3 font-mono text-xs font-semibold text-white">
-                  ERROR CODE: {result.ssl.errorCode}
-                  {result.ssl.error ? ` — ${result.ssl.error}` : ''}
-                </div>
-              )}
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="border-2 border-[#111111] bg-white p-3 font-mono text-xs">
-                  <div className="text-[10px] uppercase text-[#52524E]">Protocol &amp; Cipher</div>
-                  <div className="mt-1 font-bold">{result.ssl.protocol ?? 'N/A'}</div>
-                  <div className="mt-0.5 break-all text-[#2A2A28]">
-                    {result.ssl.cipherName ?? 'N/A'}
-                  </div>
-                </div>
-                <div className="border-2 border-[#111111] bg-white p-3 font-mono text-xs">
-                  <div className="text-[10px] uppercase text-[#52524E]">Validity &amp; Chain</div>
-                  <div className="mt-1 font-bold">
-                    {result.ssl.daysRemaining !== null
-                      ? `${result.ssl.daysRemaining} days remaining`
-                      : 'Unavailable'}
-                  </div>
-                  <div className="mt-0.5 text-[#2A2A28]">
-                    Chain: {result.ssl.chainValid ? 'VERIFIED' : 'UNVERIFIED'} ({result.ssl.chainLength}{' '}
-                    certs)
-                  </div>
-                </div>
-              </div>
-
-              <div className="border-2 border-[#111111] bg-white p-3 font-mono text-xs">
-                <div>
-                  <span className="text-[#52524E]">SUBJECT:</span> {result.ssl.subject ?? 'N/A'}
-                </div>
-                <div className="mt-1">
-                  <span className="text-[#52524E]">ISSUER:</span> {result.ssl.issuer ?? 'N/A'}
-                </div>
-                <div className="mt-1">
-                  <span className="text-[#52524E]">VALID FROM:</span> {result.ssl.validFrom ?? 'N/A'}
-                </div>
-                <div className="mt-1">
-                  <span className="text-[#52524E]">VALID TO:</span> {result.ssl.validTo ?? 'N/A'}
-                </div>
-              </div>
-
-              {result.ssl.chain.length > 0 && (
-                <div className="border-2 border-[#111111] bg-[#111111] p-4 font-mono text-xs text-[#F7F6F2]">
-                  <div className="text-[#B7F52A]">CERTIFICATE CHAIN ({result.ssl.chain.length})</div>
-                  <div className="mt-2 space-y-2.5">
-                    {result.ssl.chain.map((cert, idx) => (
-                      <div key={cert.fingerprint256} className="border-l-2 border-[#B7F52A] pl-3">
-                        <div className="font-bold text-white">
-                          [{idx}] {cert.subject}
-                        </div>
-                        <div className="text-[11px] text-[#E5E5E0]/75">Issuer: {cert.issuer}</div>
-                        <div className="text-[11px] text-[#E5E5E0]/60">
-                          Valid: {cert.validFrom} &rarr; {cert.validTo}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {result.ssl.sans.length > 0 && (
-                <div className="border-2 border-[#111111] bg-white p-3">
-                  <div className="font-mono text-[11px] font-semibold uppercase text-[#52524E]">
-                    Subject Alternative Names ({result.ssl.sanCount})
-                  </div>
-                  <div className="mt-2 flex flex-wrap gap-1.5 font-mono text-[11px]">
-                    {result.ssl.sans.map((san) => (
-                      <span key={san} className="border border-[#111111] bg-[#F7F6F2] px-1.5 py-0.5">
-                        {san}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {activeTab === 'security' && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-lg font-bold">Domain Security Posture</h3>
-                <StatusPill status={result.security.status} />
-              </div>
-
-              <div className="border-2 border-[#111111] bg-white p-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-bold uppercase">
-                    Threat Intel (URLhaus &amp; OpenPhish)
-                  </span>
-                  <StatusPill status={result.security.threatIntel.status} />
-                </div>
-                <p className="mt-1.5 font-mono text-xs text-[#2A2A28]">
-                  {result.security.threatIntel.note}
-                </p>
-              </div>
-
-              <div className="border-2 border-[#111111] bg-white p-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-bold uppercase">DNSSEC (DS Record)</span>
-                  <StatusPill status={result.security.dnssec.status} />
-                </div>
-                <div className="mt-1.5 break-all font-mono text-xs text-[#2A2A28]">
-                  {result.security.dnssec.hasDsRecord
-                    ? result.security.dnssec.records.join('\n')
-                    : 'No DS record published at parent zone'}
-                </div>
-              </div>
-
-              <div className="border-2 border-[#111111] bg-white p-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-bold uppercase">
-                    CAA Records ({result.security.caa.records.length})
-                  </span>
-                  <StatusPill status={result.security.caa.status} />
-                </div>
-                <div className="mt-1.5 font-mono text-xs text-[#2A2A28]">
-                  {result.security.caa.records.length > 0
-                    ? result.security.caa.records.map((r, i) => <div key={i}>{r}</div>)
-                    : 'No CAA records found'}
-                </div>
-              </div>
-
-              <div className="border-2 border-[#111111] bg-white p-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-bold uppercase">HSTS Header</span>
-                  <StatusPill status={result.security.hsts.status} />
-                </div>
-                <div className="mt-1.5 break-all font-mono text-xs text-[#2A2A28]">
-                  {result.security.hsts.header ?? 'No Strict-Transport-Security header returned'}
-                </div>
-              </div>
-
-              <div className="border-2 border-[#111111] bg-white p-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-bold uppercase">MTA-STS (_mta-sts)</span>
-                  <StatusPill status={result.security.mtaSts.status} />
-                </div>
-                <div className="mt-1.5 break-all font-mono text-xs text-[#2A2A28]">
-                  {result.security.mtaSts.record ?? 'Not configured'}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'rdap' && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-lg font-bold">
-                  Domain Expiry &amp; Age ({result.rdap.source})
-                </h3>
-                <StatusPill status={result.rdap.status} />
-              </div>
-
-              <div className="border-2 border-[#111111] bg-white p-4 font-mono text-xs space-y-2">
-                <div>
-                  <span className="text-[#52524E]">REGISTRAR:</span>{' '}
-                  <strong>{result.rdap.registrar ?? 'Unavailable'}</strong>
-                </div>
-                <div>
-                  <span className="text-[#52524E]">CREATED:</span>{' '}
-                  {result.rdap.createdAt ?? 'Unavailable'}
-                  {result.rdap.ageYears !== null ? ` (${result.rdap.ageYears} yrs)` : ''}
-                </div>
-                <div>
-                  <span className="text-[#52524E]">EXPIRES:</span>{' '}
-                  {result.rdap.expiresAt ?? 'Unavailable'}
-                  {result.rdap.daysUntilExpiry !== null
-                    ? ` (${result.rdap.daysUntilExpiry} days remaining)`
-                    : ''}
-                </div>
-                <div>
-                  <span className="text-[#52524E]">UPDATED:</span>{' '}
-                  {result.rdap.updatedAt ?? 'Unavailable'}
-                </div>
-              </div>
-
-              {result.rdap.eppStatus.length > 0 && (
-                <div className="border-2 border-[#111111] bg-white p-3">
-                  <div className="font-mono text-[11px] font-semibold uppercase text-[#52524E]">
-                    EPP Status Codes
-                  </div>
-                  <div className="mt-2 flex flex-wrap gap-1.5 font-mono text-[11px]">
-                    {result.rdap.eppStatus.map((code) => (
-                      <span
-                        key={code}
-                        className="border border-[#111111] bg-[#F7F6F2] px-2 py-0.5"
-                      >
-                        {code}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {result.rdap.notes.length > 0 && (
-                <div className="border-2 border-[#111111] bg-[#E5E5E0] p-3 font-mono text-xs">
-                  {result.rdap.notes.join(' | ')}
-                </div>
-              )}
-            </div>
-          )}
-
-          {activeTab === 'redirect' && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-lg font-bold">HTTP &rarr; HTTPS Redirect Chain</h3>
-                <StatusPill status={result.redirect.status} />
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-3 font-mono text-xs">
-                <div className="border-2 border-[#111111] bg-white p-3">
-                  <div className="text-[10px] text-[#52524E]">HOPS</div>
-                  <div className="mt-1 text-base font-bold">{result.redirect.hopCount}</div>
-                </div>
-                <div className="border-2 border-[#111111] bg-white p-3">
-                  <div className="text-[10px] text-[#52524E]">HTTPS UPGRADE</div>
-                  <div className="mt-1 text-base font-bold">
-                    {result.redirect.upgradesToHttps ? 'YES' : 'NO'}
-                  </div>
-                </div>
-                <div className="border-2 border-[#111111] bg-white p-3">
-                  <div className="text-[10px] text-[#52524E]">FINAL STATUS</div>
-                  <div className="mt-1 text-base font-bold">
-                    {result.redirect.finalStatusCode ?? 'N/A'}
-                  </div>
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                {result.redirect.hops.map((hop, idx) => (
-                  <div
-                    key={`${hop.url}-${idx}`}
-                    className="border-2 border-[#111111] bg-white p-3 font-mono text-xs"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        className={`border border-[#111111] px-1.5 py-0.5 font-bold ${
-                          hop.statusCode >= 200 && hop.statusCode < 300
-                            ? 'bg-[#B7F52A]'
-                            : hop.statusCode >= 300 && hop.statusCode < 400
-                              ? 'bg-[#FFD026]'
-                              : 'bg-[#FF4D4D] text-white'
-                        }`}
-                      >
-                        HTTP {hop.statusCode}
-                      </span>
-                      <span className="text-[#52524E]">{hop.durationMs}ms</span>
-                    </div>
-                    <div className="mt-1.5 break-all font-semibold">{hop.url}</div>
-                    {hop.location && (
-                      <div className="mt-1 break-all text-[#52524E]">
-                        Location &rarr; {hop.location}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-
-              {result.redirect.notes.length > 0 && (
-                <div className="border-2 border-[#111111] bg-[#FFD026]/40 p-3 font-mono text-xs">
-                  {result.redirect.notes.join(' | ')}
-                </div>
-              )}
-            </div>
-          )}
-
-          {activeTab === 'json' && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-lg font-bold">Raw Deterministic JSON Payload</h3>
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={copyRawJson}
-                  className="brutal-btn brutal-btn-secondary px-3 py-1.5 font-mono text-xs"
+                  disabled={currentIndex <= 0}
+                  onClick={() => onSelectResult(allResults[currentIndex - 1]!)}
+                  className="inline-flex h-8 cursor-pointer items-center justify-center gap-1 border border-[#E5E5E0]/40 bg-black px-2.5 font-mono text-xs text-white transition-colors hover:border-[#B7F52A] disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  {copiedJson ? (
+                  <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Prev</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={currentIndex >= allResults.length - 1}
+                  onClick={() => onSelectResult(allResults[currentIndex + 1]!)}
+                  className="inline-flex h-8 cursor-pointer items-center justify-center gap-1 border border-[#E5E5E0]/40 bg-black px-2.5 font-mono text-xs text-white transition-colors hover:border-[#B7F52A] disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <span>Next</span>
+                  <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          )}
+        </header>
+
+        {/* Single Independent Scrollable Body (Zero Nested Scrollbars) */}
+        <div
+          ref={scrollBodyRef}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6"
+        >
+          <div className="space-y-6">
+            {/* Top Executive Summary: Immediately Answers "What Is Wrong With My Website?" */}
+            <section
+              aria-label="Website health summary"
+              className="border-2 border-[#111111] bg-white p-4 shadow-[3px_3px_0px_#111111] sm:p-5"
+            >
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0">
+                  <div className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#52524E]">
+                    What we found
+                  </div>
+                  <h3 className="mt-1 text-xl font-bold leading-tight text-[#111111] sm:text-2xl">
+                    {actionPlan.headline}
+                  </h3>
+                  <p className="mt-1.5 text-sm leading-relaxed text-[#2A2A28]">
+                    {actionPlan.summary}
+                  </p>
+                </div>
+
+                {/* Mobile Copy Full Report button */}
+                <button
+                  type="button"
+                  onClick={handleCopyFullGuide}
+                  className="brutal-btn brutal-btn-primary h-9 shrink-0 px-3 font-mono text-xs sm:hidden"
+                >
+                  {copiedGuide ? (
                     <>
-                      <Check className="h-3.5 w-3.5" /> COPIED
+                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>COPIED REPORT</span>
                     </>
                   ) : (
                     <>
-                      <Copy className="h-3.5 w-3.5" /> COPY JSON
+                      <ClipboardList className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>COPY FULL REPORT</span>
                     </>
                   )}
                 </button>
               </div>
-              <pre className="overflow-x-auto border-2 border-[#111111] bg-[#111111] p-4 font-mono text-[11px] leading-relaxed text-[#B7F52A]">
-                {JSON.stringify(result, null, 2)}
-              </pre>
-            </div>
-          )}
+
+              {/* Consistent 3-Metric Summary Strip */}
+              <div className="mt-4 grid grid-cols-3 gap-2.5 border-t-2 border-[#111111]/10 pt-4">
+                <div className="border-2 border-[#111111] bg-[#FF4D4D]/10 px-3 py-2.5">
+                  <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#52524E]">
+                    Critical
+                  </div>
+                  <div className="mt-0.5 font-display text-2xl font-bold tabular-nums text-[#111111]">
+                    {actionPlan.criticalCount}
+                  </div>
+                </div>
+                <div className="border-2 border-[#111111] bg-[#FFD026]/20 px-3 py-2.5">
+                  <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#52524E]">
+                    Warnings
+                  </div>
+                  <div className="mt-0.5 font-display text-2xl font-bold tabular-nums text-[#111111]">
+                    {actionPlan.warningCount}
+                  </div>
+                </div>
+                <div className="border-2 border-[#111111] bg-[#B7F52A]/30 px-3 py-2.5">
+                  <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#52524E]">
+                    Passed
+                  </div>
+                  <div className="mt-0.5 font-display text-2xl font-bold tabular-nums text-[#111111]">
+                    {actionPlan.passedCount}
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* 1. CRITICAL ISSUES (Always First) */}
+            {actionPlan.criticalItems.length > 0 && (
+              <section aria-labelledby="section-critical-heading" className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <AlertCircle className="h-5 w-5 shrink-0 text-[#FF4D4D]" aria-hidden="true" />
+                  <h3 id="section-critical-heading" className="text-lg font-bold text-[#111111]">
+                    Critical Issues ({actionPlan.criticalItems.length})
+                  </h3>
+                </div>
+                <p className="text-xs text-[#52524E]">
+                  Fix these first. They can block visitors, show browser security warnings, or stop
+                  your emails from being delivered.
+                </p>
+                <div className="space-y-3">
+                  {actionPlan.criticalItems.map((item) => (
+                    <IssueCard
+                      key={item.id}
+                      domain={result.domain}
+                      item={item}
+                      copiedId={copiedIssueId}
+                      onShare={handleShareIssue}
+                      onInspectTech={handleInspectTech}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* 2. WARNINGS (Second) */}
+            {actionPlan.warningItems.length > 0 && (
+              <section aria-labelledby="section-warnings-heading" className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="h-5 w-5 shrink-0 text-[#B8860B]" aria-hidden="true" />
+                  <h3 id="section-warnings-heading" className="text-lg font-bold text-[#111111]">
+                    Warnings ({actionPlan.warningItems.length})
+                  </h3>
+                </div>
+                <p className="text-xs text-[#52524E]">
+                  Your website works right now, but resolving these items will improve security,
+                  speed, and email reliability.
+                </p>
+                <div className="space-y-3">
+                  {actionPlan.warningItems.map((item) => (
+                    <IssueCard
+                      key={item.id}
+                      domain={result.domain}
+                      item={item}
+                      copiedId={copiedIssueId}
+                      onShare={handleShareIssue}
+                      onInspectTech={handleInspectTech}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* Unavailable Checks (If Any) */}
+            {actionPlan.unavailableItems.length > 0 && (
+              <section aria-labelledby="section-unavailable-heading" className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <HelpCircle className="h-5 w-5 shrink-0 text-[#52524E]" aria-hidden="true" />
+                  <h3 id="section-unavailable-heading" className="text-lg font-bold text-[#111111]">
+                    Could Not Verify ({actionPlan.unavailableItems.length})
+                  </h3>
+                </div>
+                <div className="space-y-2.5">
+                  {actionPlan.unavailableItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="border-2 border-[#111111] bg-white p-4"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-mono text-[11px] font-semibold uppercase text-[#52524E]">
+                          {item.category}
+                        </span>
+                        <StatusPill status="UNAVAILABLE" />
+                      </div>
+                      <h4 className="mt-1.5 text-sm font-bold text-[#111111]">{item.title}</h4>
+                      <p className="mt-1 text-xs leading-relaxed text-[#2A2A28]">{item.fix}</p>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* 3. PASSED CHECKS (Third) */}
+            {actionPlan.passedItems.length > 0 && (
+              <section aria-labelledby="section-passed-heading" className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="h-5 w-5 shrink-0 text-[#111111]" aria-hidden="true" />
+                  <h3 id="section-passed-heading" className="text-lg font-bold text-[#111111]">
+                    Passed Checks ({actionPlan.passedItems.length})
+                  </h3>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {actionPlan.passedItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="border-2 border-[#111111] bg-white p-3.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#52524E]">
+                          {item.category}
+                        </span>
+                        <StatusPill status="PASS" label="PASSED" />
+                      </div>
+                      <h4 className="mt-2 text-sm font-bold leading-snug text-[#111111]">
+                        {item.title}
+                      </h4>
+                      <p className="mt-1 text-xs leading-relaxed text-[#52524E]">
+                        {item.description}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* 4. ADDITIONAL TECHNICAL INFORMATION (Fourth: Collapsible and Tabbed) */}
+            <section
+              ref={techSectionRef}
+              aria-labelledby="section-technical-heading"
+              className="border-2 border-[#111111] bg-white"
+            >
+              <button
+                type="button"
+                onClick={() => setTechOpen((open) => !open)}
+                aria-expanded={techOpen}
+                className="flex w-full cursor-pointer items-center justify-between gap-3 bg-[#111111] px-4 py-3.5 text-left text-white transition-colors hover:bg-[#1E1E1C] sm:px-5"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Code2 className="h-4 w-4 shrink-0 text-[#B7F52A]" aria-hidden="true" />
+                  <div>
+                    <h3 id="section-technical-heading" className="text-base font-bold text-white">
+                      Additional Technical Information
+                    </h3>
+                    <p className="font-mono text-[11px] text-[#E5E5E0]/75">
+                      Raw DNS records, SPF chain, SSL certificate details, redirects, and JSON
+                    </p>
+                  </div>
+                </div>
+                <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center border border-[#B7F52A] text-[#B7F52A]">
+                  <ChevronDown
+                    className={`h-4 w-4 transition-transform duration-150 ${
+                      techOpen ? 'rotate-180' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
+                </span>
+              </button>
+
+              {techOpen && (
+                <div className="p-4 sm:p-5">
+                  {/* Technical Sub-Tabs */}
+                  <div className="flex flex-wrap gap-1.5 border-b-2 border-[#111111]/15 pb-3">
+                    {TECH_TABS.map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setTechTab(tab.id)}
+                        className={`inline-flex h-8 cursor-pointer items-center justify-center border-2 border-[#111111] px-2.5 font-mono text-[11px] font-semibold uppercase leading-none transition-colors ${
+                          techTab === tab.id
+                            ? 'bg-[#111111] text-[#B7F52A]'
+                            : 'bg-[#F7F6F2] text-[#111111] hover:bg-[#B7F52A]/40'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Technical Panel Content */}
+                  <div className="mt-4 text-sm">
+                    {techTab === 'dns' && (
+                      <div className="space-y-3">
+                        {result.dns.mailProvider && (
+                          <div className="border-2 border-[#111111] bg-[#B7F52A]/35 p-3 font-mono text-xs">
+                            EMAIL PROVIDER DETECTED: <strong>{result.dns.mailProvider}</strong>
+                          </div>
+                        )}
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3">
+                            <div className="font-mono text-[11px] font-semibold uppercase text-[#52524E]">
+                              IPv4 Addresses (A: {result.dns.a.length})
+                            </div>
+                            <div className="mt-1.5 space-y-1 font-mono text-xs">
+                              {result.dns.a.length > 0 ? (
+                                result.dns.a.map((ip) => <div key={ip}>{ip}</div>)
+                              ) : (
+                                <span className="text-[#52524E]">None found</span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3">
+                            <div className="font-mono text-[11px] font-semibold uppercase text-[#52524E]">
+                              IPv6 Addresses (AAAA: {result.dns.aaaa.length})
+                            </div>
+                            <div className="mt-1.5 space-y-1 break-all font-mono text-xs">
+                              {result.dns.aaaa.length > 0 ? (
+                                result.dns.aaaa.map((ip) => <div key={ip}>{ip}</div>)
+                              ) : (
+                                <span className="text-[#52524E]">None found</span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3">
+                          <div className="font-mono text-[11px] font-semibold uppercase text-[#52524E]">
+                            Reverse DNS (PTR)
+                          </div>
+                          {result.dns.ptr.length > 0 ? (
+                            <div className="mt-2 space-y-1.5 font-mono text-xs">
+                              {result.dns.ptr.map((p) => (
+                                <div
+                                  key={p.ip}
+                                  className="flex flex-wrap items-center justify-between gap-2 border-b border-[#111111]/10 pb-1.5 last:border-b-0 last:pb-0"
+                                >
+                                  <span className="font-semibold">{p.ip}</span>
+                                  <span className="break-all text-[#2A2A28]">
+                                    {p.hostnames.length > 0
+                                      ? p.hostnames.join(', ')
+                                      : (p.error ?? 'No PTR record')}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="mt-1 font-mono text-xs text-[#52524E]">
+                              No IPv4 server addresses to look up
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3">
+                            <div className="font-mono text-[11px] font-semibold uppercase text-[#52524E]">
+                              Mail Routing (MX: {result.dns.mx.length})
+                            </div>
+                            <div className="mt-1.5 space-y-1 font-mono text-xs">
+                              {result.dns.mx.length > 0 ? (
+                                result.dns.mx.map((m) => (
+                                  <div
+                                    key={`${m.priority}-${m.exchange}`}
+                                    className="break-all"
+                                  >
+                                    [{m.priority}] {m.exchange}
+                                    {m.provider ? ` (${m.provider})` : ''}
+                                  </div>
+                                ))
+                              ) : (
+                                <span className="text-[#52524E]">None found</span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3">
+                            <div className="font-mono text-[11px] font-semibold uppercase text-[#52524E]">
+                              Nameservers (NS: {result.dns.ns.length})
+                            </div>
+                            <div className="mt-1.5 space-y-1 break-all font-mono text-xs">
+                              {result.dns.ns.length > 0 ? (
+                                result.dns.ns.map((n) => <div key={n}>{n}</div>)
+                              ) : (
+                                <span className="text-[#52524E]">None found</span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        {result.dns.soa && (
+                          <div className="border-2 border-[#111111] bg-[#111111] p-3 font-mono text-xs text-[#E5E5E0]">
+                            <div className="text-[#B7F52A]">SOA RECORD</div>
+                            <div className="mt-1 break-all">
+                              Primary NS: {result.dns.soa.nsname} | Contact:{' '}
+                              {result.dns.soa.hostmaster}
+                            </div>
+                            <div>
+                              Serial: {result.dns.soa.serial} | Refresh: {result.dns.soa.refresh}s |
+                              Retry: {result.dns.soa.retry}s | Min TTL: {result.dns.soa.minttl}s
+                            </div>
+                          </div>
+                        )}
+
+                        {result.dns.txt.length > 0 && (
+                          <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3">
+                            <div className="font-mono text-[11px] font-semibold uppercase text-[#52524E]">
+                              TXT Records ({result.dns.txt.length})
+                            </div>
+                            <div className="mt-2 space-y-1.5 font-mono text-[11px]">
+                              {result.dns.txt.map((t, idx) => (
+                                <div
+                                  key={idx}
+                                  className="break-all border border-[#111111]/20 bg-white p-2"
+                                >
+                                  {t}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {techTab === 'email' && (
+                      <div className="space-y-3">
+                        <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-mono text-xs font-bold uppercase">
+                              SPF ({result.emailAuth.spf.lookupCount}/
+                              {result.emailAuth.spf.maxLookups} lookups)
+                            </span>
+                            <StatusPill status={result.emailAuth.spf.status} />
+                          </div>
+                          <pre className="mt-2 overflow-x-auto border border-[#111111] bg-[#111111] p-3 font-mono text-xs text-[#B7F52A]">
+                            {result.emailAuth.spf.record ?? 'No SPF record found'}
+                          </pre>
+                          {result.emailAuth.spf.chain.length > 0 && (
+                            <div className="mt-3 space-y-1.5 font-mono text-[11px]">
+                              {result.emailAuth.spf.chain.map((hop, idx) => (
+                                <div
+                                  key={`${hop.domain}-${idx}`}
+                                  style={{ marginLeft: `${Math.min(hop.depth, 4) * 12}px` }}
+                                  className="border-l-2 border-[#111111] bg-white p-2"
+                                >
+                                  <div className="font-semibold text-[#111111]">
+                                    [Level {hop.depth}] {hop.domain}
+                                  </div>
+                                  <div className="mt-0.5 break-all text-[#52524E]">
+                                    {hop.record ?? `Issue: ${hop.error ?? 'Missing SPF record'}`}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-mono text-xs font-bold uppercase">
+                              DMARC (_dmarc.{result.domain}) | p={result.emailAuth.dmarc.policy}
+                            </span>
+                            <StatusPill status={result.emailAuth.dmarc.status} />
+                          </div>
+                          <pre className="mt-2 overflow-x-auto border border-[#111111] bg-[#111111] p-3 font-mono text-xs text-[#F7F6F2]">
+                            {result.emailAuth.dmarc.record ?? 'No DMARC record found'}
+                          </pre>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-3 border-2 border-[#111111] bg-[#F7F6F2] p-3">
+                          <div>
+                            <div className="font-mono text-xs font-bold uppercase">DKIM</div>
+                            <div className="mt-0.5 text-xs text-[#52524E]">
+                              Requires your email provider selector name to verify.
+                            </div>
+                          </div>
+                          <StatusPill status={result.emailAuth.dkim.status} />
+                        </div>
+                      </div>
+                    )}
+
+                    {techTab === 'ssl' && (
+                      <div className="space-y-3">
+                        {result.ssl.errorCode && (
+                          <div className="border-2 border-[#111111] bg-[#FF4D4D] p-3 font-mono text-xs font-semibold text-white">
+                            ERROR CODE: {result.ssl.errorCode}
+                            {result.ssl.error ? ` (${result.ssl.error})` : ''}
+                          </div>
+                        )}
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3 font-mono text-xs">
+                            <div className="text-[10px] uppercase text-[#52524E]">
+                              Protocol &amp; Cipher
+                            </div>
+                            <div className="mt-1 font-bold">{result.ssl.protocol ?? 'N/A'}</div>
+                            <div className="mt-0.5 break-all text-[#2A2A28]">
+                              {result.ssl.cipherName ?? 'N/A'}
+                            </div>
+                          </div>
+                          <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3 font-mono text-xs">
+                            <div className="text-[10px] uppercase text-[#52524E]">
+                              Validity &amp; Chain
+                            </div>
+                            <div className="mt-1 font-bold">
+                              {result.ssl.daysRemaining !== null
+                                ? `${result.ssl.daysRemaining} days remaining`
+                                : 'Unavailable'}
+                            </div>
+                            <div className="mt-0.5 text-[#2A2A28]">
+                              Chain: {result.ssl.chainValid ? 'VERIFIED' : 'UNVERIFIED'} (
+                              {result.ssl.chainLength} certificates)
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1 border-2 border-[#111111] bg-[#F7F6F2] p-3 font-mono text-xs">
+                          <div className="break-all">
+                            <span className="text-[#52524E]">SUBJECT:</span>{' '}
+                            {result.ssl.subject ?? 'N/A'}
+                          </div>
+                          <div className="break-all">
+                            <span className="text-[#52524E]">ISSUER:</span>{' '}
+                            {result.ssl.issuer ?? 'N/A'}
+                          </div>
+                          <div>
+                            <span className="text-[#52524E]">VALID FROM:</span>{' '}
+                            {result.ssl.validFrom ?? 'N/A'}
+                          </div>
+                          <div>
+                            <span className="text-[#52524E]">EXPIRES ON:</span>{' '}
+                            {result.ssl.validTo ?? 'N/A'}
+                          </div>
+                        </div>
+
+                        {result.ssl.chain.length > 0 && (
+                          <div className="border-2 border-[#111111] bg-[#111111] p-3.5 font-mono text-xs text-[#F7F6F2]">
+                            <div className="text-[#B7F52A]">
+                              CERTIFICATE CHAIN ({result.ssl.chain.length})
+                            </div>
+                            <div className="mt-2 space-y-2">
+                              {result.ssl.chain.map((cert, idx) => (
+                                <div
+                                  key={cert.fingerprint256}
+                                  className="border-l-2 border-[#B7F52A] pl-3"
+                                >
+                                  <div className="break-all font-bold text-white">
+                                    [{idx}] {cert.subject}
+                                  </div>
+                                  <div className="break-all text-[11px] text-[#E5E5E0]/75">
+                                    Issuer: {cert.issuer}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {result.ssl.sans.length > 0 && (
+                          <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3">
+                            <div className="font-mono text-[11px] font-semibold uppercase text-[#52524E]">
+                              Covered Domains ({result.ssl.sanCount})
+                            </div>
+                            <div className="mt-2 flex flex-wrap gap-1.5 font-mono text-[11px]">
+                              {result.ssl.sans.map((san) => (
+                                <span
+                                  key={san}
+                                  className="border border-[#111111] bg-white px-1.5 py-0.5"
+                                >
+                                  {san}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {techTab === 'security' && (
+                      <div className="space-y-2.5">
+                        <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-xs font-bold uppercase">
+                              Malware &amp; Phishing Lists
+                            </span>
+                            <StatusPill status={result.security.threatIntel.status} />
+                          </div>
+                          <p className="mt-1 font-mono text-xs text-[#2A2A28]">
+                            {result.security.threatIntel.note}
+                          </p>
+                        </div>
+                        <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-xs font-bold uppercase">DNSSEC</span>
+                            <StatusPill status={result.security.dnssec.status} />
+                          </div>
+                          <div className="mt-1 break-all font-mono text-xs text-[#2A2A28]">
+                            {result.security.dnssec.hasDsRecord
+                              ? result.security.dnssec.records.join('\n')
+                              : 'Not enabled'}
+                          </div>
+                        </div>
+                        <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-xs font-bold uppercase">
+                              CAA Records ({result.security.caa.records.length})
+                            </span>
+                            <StatusPill status={result.security.caa.status} />
+                          </div>
+                          <div className="mt-1 font-mono text-xs text-[#2A2A28]">
+                            {result.security.caa.records.length > 0
+                              ? result.security.caa.records.map((r, i) => <div key={i}>{r}</div>)
+                              : 'No CAA rules set'}
+                          </div>
+                        </div>
+                        <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-xs font-bold uppercase">HSTS Header</span>
+                            <StatusPill status={result.security.hsts.status} />
+                          </div>
+                          <div className="mt-1 break-all font-mono text-xs text-[#2A2A28]">
+                            {result.security.hsts.header ?? 'Not enabled'}
+                          </div>
+                        </div>
+                        <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-xs font-bold uppercase">MTA-STS</span>
+                            <StatusPill status={result.security.mtaSts.status} />
+                          </div>
+                          <div className="mt-1 break-all font-mono text-xs text-[#2A2A28]">
+                            {result.security.mtaSts.record ?? 'Not configured'}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {techTab === 'rdap' && (
+                      <div className="space-y-3">
+                        <div className="space-y-1.5 border-2 border-[#111111] bg-[#F7F6F2] p-3.5 font-mono text-xs">
+                          <div>
+                            <span className="text-[#52524E]">REGISTRAR:</span>{' '}
+                            <strong>{result.rdap.registrar ?? 'Unavailable'}</strong>
+                          </div>
+                          <div>
+                            <span className="text-[#52524E]">REGISTERED ON:</span>{' '}
+                            {result.rdap.createdAt
+                              ? result.rdap.createdAt.slice(0, 10)
+                              : 'Unavailable'}
+                            {result.rdap.ageYears !== null
+                              ? ` (${result.rdap.ageYears} years old)`
+                              : ''}
+                          </div>
+                          <div>
+                            <span className="text-[#52524E]">EXPIRES ON:</span>{' '}
+                            {result.rdap.expiresAt
+                              ? result.rdap.expiresAt.slice(0, 10)
+                              : 'Unavailable'}
+                            {result.rdap.daysUntilExpiry !== null
+                              ? ` (${result.rdap.daysUntilExpiry} days remaining)`
+                              : ''}
+                          </div>
+                          <div>
+                            <span className="text-[#52524E]">LAST UPDATED:</span>{' '}
+                            {result.rdap.updatedAt
+                              ? result.rdap.updatedAt.slice(0, 10)
+                              : 'Unavailable'}
+                          </div>
+                        </div>
+
+                        {result.rdap.eppStatus.length > 0 && (
+                          <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3">
+                            <div className="font-mono text-[11px] font-semibold uppercase text-[#52524E]">
+                              Domain Lock &amp; Transfer Status
+                            </div>
+                            <div className="mt-2 flex flex-wrap gap-1.5 font-mono text-[11px]">
+                              {result.rdap.eppStatus.map((code) => (
+                                <span
+                                  key={code}
+                                  className="border border-[#111111] bg-white px-2 py-0.5"
+                                >
+                                  {code}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {techTab === 'redirect' && (
+                      <div className="space-y-3">
+                        <div className="grid gap-2.5 font-mono text-xs sm:grid-cols-3">
+                          <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3">
+                            <div className="text-[10px] text-[#52524E]">REDIRECT STEPS</div>
+                            <div className="mt-1 text-base font-bold">
+                              {result.redirect.hopCount}
+                            </div>
+                          </div>
+                          <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3">
+                            <div className="text-[10px] text-[#52524E]">USES HTTPS</div>
+                            <div className="mt-1 text-base font-bold">
+                              {result.redirect.upgradesToHttps ? 'YES' : 'NO'}
+                            </div>
+                          </div>
+                          <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3">
+                            <div className="text-[10px] text-[#52524E]">FINAL STATUS</div>
+                            <div className="mt-1 text-base font-bold">
+                              {result.redirect.finalStatusCode ?? 'N/A'}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          {result.redirect.hops.map((hop, idx) => (
+                            <div
+                              key={`${hop.url}-${idx}`}
+                              className="border-2 border-[#111111] bg-[#F7F6F2] p-3 font-mono text-xs"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span
+                                  className={`border border-[#111111] px-1.5 py-0.5 font-bold ${
+                                    hop.statusCode >= 200 && hop.statusCode < 300
+                                      ? 'bg-[#B7F52A]'
+                                      : hop.statusCode >= 300 && hop.statusCode < 400
+                                        ? 'bg-[#FFD026]'
+                                        : 'bg-[#FF4D4D] text-white'
+                                  }`}
+                                >
+                                  HTTP {hop.statusCode}
+                                </span>
+                                <span className="text-[#52524E]">{hop.durationMs}ms</span>
+                              </div>
+                              <div className="mt-1.5 break-all font-semibold">{hop.url}</div>
+                              {hop.location && (
+                                <div className="mt-1 break-all text-[#52524E]">
+                                  Redirects to &rarr; {hop.location}
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {techTab === 'json' && (
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="font-mono text-xs font-semibold text-[#52524E]">
+                            Complete raw report payload
+                          </span>
+                          <button
+                            type="button"
+                            onClick={handleCopyRawJson}
+                            className="brutal-btn brutal-btn-secondary h-8 px-2.5 font-mono text-xs"
+                          >
+                            {copiedJson ? (
+                              <>
+                                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>COPIED</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>COPY JSON</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                        <pre className="overflow-x-auto border-2 border-[#111111] bg-[#111111] p-3.5 font-mono text-[11px] leading-relaxed text-[#B7F52A]">
+                          {JSON.stringify(result, null, 2)}
+                        </pre>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </section>
+          </div>
         </div>
       </div>
     </div>
   );
-}
+
+  return createPortal(modalContent, document.body);
+});

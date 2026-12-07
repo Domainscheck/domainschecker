@@ -9,86 +9,86 @@ import type { FaqEntry } from '../components/SEOHead.astro';
 
 const comparisonRows = [
   {
-    feature: 'Bulk Batch Scanning (Up to 25 Domains)',
-    dc: 'Free, built-in NDJSON streaming (5 concurrent workers)',
-    mxt: 'Single-domain lookups on free tier; bulk requires paid plans',
+    feature: 'Check Up to 25 Websites at Once',
+    dc: 'Included free with live results as each website finishes',
+    mxt: 'One website at a time on the free tier; bulk requires paid plans',
   },
   {
-    feature: 'Unified 6-Module Audit in One Run',
-    dc: 'DNS/PTR + SPF/DMARC + Deep SSL + Security + RDAP + Redirects',
-    mxt: 'Split across separate dropdown tools (MX, SPF, DMARC, HTTPS, DNS)',
+    feature: 'All 6 Health Checks in One Scan',
+    dc: 'DNS & Mail, SPF & DMARC, SSL, Safety, Domain Expiry, and Redirects together',
+    mxt: 'Split across separate dropdown menus (MX, SPF, DMARC, HTTPS, DNS)',
   },
   {
-    feature: 'Ad-Free Developer UI & Speed',
-    dc: 'Zero ads, static Cloudflare edge shell, Cmd/Ctrl+Enter keyboard UX',
-    mxt: 'Display ads, upsell banners, multi-page reloads',
+    feature: 'Plain-English Fix Guides',
+    dc: 'Every scan opens with clear explanations, business impact, and step-by-step fixes',
+    mxt: 'Built mainly for network administrators with technical error tables',
   },
   {
-    feature: 'Export Formats',
-    dc: '1-click Client-Side CSV + Markdown/Slack Report + Raw JSON',
-    mxt: 'Copy/paste or paid account reporting',
+    feature: 'Clean, Ad-Free Experience',
+    dc: 'Zero banner ads, zero popups, no account required',
+    mxt: 'Display ads, upsell banners, and page reloads between checks',
   },
   {
-    feature: 'Honest Error Handling (No Guessing)',
-    dc: 'DKIM honestly marked INFO; blocked registries return UNAVAILABLE',
-    mxt: 'Frequent false-positive warnings on optional or CDN configs',
+    feature: 'Easy Exporting and Sharing',
+    dc: 'One-click CSV download, Slack/Markdown summary, and Copy Fix Guide',
+    mxt: 'Manual copy and paste or paid account reporting',
   },
   {
-    feature: 'Automated Daily Monitoring Price',
-    dc: '$9/mo Early Access waitlist (up to 50 domains)',
-    mxt: 'Starts at $129/mo+ for delivery & domain monitoring tiers',
+    feature: 'Daily Automated Monitoring Price',
+    dc: '$9/month Early Access waitlist (up to 50 websites)',
+    mxt: 'Starts at $129/month+ for monitoring tiers',
   },
 ];
 
 const sections: KnowledgeSection[] = [
   {
-    heading: 'Why Agencies & DevOps Teams Switch to a Modern MXToolbox Alternative',
-    body: 'MXToolbox pioneered single-domain DNS lookups, but auditing a portfolio of 20 client domains still means opening dozens of tabs, switching dropdown selectors between MX, SPF, DMARC, and HTTPS checks, and dodging upsell banners. domainschecker.net consolidates all 6 open-protocol diagnostics into a single paste-and-stream workspace that delivers complete CSV and Slack-ready reports in seconds.',
+    heading: 'Why Website Owners and Agencies Switch to a Simpler MXToolbox Alternative',
+    body: 'MXToolbox has been around for years, but checking even a handful of websites still means opening multiple tabs, picking different tests from a dropdown menu, and sorting through ads and dense technical codes. domainschecker.net brings all 6 essential health checks into one clean screen, works for 1 site or 25 sites at once, and explains every problem in plain English.',
     bullets: [
-      'Zero ad trackers or slow third-party marketing pixels—static Astro HTML served directly from Cloudflare’s edge.',
-      'Real recursive SPF graph traversal showing exact lookup counts (X/10) and circular loops without requiring an account.',
-      'Deep TLS port 443 socket inspection surfaces broken certificate chains and cipher suites alongside DNS and redirect chains.',
+      'No ads, no sign-up walls, and fast results that appear as each website completes.',
+      'Plain-English Action Plans show website owners what is broken and how to fix it, while keeping every raw DNS, SSL, and SPF record ready for developers.',
+      'Share a clean fix guide with your web host, client, or team in one click.',
     ],
   },
   {
-    heading: 'When You Still Need SMTP Port 25 Tests vs Deterministic Web/DNS Audits',
-    body: 'We believe in transparent engineering tradeoffs. Because our Phase 1 diagnostic engine runs on modern cloud infrastructure where outbound SMTP ports (25, 465, 587) are restricted, domainschecker.net intentionally focuses on 100% deterministic DNS, recursive SPF/DMARC, Web SSL/TLS on 443, DNSSEC/CAA/HSTS, RDAP/WHOIS expiry, and HTTP redirect chains—never faking SMTP handshakes or querying noisy RBLs against CDN web IPs.',
+    heading: 'Built for Honest Results Without False Alarms',
+    body: 'Many legacy scanners create panic with confusing warnings, like flagging a normal Shopify or Cloudflare website on an email spam list just because it shares a web server IP, or guessing DKIM keys and showing a red error. We only report issues you can actually verify and act on, and we clearly mark anything unavailable instead of guessing.',
     bullets: [
-      'Use domainschecker.net for daily agency audits, migrations, SSL chain debugging, SPF flattening, and redirect QA.',
-      'Join our $9/mo automated monitoring waitlist for scheduled daily checks and Phase 2 dedicated VPS mail-TLS diagnostics.',
-      'Integrate our open single-domain endpoint GET /api/v1/check?domain=example.com into internal runbooks.',
+      'Checks your actual domain against active malware and phishing lists without false alarms on shared web hosting.',
+      'Flags real SPF 10-lookup failures, circular loops, expired SSL certificates, and redirect loops accurately.',
+      'Need automatic daily alerts instead of manual checks? Join our $9/month monitoring waitlist.',
     ],
   },
 ];
 
 const tableRows: RfcTableRow[] = [
   {
-    code: 'NDJSON STREAMING',
+    code: 'Live Results per Website',
     severity: 'PASS',
-    rfc: 'application/x-ndjson',
-    meaning: 'Each domain row streams into the UI the moment its 6 checks complete—no waiting for the slowest domain.',
-    fix: 'Click any row mid-scan to inspect raw DNS, SPF graph, SSL chain, or JSON immediately.',
+    rfc: 'Faster Workflow',
+    meaning: 'Each website appears in your table the moment its 6 checks finish, so you never wait on a slow site.',
+    fix: 'Click any row right away to open its plain-English Action Plan or inspect full records.',
   },
   {
-    code: '4,000 MS MODULE GUARD',
+    code: 'Plain-English Action Plan',
     severity: 'PASS',
-    rfc: 'AbortController Timeout',
-    meaning: 'Every individual module is bounded at 4,000 ms so a dead nameserver or firewalled port 443 never stalls your batch.',
-    fix: 'Timed-out modules return honest UNAVAILABLE status while remaining 5 modules complete normally.',
+    rfc: 'Easy to Understand',
+    meaning: 'Translates every warning and error into what is wrong, why it matters, and what to do next.',
+    fix: 'Use Copy Fix Guide to send exact instructions to your developer or hosting support team.',
   },
   {
-    code: 'DKIM INFO (NO GUESSING)',
+    code: 'Honest DKIM Status',
     severity: 'WARN',
-    rfc: 'RFC 6376 §3.6.2',
-    meaning: 'DKIM selectors are private to each sending service and cannot be enumerated over DNS.',
-    fix: 'Inspect the d= and s= tags inside a received email Authentication-Results header to verify your active selector.',
+    rfc: 'No Guessing',
+    meaning: 'DKIM keys use a private name set by your email service, so public checks cannot guess them reliably.',
+    fix: 'Check your email provider settings or a received email header to confirm your active DKIM selector.',
   },
   {
-    code: 'ZERO RBL FALSE POSITIVES',
+    code: 'No Shared-Host False Alarms',
     severity: 'PASS',
-    rfc: 'URLhaus / OpenPhish O(1)',
-    meaning: 'Never checks shared web hosting A-record IPs against email spam RBLs; checks domain threat feeds in O(1).',
-    fix: 'Eliminates false alarms on Cloudflare, Vercel, Netlify, and AWS CloudFront domains.',
+    rfc: 'Accurate Safety',
+    meaning: 'Checks your domain on real phishing and malware lists without unfairly flagging shared hosting or CDN IPs.',
+    fix: 'Avoids false blacklist warnings on Cloudflare, Shopify, Vercel, and standard shared hosts.',
   },
 ];
 
@@ -96,27 +96,27 @@ const faqs: FaqEntry[] = [
   {
     question: 'Is domainschecker.net completely free to use as an MXToolbox alternative?',
     answer:
-      'Yes. All 6 bulk diagnostic modules, NDJSON streaming for up to 25 domains at once, CSV export, and Markdown/Slack export are 100% free with no account required.',
+      'Yes. All 6 website health checks, bulk scanning for up to 25 sites at once, plain-English fix guides, CSV downloads, and shareable summaries are 100% free with no account required.',
   },
   {
-    question: 'How is domainschecker.net faster than running individual lookups on MXToolbox?',
+    question: 'How is domainschecker.net easier to use than MXToolbox?',
     answer:
-      'Instead of checking one domain and one record type per page reload, our backend runs a bounded 5-worker concurrency pool executing all 6 diagnostic modules in parallel per domain and streaming NDJSON results immediately.',
+      'Instead of picking one check at a time from a dropdown menu for a single domain, you paste 1 to 25 websites once and get DNS, email safety, SSL, security, domain expiry, and redirects together in one clean report with plain-English fixes.',
   },
   {
-    question: 'Does domainschecker.net offer automated domain monitoring like MXToolbox?',
+    question: 'Does domainschecker.net offer daily automated monitoring too?',
     answer:
-      'Yes—automated daily monitoring for SSL expiry, DNS drift, SPF/DMARC regressions, and domain expiry is launching at $9/mo Early Access (vs $129/mo+ enterprise tools). You can lock in founding pricing on our Domain Monitoring page.',
+      'Yes. Daily automated monitoring for SSL expiry, DNS changes, SPF/DMARC issues, and domain renewal reminders is launching at $9/month Early Access for up to 50 websites, compared to $129/month+ for legacy monitoring plans.',
   },
 ];
 ---
 
 <BaseLayout
   activePath="/mxtoolbox-alternative"
-  title="Best Free MXToolbox Alternative — Bulk 25-Domain Diagnostics | domainschecker.net"
-  description="Looking for a fast, ad-free MXToolbox alternative? Scan up to 25 domains at once across DNS/MX, recursive SPF/DMARC, deep SSL chains, RDAP expiry, and redirects with CSV & Slack export."
+  title="Free MXToolbox Alternative (Bulk 25-Site Health Checker) | domainschecker.net"
+  description="Looking for a faster, ad-free MXToolbox alternative? Check 1 to 25 websites at once across DNS, MX, SPF, DMARC, SSL, domain expiry, and redirects with plain-English fixes and CSV export."
   canonicalPath="/mxtoolbox-alternative"
-  appName="domainschecker.net — Free Bulk MXToolbox Alternative"
+  appName="domainschecker.net Free MXToolbox Alternative"
   faqs={faqs}
   breadcrumbs={[
     { name: 'Home', path: '/' },
@@ -126,14 +126,15 @@ const faqs: FaqEntry[] = [
   <section class="mb-5">
     <div class="flex flex-wrap items-center gap-2">
       <span class="brutal-badge status-PASS">AD-FREE MXTOOLBOX ALTERNATIVE</span>
-      <span class="brutal-badge bg-white">25 DOMAINS AT ONCE • CSV &amp; SLACK EXPORT</span>
+      <span class="brutal-badge bg-white">UP TO 25 SITES AT ONCE, FREE</span>
     </div>
     <h1 class="mt-3 text-3xl leading-[1.08] sm:text-5xl">
-      The Fast, Deterministic MXToolbox Alternative
+      A Faster, Clearer MXToolbox Alternative
     </h1>
     <p class="mt-2 max-w-3xl text-sm text-[#2A2A28] sm:text-base">
-      Stop checking client domains one dropdown at a time. Run 6 open-protocol diagnostics across 25
-      domains in parallel—with zero ads, zero login walls, and instant CSV/Slack reports.
+      Stop checking websites one dropdown at a time. Run 6 essential health checks across 1 to 25
+      websites in one go, with zero ads, no login wall, and plain-English fix guides you can share
+      instantly.
     </p>
   </section>
 
@@ -141,11 +142,11 @@ const faqs: FaqEntry[] = [
   <BulkScanner
     client:load
     defaultFocus="overview"
-    ctaLabel="RUN 6-IN-1 BULK AUDIT"
+    ctaLabel="RUN 6-IN-1 HEALTH CHECK"
     sampleDomains={['cloudflare.com', 'stripe.com', 'github.com']}
   />
 
-  <!-- Pure Static .astro Comparison Table (0 KB JS) -->
+  <!-- Side-by-Side Comparison Table -->
   <section class="mt-10" aria-label="Feature comparison with MXToolbox">
     <div class="brutal-card overflow-hidden">
       <div class="border-b-2 border-[#111111] bg-[#111111] px-6 py-4 text-white">
@@ -160,7 +161,7 @@ const faqs: FaqEntry[] = [
         <table class="w-full border-collapse text-left text-sm">
           <thead>
             <tr class="border-b-2 border-[#111111] bg-[#F7F6F2] font-mono text-xs uppercase">
-              <th class="px-4 py-3 font-semibold">Capability</th>
+              <th class="px-4 py-3 font-semibold">Feature</th>
               <th class="border-x-2 border-[#111111] bg-[#B7F52A]/40 px-4 py-3 font-semibold">
                 domainschecker.net
               </th>
@@ -188,8 +189,8 @@ const faqs: FaqEntry[] = [
   <StaticKnowledgeSection
     activePath="/mxtoolbox-alternative"
     sections={sections}
-    tableTitle="Engineering Differences & Reliability Guarantees"
-    tableIntro="Why our open-protocol architecture avoids the timeouts, false positives, and single-domain friction of legacy tools."
+    tableTitle="Why Users Switch to domainschecker.net"
+    tableIntro="Designed to save time for agencies and make website health clear for everyday site owners."
     tableRows={tableRows}
     faqs={faqs}
   />

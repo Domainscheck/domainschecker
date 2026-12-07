@@ -9,88 +9,88 @@ import type { FaqEntry } from '../components/SEOHead.astro';
 
 const sections: KnowledgeSection[] = [
   {
-    heading: 'Why Run a Bulk DNS & MX Lookup Across Multiple Domains?',
-    body: 'During registrar migrations, DNS provider cutovers (such as moving zones to Cloudflare or Route 53), or agency client onboarding, verifying DNS records one domain at a time is error-prone. Our bulk DNS checker queries live authoritative records for up to 25 domains simultaneously—fetching A, AAAA, MX, NS, TXT, and SOA records plus automatic mail-provider fingerprinting in a single streamed view.',
+    heading: 'What a Full DNS and MX Lookup Tells You About Your Website',
+    body: 'DNS is the address book that connects your domain name to your web host and email inbox. Whenever you launch a new site, switch web hosts, or move your company email, a single mistyped record can take your site offline or stop incoming messages. Our bulk DNS checker lets you inspect up to 25 domains at once and see exactly where each site and mailbox points.',
     bullets: [
-      'Automatic O(1) MX suffix fingerprinting identifies Google Workspace, Microsoft 365, Zoho Mail, Proton Mail, Fastmail, Cloudflare Email Routing, Mimecast, and Proofpoint.',
-      'Detects single-nameserver redundancy violations (RFC 2182 recommends at least two geographically separated nameservers).',
-      'Inspect raw SOA serial numbers, refresh/retry timers, and full TXT payloads inside the slide-over inspection drawer.',
+      'Checks your website server addresses (A and AAAA records), backup nameservers (NS), verification records (TXT), and zone details (SOA).',
+      'Runs a bulk MX lookup and automatically identifies common email providers like Google Workspace, Microsoft 365, Zoho Mail, Proton Mail, and Fastmail.',
+      'Flags risky setups like having only one nameserver, where a single server hiccup can take your whole site offline.',
     ],
   },
   {
-    heading: 'How to Troubleshoot Missing MX, A, or Authoritative NS Records',
-    body: 'When a full DNS lookup returns FAIL or WARN, isolate whether the issue originates at the domain registrar delegation (parent NS records) or inside the authoritative zone file. If both NS and SOA return ENOTFOUND (NXDOMAIN), the domain is either unregistered, expired/clientHold at the registrar, or missing glue records. If NS resolves but A or MX records are empty, the zone exists but lacks host routing.',
+    heading: 'How to Fix Missing Website or Email DNS Records',
+    body: 'If a DNS check shows a warning or failure, first check where your domain nameservers are pointing inside your registrar account (such as GoDaddy, Namecheap, or Cloudflare). If your nameservers are correct, sign in to that DNS provider and confirm your A record points to your web host IP and your MX records match the exact values from your email provider.',
     bullets: [
-      'Check SOA serial increments across nameservers after publishing edits to confirm zone propagation.',
-      'Ensure MX records point to a canonical hostname (never a CNAME or raw IPv4 address per RFC 2181 §10.3).',
-      'Export the full batch to CSV to archive pre-migration DNS baselines before modifying TTLs.',
+      'After editing DNS records, wait a few minutes to an hour for updates to spread across the internet before rechecking.',
+      'Always enter MX records as hostnames provided by your email service rather than raw IP addresses.',
+      'Download a CSV backup before migrating hosts or changing DNS providers so you always have a copy of your working records.',
     ],
   },
 ];
 
 const tableRows: RfcTableRow[] = [
   {
-    code: 'ENOTFOUND / NXDOMAIN',
+    code: 'No DNS Records Found (NXDOMAIN)',
     severity: 'FAIL',
-    rfc: 'RFC 1035 §4.1.1',
-    meaning: 'Authoritative nameserver confirms the queried domain name does not exist in DNS.',
-    fix: 'Verify domain spelling, check registrar renewal status (clientHold/serverHold), and publish valid NS records.',
+    rfc: 'DNS / RFC 1035',
+    meaning: 'The domain does not resolve anywhere on the internet. It may be misspelled, expired, or missing nameservers.',
+    fix: 'Double-check the spelling, verify the domain is active at your registrar, and confirm valid nameservers are set.',
   },
   {
-    code: 'NS_COUNT < 2',
+    code: 'Only 1 Nameserver Active',
     severity: 'WARN',
-    rfc: 'RFC 2182 §5',
-    meaning: 'Domain advertises fewer than two authoritative nameservers, creating a single point of failure.',
-    fix: 'Delegate at least two secondary nameservers on distinct networks at your registrar.',
+    rfc: 'Redundancy / RFC 2182',
+    meaning: 'Your domain relies on a single nameserver with no backup if that server goes down.',
+    fix: 'Add at least two nameservers from your DNS provider inside your domain registrar settings.',
   },
   {
-    code: 'NO_MX_RECORDS',
+    code: 'No MX Records Found',
     severity: 'WARN',
-    rfc: 'RFC 5321 §5.1',
-    meaning: 'No MX records exist at apex; sending MTAs may fall back to A/AAAA or reject mail delivery.',
-    fix: 'Publish priority-ordered MX records for your mail provider, or publish a Null MX (0 .) if the domain never receives email.',
+    rfc: 'Email / RFC 5321',
+    meaning: 'No mail routing records are published, so this domain cannot reliably receive email.',
+    fix: 'Add the MX records from your email provider (such as Google Workspace or Microsoft 365) if you expect to receive email.',
   },
   {
-    code: 'ESERVFAIL',
+    code: 'DNS Server Error (SERVFAIL)',
     severity: 'UNAVAILABLE',
-    rfc: 'RFC 1035 / RFC 4035',
-    meaning: 'Resolver failed to answer due to broken DNSSEC DS/DNSKEY signatures or lame nameserver delegation.',
-    fix: 'Disable or rotate mismatched DS records at the registrar and verify authoritative nameservers respond on UDP/TCP 53.',
+    rfc: 'DNS / DNSSEC',
+    meaning: 'Your DNS servers did not return a valid answer, often caused by a broken DNSSEC setting after a host change.',
+    fix: 'Check whether DNSSEC keys at your registrar match your current DNS host, or temporarily turn DNSSEC off during migrations.',
   },
   {
-    code: 'A + AAAA + MX OK',
+    code: 'DNS and Mail Active',
     severity: 'PASS',
-    rfc: 'RFC 1035 / RFC 3596',
-    meaning: 'Apex resolves cleanly with redundant nameservers and valid mail exchanger priority records.',
-    fix: 'No action required; review SOA serial and TXT records in the inspector drawer for hygiene.',
+    rfc: 'Healthy Setup',
+    meaning: 'Your website resolves cleanly, uses multiple backup nameservers, and has valid email routing.',
+    fix: 'No action needed. Open the report drawer anytime to review your full TXT and SOA records.',
   },
 ];
 
 const faqs: FaqEntry[] = [
   {
-    question: 'What record types are included in the bulk DNS check?',
+    question: 'What records are included in this bulk DNS check?',
     answer:
-      'Every domain is queried live for A (IPv4), AAAA (IPv6), MX (sorted by priority with mail provider detection), NS (authoritative nameservers), TXT (SPF, verification tokens, MTA-STS), SOA (primary NS, hostmaster, serial, timers), and PTR reverse records on resolved A IPs.',
+      'Each website is checked live for A (IPv4 server address), AAAA (IPv6 address), MX (email servers and provider detection), NS (nameservers), TXT (email and site verification records), SOA (zone authority details), and Reverse DNS (PTR).',
   },
   {
-    question: 'How does bulk MX lookup identify Google Workspace or Microsoft 365?',
+    question: 'How does the bulk MX lookup know if a domain uses Google Workspace or Microsoft 365?',
     answer:
-      'We match each MX exchange hostname against an O(1) indexed suffix map covering Google Workspace, Microsoft 365, Zoho, Proton, Fastmail, Cloudflare Email Routing, Mimecast, Proofpoint, and 20+ other providers.',
+      'It reads the official MX mail server addresses published for each domain and matches them to known mail providers including Google Workspace, Microsoft 365, Zoho, Proton, Fastmail, Cloudflare Email Routing, Mimecast, and Proofpoint.',
   },
   {
-    question: 'Are DNS results cached, and how long is the cache TTL?',
+    question: 'How fresh are the DNS lookup results?',
     answer:
-      'To protect upstream authoritative nameservers and keep bulk scans instantaneous, results are cached in an in-memory O(1) LRU cache with a 30-minute TTL.',
+      'We query live public DNS records directly. To keep repeated bulk checks fast, results are saved briefly for up to 30 minutes.',
   },
 ];
 ---
 
 <BaseLayout
   activePath="/bulk-dns-checker"
-  title="Bulk DNS Checker & Bulk MX Lookup Tool (25 Domains) | domainschecker.net"
-  description="Run a full DNS lookup and bulk MX check on up to 25 domains at once. Inspect A, AAAA, MX + mail provider auto-detection, NS, TXT, SOA, and PTR records with CSV export."
+  title="Bulk DNS Checker & Bulk MX Lookup Tool (Up to 25 Domains) | domainschecker.net"
+  description="Run a full DNS lookup and bulk MX check on 1 to 25 websites at once. See where your website and email point, detect Google Workspace or Microsoft 365, and export to CSV."
   canonicalPath="/bulk-dns-checker"
-  appName="domainschecker.net Bulk DNS & MX Checker"
+  appName="domainschecker.net Bulk DNS and MX Checker"
   faqs={faqs}
   breadcrumbs={[
     { name: 'Home', path: '/' },
@@ -99,30 +99,31 @@ const faqs: FaqEntry[] = [
 >
   <section class="mb-5">
     <div class="flex flex-wrap items-center gap-2">
-      <span class="brutal-badge status-PASS">BULK DNS + MX</span>
-      <span class="brutal-badge bg-white">A • AAAA • MX • NS • TXT • SOA</span>
+      <span class="brutal-badge status-PASS">BULK DNS &amp; MX LOOKUP</span>
+      <span class="brutal-badge bg-white">A, AAAA, MX, NS, TXT &amp; SOA</span>
     </div>
     <h1 class="mt-3 text-3xl leading-[1.08] sm:text-5xl">
       Bulk DNS &amp; MX Record Checker
     </h1>
     <p class="mt-2 max-w-3xl text-sm text-[#2A2A28] sm:text-base">
-      Query full DNS records across up to 25 domains concurrently with instant mail-provider
-      fingerprinting (Google Workspace, Microsoft 365, Zoho, Proton, Fastmail) and 1-click CSV export.
+      Run a full DNS lookup across 1 to 25 websites at once. Check server IP addresses, backup
+      nameservers, and email providers like Google Workspace, Microsoft 365, and Zoho, then export
+      your results to CSV.
     </p>
   </section>
 
   <BulkScanner
     client:load
     defaultFocus="dns"
-    ctaLabel="RUN BULK DNS CHECK"
+    ctaLabel="CHECK DNS & MX RECORDS"
     sampleDomains={['google.com', 'microsoft.com', 'cloudflare.com']}
   />
 
   <StaticKnowledgeSection
     activePath="/bulk-dns-checker"
     sections={sections}
-    tableTitle="DNS & MX Lookup Error Codes (RFC 1035 / RFC 5321)"
-    tableIntro="Deterministic DNS response statuses returned during bulk zone audits and how to resolve delegation or routing errors."
+    tableTitle="Common DNS and MX Lookup Issues"
+    tableIntro="What each DNS status means for your website and how to fix missing or broken records."
     tableRows={tableRows}
     faqs={faqs}
   />

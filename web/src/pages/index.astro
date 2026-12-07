@@ -9,128 +9,129 @@ import type { FaqEntry } from '../components/SEOHead.astro';
 
 const sections: KnowledgeSection[] = [
   {
-    heading: 'How Bulk Domain Health Diagnostics Eliminate Blind Spots',
-    body: 'Managing 10 to 500 client or production domains manually across single-domain lookup pages wastes hours and misses silent failures like expired TLS intermediates, SPF records crossing the RFC 7208 10-lookup cliff, or HTTP roots failing to redirect to HTTPS. domainschecker.net executes 6 independent open-protocol checks concurrently across up to 25 domains per batch and streams each domain over NDJSON the millisecond its checks complete.',
+    heading: 'Why Run a Website and Domain Health Check?',
+    body: 'Most website problems happen quietly in the background until a customer complains. An SSL certificate expires and triggers a browser warning, an extra email tool pushes your SPF record over the limit and sends invoices to spam, or a redirect error slows down every page load. Checking your site takes a few seconds and catches these issues before they cost you visitors or sales.',
     bullets: [
-      'DNS + Reverse DNS: resolves A, AAAA, MX (with automatic Google Workspace, Microsoft 365, Zoho, Proton, and Fastmail identification), NS, TXT, SOA, and PTR records.',
-      'Email Authentication: traverses SPF include and redirect chains as a directed graph with cycle detection and audits _dmarc policy enforcement.',
-      'Deep SSL/TLS & Security: opens a raw TLS socket on port 443 with SNI to inspect broken certificates, cipher suites, DNSSEC DS records, CAA, HSTS, MTA-STS, and URLhaus/OpenPhish feeds.',
+      'Website Connection (DNS & Mail): confirms your domain points to the right server and detects email providers like Google Workspace, Microsoft 365, Zoho, Proton, and Fastmail.',
+      'Email Safety (SPF & DMARC): checks the anti-spoofing rules that help your business emails reach the inbox instead of spam.',
+      'SSL Certificate, Safety, Renewal & Redirects: verifies your HTTPS padlock, checks malware lists, shows when your domain expires, and confirms visitors reach your secure homepage cleanly.',
     ],
   },
   {
-    heading: 'Deterministic Open Protocols — Zero Guessing or Fabricated Results',
-    body: 'Legacy domain scanners frequently guess common DKIM selectors or hide registry rate limits behind vague green checkmarks. Every check in domainschecker.net runs strictly against authoritative open protocols: native DNS resolvers, raw TCP/TLS sockets on port 443, IANA RDAP bootstrap endpoints with Port 43 WHOIS fallback, and manual hop-by-hop HTTP redirect tracing. Whenever a registry blocks lookups or a host times out past our 4,000 ms module budget, we surface an explicit UNAVAILABLE status and exact error code.',
+    heading: 'Clear Answers for Website Owners, Full Proof for Developers',
+    body: 'You should not need to be a network engineer to know if your website is healthy. Every scan starts with a plain-English Action Plan that explains what is wrong, why it matters to your business, and what to fix first. When you need the exact records for your web host or developer, every DNS record, certificate detail, and error code is one click away.',
     bullets: [
-      'DKIM records require knowing the exact mail-sender selector, so we honestly report INFO ("Requires selector") instead of guessing.',
-      'Website A-record IPs are never queried against email RBLs, eliminating false-positive blacklist alerts on shared CDNs like Cloudflare or Fastly.',
-      'Export complete client-side CSV spreadsheets or paste-ready Markdown/Slack reports with one click.',
+      'Check 1 website or up to 25 websites at once with no login and no ads.',
+      'Honest results only: when a domain registry hides an expiry date or a server does not respond, we say Unavailable instead of guessing.',
+      'Download a spreadsheet (CSV), copy a summary for Slack, or copy a plain-English fix guide to hand straight to your developer or web host.',
     ],
   },
 ];
 
 const tableRows: RfcTableRow[] = [
   {
-    code: 'SPF_LOOKUPS > 10',
+    code: 'SPF Over 10 Lookups',
     severity: 'FAIL',
-    rfc: 'RFC 7208 §4.6.4',
-    meaning: 'Recursive SPF include/a/mx/ptr/exists/redirect mechanisms exceed the hard 10-lookup PermError cap.',
-    fix: 'Flatten static vendor IPs, remove retired SaaS senders, or replace redundant includes with ip4/ip6 ranges.',
+    rfc: 'SPF / RFC 7208',
+    meaning: 'Too many email tools are chained in your SPF record, so inbox providers treat it as broken and may filter your emails.',
+    fix: 'Remove email services you no longer use from your SPF TXT record, or move marketing newsletters to a separate subdomain.',
   },
   {
     code: 'DMARC p=none',
     severity: 'WARN',
-    rfc: 'RFC 7489 §6.3',
-    meaning: 'Domain publishes a DMARC record in monitoring-only mode; receivers do not quarantine or reject spoofed mail.',
-    fix: 'Audit rua= aggregate reports until legitimate senders align, then step up to p=quarantine and p=reject.',
+    rfc: 'DMARC / RFC 7489',
+    meaning: 'Your DMARC record is only watching for fake emails and is not blocking scammers from impersonating your domain.',
+    fix: 'Confirm your real email tools pass SPF and DKIM, then update your _dmarc TXT record to p=quarantine or p=reject.',
   },
   {
     code: 'CERT_HAS_EXPIRED',
     severity: 'FAIL',
-    rfc: 'RFC 5280 §4.1.2.5',
-    meaning: 'Leaf or intermediate X.509 certificate notAfter timestamp is in the past; browsers block HTTPS connections.',
-    fix: 'Renew ACME/Let’s Encrypt or commercial certificate immediately and verify automated renewal hooks.',
+    rfc: 'SSL Certificate',
+    meaning: 'Your SSL security certificate has expired, so browsers show a full-screen warning and block visitors.',
+    fix: 'Renew your SSL certificate in your hosting panel or CDN dashboard and turn on automatic renewal.',
   },
   {
     code: 'ERR_TLS_CERT_ALTNAME_INVALID',
     severity: 'FAIL',
-    rfc: 'RFC 6125 / RFC 2818',
-    meaning: 'Presented SSL certificate SAN list does not cover the requested SNI hostname.',
-    fix: 'Re-issue the certificate including both apex and www SAN entries, or fix CDN edge hostname routing.',
+    rfc: 'SSL Hostname',
+    meaning: 'The SSL certificate was issued for a different website address than the one visitors typed.',
+    fix: 'Reissue your SSL certificate so it covers both your main domain (example.com) and www (www.example.com).',
   },
   {
-    code: 'REDIRECT_LOOP',
+    code: 'Redirect Loop',
     severity: 'FAIL',
-    rfc: 'RFC 9110 §15.4',
-    meaning: 'HTTP redirect chain revisits a previously seen URL (e.g., Flexible SSL mismatch between CDN and origin).',
-    fix: 'Switch CDN SSL mode to Full (Strict) and standardize canonical redirect rules at a single edge layer.',
+    rfc: 'Redirects',
+    meaning: 'Your website keeps bouncing visitors between two addresses until the browser stops with an error.',
+    fix: 'Check for conflicting HTTPS redirect settings between your hosting panel, CMS, and CDN.',
   },
   {
-    code: 'RDAP_UNAVAILABLE',
+    code: 'Expiry Unavailable',
     severity: 'UNAVAILABLE',
-    rfc: 'RFC 7480 / RFC 3912',
-    meaning: 'TLD registry RDAP endpoint and Port 43 WHOIS timed out, rate-limited, or omitted expiry metadata.',
-    fix: 'Verify expiry directly in your registrar dashboard; certain ccTLDs intentionally redact expiration dates.',
+    rfc: 'Domain Renewal',
+    meaning: 'The domain registry did not share a public expiration date for this domain extension.',
+    fix: 'Sign in directly to your domain registrar to verify your renewal date and auto-renew setting.',
   },
 ];
 
 const faqs: FaqEntry[] = [
   {
-    question: 'How many domains can I scan at once in the bulk domain health checker?',
+    question: 'Do I need technical knowledge to use this domain health checker?',
     answer:
-      'You can paste up to 25 domains per batch using newlines, commas, spaces, or full URLs. The input sanitizer strips protocols, ports, and paths, converts Unicode/IDN domains to ASCII Punycode, deduplicates entries, and streams up to 5 concurrent domains at a time via NDJSON.',
+      'No. Enter your website address and click Check Website Health. Every result includes a 0 to 100 score and a plain-English Action Plan that explains any issue, how it affects your site, and how to fix it. Technical records are still included for developers and agencies.',
   },
   {
-    question: 'Why does DKIM show INFO ("Requires selector") instead of PASS or FAIL?',
+    question: 'Can I check just one website, or up to 25 websites at once?',
     answer:
-      'DKIM public keys live at <selector>._domainkey.<domain>, and DNS does not allow enumerating unknown selectors. Rather than guessing arbitrary selectors like google or s1 and reporting misleading failures, domainschecker.net deterministically marks DKIM as INFO.',
+      'Both. Enter a single website (like mystore.com) or paste up to 25 websites separated by new lines or commas. Full links like https://mystore.com/shop are cleaned up automatically and duplicate entries are removed.',
   },
   {
-    question: 'Does this full DNS check query email blacklists on website IPs?',
+    question: 'Why does DKIM say "Requires selector" instead of Pass or Fail?',
     answer:
-      'No. Checking shared CDN or web hosting A-record IPs against email RBLs causes widespread false positives. Instead, our security module checks domains in O(1) against pre-loaded URLhaus and OpenPhish threat feeds alongside DNSSEC, CAA, HSTS, and MTA-STS.',
+      'Each email service stores its DKIM key under a private label called a selector, and public DNS does not list what those labels are. Rather than guessing and giving a misleading failure, we mark DKIM clearly as needing your selector.',
   },
   {
-    question: 'Can I export bulk scan results for clients or Slack incident channels?',
+    question: 'How can I share the results with my developer, web host, or client?',
     answer:
-      'Yes. Once results stream into the table, click EXPORT CSV to download a full RFC 4180 spreadsheet with 30 diagnostic columns, or click COPY MARKDOWN / SLACK to copy a formatted summary table directly to your clipboard.',
+      'Click any website row to open its report and click Copy Fix Guide for a plain-English checklist you can paste into an email or support ticket. You can also download all results as a CSV spreadsheet or copy a clean summary table.',
   },
 ];
 ---
 
 <BaseLayout
   activePath="/"
-  title="Bulk Domain Health Checker & Full DNS Check (Up to 25 Domains) | domainschecker.net"
-  description="Paste up to 25 domains for instant deterministic diagnostics across DNS/rDNS, recursive SPF/DMARC, deep SSL/TLS chains & ciphers, DNSSEC/CAA/HSTS, RDAP expiry, and redirect chains."
+  title="Free Website & Domain Health Checker (Full DNS, SSL & Email Check) | domainschecker.net"
+  description="Check 1 to 25 websites in seconds for broken SSL certificates, DNS and mail issues, SPF and DMARC email problems, domain expiry, and redirect errors. Clear fixes for website owners and full proof for pros."
   canonicalPath="/"
-  appName="domainschecker.net Bulk Domain Health Checker"
+  appName="domainschecker.net Website and Domain Health Checker"
   faqs={faqs}
   breadcrumbs={[{ name: 'Domain Health Checker', path: '/' }]}
 >
-  <!-- Compact Above-the-Fold Hero -->
+  <!-- Above-the-Fold Hero -->
   <section class="mb-5">
     <div class="flex flex-wrap items-center gap-2">
-      <span class="brutal-badge status-PASS">6 OPEN-PROTOCOL MODULES</span>
-      <span class="brutal-badge bg-white">UP TO 25 DOMAINS • NDJSON STREAM</span>
-      <span class="brutal-badge bg-white">ZERO MOCK DATA</span>
+      <span class="brutal-badge status-PASS">6 ESSENTIAL HEALTH CHECKS</span>
+      <span class="brutal-badge bg-white">CHECK 1 TO 25 SITES</span>
+      <span class="brutal-badge bg-white">FREE &amp; NO SIGN-UP</span>
     </div>
     <h1 class="mt-3 text-3xl leading-[1.08] sm:text-5xl">
-      Bulk Domain Health &amp; Full DNS Checker
+      Website &amp; Domain Health Checker
     </h1>
     <p class="mt-2 max-w-3xl text-sm text-[#2A2A28] sm:text-base">
-      Audit DNS/rDNS, recursive SPF &amp; DMARC, deep SSL/TLS chains &amp; ciphers, domain security,
-      RDAP expiry, and HTTP&rarr;HTTPS redirects across 25 domains in one deterministic pass.
+      Run a full DNS check, test your SSL padlock, verify SPF and DMARC email safety, check domain
+      expiry, and trace redirects for 1 to 25 websites at once. Get plain-English fixes without
+      losing the technical details.
     </p>
   </section>
 
-  <!-- Primary Interactive Island Above the Fold -->
+  <!-- Primary Interactive Scanner -->
   <BulkScanner client:load defaultFocus="overview" />
 
-  <!-- Static Below-the-Fold SEO/AEO Knowledge & RFC Matrix (0 KB JS) -->
+  <!-- Static Below-the-Fold Guide, Issues Matrix & FAQ -->
   <StaticKnowledgeSection
     activePath="/"
     sections={sections}
-    tableTitle="Domain Health Diagnostic Codes & RFC Reference"
-    tableIntro="Exact deterministic signals surfaced by our 6 open-protocol diagnostic modules and how to remediate each finding."
+    tableTitle="Common Website Health Issues and How to Fix Them"
+    tableIntro="Plain-English explanations for the most common problems found during a domain health check."
     tableRows={tableRows}
     faqs={faqs}
   />

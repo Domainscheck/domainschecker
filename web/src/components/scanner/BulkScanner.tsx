@@ -1,15 +1,27 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
+import {
+  AlertCircle,
   AlertTriangle,
+  ArrowRight,
+  ArrowUpDown,
   Check,
+  CheckCircle2,
   Copy,
   Download,
-  ExternalLink,
+  Globe,
   Loader2,
   Play,
   RotateCcw,
+  Search,
   Square,
-  Terminal,
 } from 'lucide-react';
 import type {
   CheckStatus,
@@ -18,7 +30,8 @@ import type {
   StreamEvent,
 } from '../../types/diagnostics';
 import { buildMarkdownReport, downloadCsvReport } from './exporters';
-import { ResultDrawer } from './ResultDrawer';
+import { buildDomainActionPlan } from './remediation';
+import { ResultDrawer, type DrawerTab } from './ResultDrawer';
 import { StatusPill } from './StatusPill';
 import { WaitlistBar } from './WaitlistBar';
 
@@ -52,20 +65,28 @@ interface BulkScannerProps {
   ctaLabel?: string;
 }
 
+type SortMode = 'urgent' | 'score_asc' | 'score_desc' | 'domain' | 'order';
+
+interface PersistedScanState {
+  input: string;
+  results: DomainDiagnosticResult[];
+  scanDurationMs: number | null;
+  totalExpected: number;
+}
+
+const SESSION_STORAGE_KEY = 'dc_scan_state_v1';
 const DEFAULT_SAMPLES = ['cloudflare.com', 'github.com', 'example.com'];
 
 const FOCUS_TABS: ReadonlyArray<{ id: DiagnosticFocus; label: string }> = [
-  { id: 'overview', label: '6-Module Overview' },
-  { id: 'dns', label: 'DNS & MX' },
-  { id: 'ssl', label: 'SSL / Ciphers' },
-  { id: 'email', label: 'SPF & DMARC' },
+  { id: 'overview', label: 'Overview' },
+  { id: 'dns', label: 'DNS & Mail' },
+  { id: 'ssl', label: 'SSL Certificate' },
+  { id: 'email', label: 'Email Safety' },
   { id: 'rdns', label: 'Reverse DNS' },
   { id: 'redirect', label: 'Redirects' },
 ];
 
-function focusToDrawerTab(
-  focus: DiagnosticFocus
-): 'dns' | 'email' | 'ssl' | 'security' | 'rdap' | 'redirect' {
+function focusToDrawerTab(focus: DiagnosticFocus): DrawerTab {
   switch (focus) {
     case 'ssl':
       return 'ssl';
@@ -75,8 +96,25 @@ function focusToDrawerTab(
       return 'redirect';
     case 'dns':
     case 'rdns':
+    case 'overview':
     default:
       return 'dns';
+  }
+}
+
+function statusUrgencyRank(status: CheckStatus): number {
+  switch (status) {
+    case 'FAIL':
+      return 0;
+    case 'WARN':
+      return 1;
+    case 'UNAVAILABLE':
+      return 2;
+    case 'INFO':
+      return 3;
+    case 'PASS':
+    default:
+      return 4;
   }
 }
 
@@ -88,14 +126,354 @@ function countInputDomains(raw: string): number {
   return new Set(tokens.map((t) => t.toLowerCase())).size;
 }
 
+function readPersistedState(): PersistedScanState | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedScanState>;
+    if (typeof parsed.input === 'string' && Array.isArray(parsed.results)) {
+      return {
+        input: parsed.input,
+        results: parsed.results,
+        scanDurationMs: typeof parsed.scanDurationMs === 'number' ? parsed.scanDurationMs : null,
+        totalExpected: typeof parsed.totalExpected === 'number' ? parsed.totalExpected : parsed.results.length,
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function writePersistedState(state: PersistedScanState | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!state || (state.results.length === 0 && !state.input.trim())) {
+      window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+      return;
+    }
+    window.sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+/**
+ * Single-Website Spotlight Banner:
+ * When checking 1 website, immediately answers "What is wrong with my website?"
+ * before the user even opens the full inspection modal.
+ */
+const SingleSiteSpotlight = memo(function SingleSiteSpotlight({
+  result,
+  onOpenReport,
+}: {
+  result: DomainDiagnosticResult;
+  onOpenReport: (row: DomainDiagnosticResult) => void;
+}) {
+  const plan = useMemo(() => buildDomainActionPlan(result), [result]);
+  const topProblems = useMemo(
+    () => [...plan.criticalItems, ...plan.warningItems].slice(0, 3),
+    [plan]
+  );
+
+  const borderAccent =
+    plan.criticalCount > 0
+      ? 'border-l-[6px] border-l-[#FF4D4D]'
+      : plan.warningCount > 0
+        ? 'border-l-[6px] border-l-[#FFD026]'
+        : 'border-l-[6px] border-l-[#B7F52A]';
+
+  return (
+    <div className={`brutal-card p-5 sm:p-6 ${borderAccent}`}>
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusPill status={result.overallStatus} />
+            <span className="inline-flex h-6 items-center border-2 border-[#111111] bg-[#F7F6F2] px-2 font-mono text-xs font-bold leading-none tabular-nums">
+              SCORE {result.score}/100
+            </span>
+            <span className="font-mono text-xs font-semibold text-[#52524E]">{result.domain}</span>
+          </div>
+
+          <h2 className="mt-2.5 text-xl font-bold leading-snug text-[#111111] sm:text-2xl">
+            {plan.headline}
+          </h2>
+          <p className="mt-1 text-sm leading-relaxed text-[#2A2A28]">{plan.summary}</p>
+
+          {topProblems.length > 0 && (
+            <ul className="mt-4 space-y-2 border-t-2 border-[#111111]/10 pt-3">
+              {topProblems.map((item) => (
+                <li key={item.id} className="flex items-start gap-2.5 text-sm">
+                  {item.severity === 'FAIL' ? (
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#FF4D4D]" aria-hidden="true" />
+                  ) : (
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#B8860B]" aria-hidden="true" />
+                  )}
+                  <span className="min-w-0 leading-snug text-[#111111]">
+                    <strong>{item.category}:</strong> {item.title}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {topProblems.length === 0 && result.overallStatus === 'PASS' && (
+            <div className="mt-3 flex items-center gap-2 text-sm font-medium text-[#111111]">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#111111]" aria-hidden="true" />
+              <span>All 6 website health checks passed with no critical issues or warnings.</span>
+            </div>
+          )}
+        </div>
+
+        <div className="flex shrink-0 flex-col gap-2 sm:flex-row lg:flex-col">
+          <button
+            type="button"
+            onClick={() => onOpenReport(result)}
+            className="brutal-btn brutal-btn-primary h-10 px-4 text-xs uppercase tracking-wide"
+          >
+            <span>{topProblems.length > 0 ? 'Open Report & Fixes' : 'Open Full Report'}</span>
+            <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+});
+
+/**
+ * Memoized Table Row: prevents re-rendering unaffected website rows during
+ * streaming, filtering, sorting, or modal interaction.
+ */
+const ResultRow = memo(function ResultRow({
+  row,
+  focus,
+  onSelect,
+}: {
+  row: DomainDiagnosticResult;
+  focus: DiagnosticFocus;
+  onSelect: (row: DomainDiagnosticResult) => void;
+}) {
+  const plan = useMemo(() => buildDomainActionPlan(row), [row]);
+
+  const issueSubtext = useMemo(() => {
+    if (plan.criticalCount > 0 && plan.warningCount > 0) {
+      return `${plan.criticalCount} critical, ${plan.warningCount} warning${plan.warningCount > 1 ? 's' : ''}`;
+    }
+    if (plan.criticalCount > 0) {
+      return `${plan.criticalCount} critical issue${plan.criticalCount > 1 ? 's' : ''}`;
+    }
+    if (plan.warningCount > 0) {
+      return `${plan.warningCount} warning${plan.warningCount > 1 ? 's' : ''}`;
+    }
+    if (row.overallStatus === 'PASS') {
+      return 'All checks passed';
+    }
+    return 'Check details';
+  }, [plan.criticalCount, plan.warningCount, row.overallStatus]);
+
+  return (
+    <tr
+      onClick={() => onSelect(row)}
+      className="cursor-pointer bg-white align-middle transition-colors duration-100 hover:bg-[#B7F52A]/15"
+    >
+      <td className="px-4 py-3">
+        <div className="font-mono text-xs font-bold text-[#111111]">{row.domain}</div>
+        <div
+          className={`mt-0.5 text-[11px] font-medium ${
+            plan.criticalCount > 0
+              ? 'text-[#D62828]'
+              : plan.warningCount > 0
+                ? 'text-[#8C6200]'
+                : 'text-[#52524E]'
+          }`}
+        >
+          {issueSubtext}
+        </div>
+      </td>
+
+      <td className="px-3 py-3">
+        <div className="flex items-center gap-2">
+          <StatusPill status={row.overallStatus} fixedWidth />
+          <span className="font-mono text-xs font-bold tabular-nums text-[#111111]">
+            {row.score}
+          </span>
+        </div>
+      </td>
+
+      {focus === 'overview' && (
+        <>
+          <td className="px-3 py-3">
+            <StatusPill status={row.dns.status} />
+            <div className="mt-1 max-w-[140px] truncate font-mono text-[11px] text-[#52524E]">
+              {row.dns.mailProvider ?? row.dns.a[0] ?? 'No server IP'}
+            </div>
+          </td>
+          <td className="px-3 py-3">
+            <StatusPill status={row.emailAuth.status} />
+            <div className="mt-1 font-mono text-[11px] text-[#52524E]">
+              SPF {row.emailAuth.spf.lookupCount}/10 | p={row.emailAuth.dmarc.policy}
+            </div>
+          </td>
+          <td className="px-3 py-3">
+            <StatusPill status={row.ssl.status} />
+            <div className="mt-1 font-mono text-[11px] text-[#52524E]">
+              {row.ssl.daysRemaining !== null
+                ? `${row.ssl.daysRemaining}d left`
+                : (row.ssl.errorCode ?? 'Unavailable')}
+            </div>
+          </td>
+          <td className="px-3 py-3">
+            <StatusPill status={row.security.status} />
+            <div className="mt-1 font-mono text-[11px] text-[#52524E]">
+              {row.security.threatIntel.listed
+                ? 'Flagged'
+                : `${row.security.dnssec.hasDsRecord ? 'DNSSEC' : 'No DNSSEC'} | ${row.security.hsts.present ? 'HSTS' : 'No HSTS'}`}
+            </div>
+          </td>
+          <td className="px-3 py-3">
+            <StatusPill status={row.rdap.status} />
+            <div className="mt-1 font-mono text-[11px] text-[#52524E]">
+              {row.rdap.daysUntilExpiry !== null ? `${row.rdap.daysUntilExpiry}d left` : 'Hidden'}
+            </div>
+          </td>
+          <td className="px-3 py-3">
+            <StatusPill status={row.redirect.status} />
+            <div className="mt-1 font-mono text-[11px] text-[#52524E]">
+              {row.redirect.loopDetected
+                ? 'Redirect loop'
+                : `${row.redirect.hopCount} step(s) -> ${row.redirect.finalStatusCode ?? 'ERR'}`}
+            </div>
+          </td>
+        </>
+      )}
+
+      {focus === 'dns' && (
+        <>
+          <td className="px-3 py-3 font-mono text-xs">
+            <div>{row.dns.a[0] ?? 'None'}</div>
+            {row.dns.a.length > 1 && (
+              <div className="text-[10px] text-[#52524E]">+{row.dns.a.length - 1} more</div>
+            )}
+          </td>
+          <td className="px-3 py-3 font-mono text-xs">
+            <div className="font-semibold">
+              {row.dns.mailProvider ?? (row.dns.mx.length > 0 ? 'Custom Mail' : 'No Mail Setup')}
+            </div>
+            <div className="max-w-[200px] truncate text-[10px] text-[#52524E]">
+              {row.dns.mx[0]?.exchange ?? 'None'}
+            </div>
+          </td>
+          <td className="px-3 py-3 font-mono text-xs">
+            <div className="max-w-[180px] truncate">{row.dns.ns[0] ?? 'None'}</div>
+            <div className="text-[10px] text-[#52524E]">{row.dns.ns.length} active</div>
+          </td>
+          <td className="px-3 py-3">
+            <StatusPill status={row.dns.ptr[0]?.status ?? 'UNAVAILABLE'} />
+          </td>
+        </>
+      )}
+
+      {focus === 'ssl' && (
+        <>
+          <td className="px-3 py-3">
+            <StatusPill status={row.ssl.status} />
+          </td>
+          <td className="px-3 py-3 font-mono text-xs font-semibold tabular-nums">
+            {row.ssl.daysRemaining !== null ? `${row.ssl.daysRemaining}d` : 'N/A'}
+          </td>
+          <td className="px-3 py-3 font-mono text-xs">
+            <div>{row.ssl.protocol ?? 'N/A'}</div>
+            <div className="max-w-[210px] truncate text-[10px] text-[#52524E]">
+              {row.ssl.cipherName ?? 'N/A'}
+            </div>
+          </td>
+          <td className="px-3 py-3 font-mono text-xs">
+            {row.ssl.errorCode ? (
+              <span className="font-semibold text-[#D62828]">{row.ssl.errorCode}</span>
+            ) : (
+              <span>
+                {row.ssl.chainValid ? 'Verified' : 'Broken'} ({row.ssl.chainLength})
+              </span>
+            )}
+          </td>
+        </>
+      )}
+
+      {focus === 'email' && (
+        <>
+          <td className="px-3 py-3">
+            <StatusPill
+              status={row.emailAuth.spf.status}
+              label={`${row.emailAuth.spf.lookupCount}/10`}
+            />
+          </td>
+          <td className="px-3 py-3 font-mono text-xs">
+            {row.emailAuth.spf.loopDetected ? 'LOOP DETECTED' : row.emailAuth.spf.allQualifier}
+          </td>
+          <td className="px-3 py-3">
+            <StatusPill status={row.emailAuth.dmarc.status} label={`p=${row.emailAuth.dmarc.policy}`} />
+          </td>
+          <td className="px-3 py-3 font-mono text-[11px] text-[#52524E]">Requires selector</td>
+        </>
+      )}
+
+      {focus === 'rdns' && (
+        <>
+          <td className="px-3 py-3 font-mono text-xs">
+            {row.dns.ptr.length > 0 ? row.dns.ptr.map((p) => p.ip).join(', ') : 'No IPv4 found'}
+          </td>
+          <td className="max-w-[260px] truncate px-3 py-3 font-mono text-xs">
+            {row.dns.ptr.flatMap((p) => p.hostnames).join(', ') || 'No PTR record'}
+          </td>
+          <td className="px-3 py-3">
+            <StatusPill status={row.dns.ptr[0]?.status ?? 'UNAVAILABLE'} />
+          </td>
+        </>
+      )}
+
+      {focus === 'redirect' && (
+        <>
+          <td className="px-3 py-3">
+            <StatusPill status={row.redirect.status} />
+          </td>
+          <td className="px-3 py-3 font-mono text-xs tabular-nums">
+            {row.redirect.loopDetected ? 'LOOP' : `${row.redirect.hopCount} step(s)`}
+          </td>
+          <td className="px-3 py-3 font-mono text-xs">
+            {row.redirect.upgradesToHttps ? 'YES (HTTPS)' : 'NO (HTTP)'}
+          </td>
+          <td className="max-w-[240px] truncate px-3 py-3 font-mono text-[11px]">
+            {row.redirect.finalUrl ?? row.redirect.error ?? 'Unavailable'}
+          </td>
+        </>
+      )}
+
+      <td className="px-4 py-3 text-right">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onSelect(row);
+          }}
+          className="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 border-2 border-[#111111] bg-[#F7F6F2] px-2.5 font-mono text-[11px] font-bold leading-none text-[#111111] transition-colors hover:bg-[#B7F52A]"
+        >
+          <span>{plan.criticalCount > 0 || plan.warningCount > 0 ? 'VIEW FIXES' : 'VIEW REPORT'}</span>
+          <ArrowRight className="h-3 w-3 shrink-0" aria-hidden="true" />
+        </button>
+      </td>
+    </tr>
+  );
+});
+
 export default function BulkScanner({
   defaultFocus = 'overview',
   apiBaseUrl,
   waitlistWebhookUrl,
   turnstileSiteKey,
-  placeholder = 'Paste up to 25 domains (one per line or comma-separated)\nexample.com\ncloudflare.com\ngithub.com',
+  placeholder = 'Enter your website (for example: mystore.com) or paste up to 25 websites, one per line',
   sampleDomains = DEFAULT_SAMPLES,
-  ctaLabel = 'RUN BULK DIAGNOSTICS',
+  ctaLabel = 'CHECK WEBSITE HEALTH',
 }: BulkScannerProps) {
   const resolvedApiBase = (
     apiBaseUrl ??
@@ -115,6 +493,8 @@ export default function BulkScanner({
   const [input, setInput] = useState('');
   const [focus, setFocus] = useState<DiagnosticFocus>(defaultFocus);
   const [statusFilter, setStatusFilter] = useState<'ALL' | CheckStatus>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<SortMode>('urgent');
   const [scanning, setScanning] = useState(false);
   const [coldStartNotice, setColdStartNotice] = useState(false);
   const [totalExpected, setTotalExpected] = useState(0);
@@ -126,15 +506,21 @@ export default function BulkScanner({
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [scanDurationMs, setScanDurationMs] = useState<number | null>(null);
   const [copiedMarkdown, setCopiedMarkdown] = useState(false);
-  const [selectedResult, setSelectedResult] = useState<DomainDiagnosticResult | null>(null);
+  const [selectedDomain, setSelectedDomain] = useState<string | null>(null);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const coldStartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const turnstileContainerRef = useRef<HTMLDivElement | null>(null);
   const turnstileWidgetIdRef = useRef<string | null>(null);
+  const hydratedRef = useRef(false);
 
-  // Explicitly mount Cloudflare Turnstile widget when PUBLIC_TURNSTILE_SITE_KEY is configured
+  // Sync default focus when navigating to a specialized tool page
+  useEffect(() => {
+    setFocus(defaultFocus);
+  }, [defaultFocus]);
+
+  // Turnstile setup (when configured)
   useEffect(() => {
     if (!resolvedSiteKey || !turnstileContainerRef.current) return;
 
@@ -155,11 +541,11 @@ export default function BulkScanner({
     if (window.turnstile) {
       renderWidget();
     } else {
-      const existing = document.querySelector<HTMLScriptElement>(
+      const existingScript = document.querySelector<HTMLScriptElement>(
         'script[src*="challenges.cloudflare.com/turnstile/v0/api.js"]'
       );
-      if (existing) {
-        existing.addEventListener('load', renderWidget, { once: true });
+      if (existingScript) {
+        existingScript.addEventListener('load', renderWidget, { once: true });
       } else {
         const script = document.createElement('script');
         script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
@@ -183,20 +569,47 @@ export default function BulkScanner({
     };
   }, [resolvedSiteKey]);
 
-  // Hydrate ?domains= query parameter on client load if present
+  // Hydrate URL ?domains= OR restore preserved results from sessionStorage across tool navigation
   useEffect(() => {
+    if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
-    const q = params.get('domains');
-    if (q && q.trim()) {
-      const normalized = q
+    const preset = params.get('domains') ?? params.get('domain');
+    if (preset && preset.trim()) {
+      const normalized = preset
         .split(/[\s,;]+/)
         .map((s) => s.trim())
         .filter(Boolean)
         .join('\n');
       if (normalized) {
         setInput(normalized);
+        hydratedRef.current = true;
+        return;
       }
     }
+
+    const saved = readPersistedState();
+    if (saved) {
+      setInput(saved.input);
+      setResults(saved.results);
+      setScanDurationMs(saved.scanDurationMs);
+      setTotalExpected(saved.totalExpected);
+    }
+    hydratedRef.current = true;
+  }, []);
+
+  // Save scan results so switching top navigation tools preserves your work
+  useEffect(() => {
+    if (!hydratedRef.current || scanning) return;
+    writePersistedState({
+      input,
+      results,
+      scanDurationMs,
+      totalExpected,
+    });
+  }, [input, results, scanDurationMs, totalExpected, scanning]);
+
+  // Cleanup active requests on unmount
+  useEffect(() => {
     return () => {
       abortRef.current?.abort();
       if (coldStartTimerRef.current) clearTimeout(coldStartTimerRef.current);
@@ -219,20 +632,70 @@ export default function BulkScanner({
     return { pass, warn, fail, unavailable };
   }, [results]);
 
-  const filteredResults = useMemo(() => {
-    if (statusFilter === 'ALL') return results;
-    return results.filter((r) => r.overallStatus === statusFilter);
-  }, [results, statusFilter]);
+  const displayedResults = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    const filtered = results.filter((r) => {
+      if (statusFilter !== 'ALL' && r.overallStatus !== statusFilter) return false;
+      if (query && !r.domain.toLowerCase().includes(query)) return false;
+      return true;
+    });
 
-  async function startScan(customInput?: string) {
-    const payloadText = (customInput ?? input).trim();
+    if (sortBy === 'order' || scanning) {
+      return filtered;
+    }
+
+    const copy = [...filtered];
+    if (sortBy === 'urgent') {
+      copy.sort((a, b) => {
+        const diff = statusUrgencyRank(a.overallStatus) - statusUrgencyRank(b.overallStatus);
+        return diff !== 0 ? diff : a.score - b.score;
+      });
+    } else if (sortBy === 'score_asc') {
+      copy.sort((a, b) => a.score - b.score);
+    } else if (sortBy === 'score_desc') {
+      copy.sort((a, b) => b.score - a.score);
+    } else if (sortBy === 'domain') {
+      copy.sort((a, b) => a.domain.localeCompare(b.domain));
+    }
+    return copy;
+  }, [results, statusFilter, searchQuery, sortBy, scanning]);
+
+  const selectedResult = useMemo(
+    () => (selectedDomain ? results.find((r) => r.domain === selectedDomain) ?? null : null),
+    [results, selectedDomain]
+  );
+
+  const handleSelectRow = useCallback((row: DomainDiagnosticResult) => {
+    setSelectedDomain(row.domain);
+  }, []);
+
+  const handleCloseModal = useCallback(() => {
+    setSelectedDomain(null);
+  }, []);
+
+  const handleStreamEvent = useCallback((event: StreamEvent) => {
+    if (event.type === 'meta') {
+      setTotalExpected(event.total);
+      setInvalidEntries(event.invalid);
+      setTruncatedCount(event.truncatedCount);
+    } else if (event.type === 'result') {
+      setResults((prev) => [...prev, event.data]);
+    } else if (event.type === 'error') {
+      setErrorBanner(`Could not check ${event.domain}: ${event.message}`);
+    } else if (event.type === 'done') {
+      setScanDurationMs(event.durationMs);
+    }
+  }, []);
+
+  async function startScan(overrideInput?: string) {
+    const payloadText = (overrideInput ?? input).trim();
     if (!payloadText) {
-      setErrorBanner('Paste at least one public domain name to run diagnostics.');
+      setErrorBanner('Enter at least one website address (for example: yoursite.com).');
       return;
     }
 
     if (resolvedSiteKey && !turnstileToken) {
-      setErrorBanner('Complete the Cloudflare Turnstile verification check before scanning.');
+      setErrorBanner('Please complete the quick security check before starting your scan.');
       return;
     }
 
@@ -243,14 +706,15 @@ export default function BulkScanner({
     setScanning(true);
     setColdStartNotice(false);
     setErrorBanner(null);
-    setResults([]);
     setInvalidEntries([]);
     setTruncatedCount(0);
+    setResults([]);
+    setSelectedDomain(null);
     setTotalExpected(0);
     setScanDurationMs(null);
     setStatusFilter('ALL');
+    setSearchQuery('');
 
-    // Cold-start transparency banner if first byte takes > 3 seconds
     if (coldStartTimerRef.current) clearTimeout(coldStartTimerRef.current);
     coldStartTimerRef.current = setTimeout(() => {
       setColdStartNotice(true);
@@ -277,7 +741,7 @@ export default function BulkScanner({
       setColdStartNotice(false);
 
       if (!response.ok) {
-        let errMessage = `Diagnostic API returned HTTP ${response.status}`;
+        let errMessage = 'Could not complete your scan right now. Please try again in a moment.';
         try {
           const errJson = (await response.json()) as {
             message?: string;
@@ -295,7 +759,7 @@ export default function BulkScanner({
 
       const reader = response.body?.getReader();
       if (!reader) {
-        throw new Error('Streaming response body unavailable in this browser.');
+        throw new Error('Live results are not supported in this browser.');
       }
 
       const decoder = new TextDecoder();
@@ -323,12 +787,9 @@ export default function BulkScanner({
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
-        setErrorBanner('Scan cancelled by user.');
+        setErrorBanner('Scan stopped.');
       } else {
-        const msg = err instanceof Error ? err.message : 'Network error';
-        setErrorBanner(
-          `Could not reach diagnostic engine at ${resolvedApiBase} (${msg}). Ensure the API server is running.`
-        );
+        setErrorBanner('Could not reach the scanner right now. Please try again in a moment.');
       }
     } finally {
       if (coldStartTimerRef.current) {
@@ -337,7 +798,6 @@ export default function BulkScanner({
       }
       setColdStartNotice(false);
       setScanning(false);
-      // Turnstile tokens are single-use: reset widget after each submission attempt
       if (turnstileWidgetIdRef.current && window.turnstile) {
         try {
           window.turnstile.reset(turnstileWidgetIdRef.current);
@@ -346,20 +806,6 @@ export default function BulkScanner({
         }
         setTurnstileToken(null);
       }
-    }
-  }
-
-  function handleStreamEvent(event: StreamEvent) {
-    if (event.type === 'meta') {
-      setTotalExpected(event.total);
-      setInvalidEntries(event.invalid);
-      setTruncatedCount(event.truncatedCount);
-    } else if (event.type === 'result') {
-      setResults((prev) => [...prev, event.data]);
-    } else if (event.type === 'error') {
-      setErrorBanner(`Worker error on ${event.domain}: ${event.message}`);
-    } else if (event.type === 'done') {
-      setScanDurationMs(event.durationMs);
     }
   }
 
@@ -379,7 +825,7 @@ export default function BulkScanner({
       setCopiedMarkdown(true);
       setTimeout(() => setCopiedMarkdown(false), 2000);
     } catch {
-      setErrorBanner('Clipboard write denied by browser permissions.');
+      setErrorBanner('Could not copy to clipboard. Check your browser permissions.');
     }
   }
 
@@ -389,38 +835,51 @@ export default function BulkScanner({
     void startScan(text);
   }
 
+  function handleClear() {
+    setInput('');
+    setResults([]);
+    setSelectedDomain(null);
+    setInvalidEntries([]);
+    setTruncatedCount(0);
+    setErrorBanner(null);
+    setScanDurationMs(null);
+    setSearchQuery('');
+    setStatusFilter('ALL');
+    writePersistedState(null);
+  }
+
   const progressPct =
     totalExpected > 0 ? Math.min(100, Math.round((results.length / totalExpected) * 100)) : 0;
 
   return (
     <div className="space-y-5">
-      {/* Scanner Command Console (Above the Fold) */}
+      {/* Scanner Input Card */}
       <div className="brutal-card p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Terminal className="h-4 w-4 text-[#111111]" aria-hidden="true" />
+            <Globe className="h-4 w-4 shrink-0 text-[#111111]" aria-hidden="true" />
             <label
               htmlFor="bulk-domain-input"
               className="font-mono text-xs font-bold uppercase tracking-wider text-[#111111]"
             >
-              BATCH DOMAIN INPUT (MAX 25)
+              ENTER YOUR WEBSITE (OR UP TO 25 SITES)
             </label>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className={`border-2 border-[#111111] px-2 py-0.5 font-mono text-xs font-semibold tabular-nums ${
+              className={`inline-flex h-7 items-center border-2 border-[#111111] px-2.5 font-mono text-xs font-semibold leading-none tabular-nums ${
                 inputCount > 25 ? 'bg-[#FFD026]' : 'bg-[#F7F6F2]'
               }`}
             >
-              {inputCount} / 25 DOMAINS
+              {inputCount} / 25 SITES
             </span>
             <button
               type="button"
               onClick={loadSampleBatch}
               disabled={scanning}
-              className="cursor-pointer border-2 border-[#111111] bg-white px-2.5 py-0.5 font-mono text-xs font-semibold hover:bg-[#B7F52A] disabled:opacity-50"
+              className="inline-flex h-7 cursor-pointer items-center border-2 border-[#111111] bg-white px-2.5 font-mono text-xs font-semibold leading-none transition-colors hover:bg-[#B7F52A] disabled:opacity-50"
             >
-              TRY SAMPLE ({sampleDomains.length})
+              TRY EXAMPLE ({sampleDomains.length})
             </button>
           </div>
         </div>
@@ -443,22 +902,26 @@ export default function BulkScanner({
         )}
 
         <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={() => void startScan()}
               disabled={scanning}
-              className="brutal-btn brutal-btn-primary px-5 py-2.5 text-sm uppercase tracking-wide"
+              className="brutal-btn brutal-btn-primary h-11 px-5 text-sm uppercase tracking-wide"
             >
               {scanning ? (
                 <>
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  STREAMING ({results.length}/{totalExpected || '...'})
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+                  <span>
+                    {totalExpected > 1 && results.length > 0
+                      ? `CHECKING ${results.length} OF ${totalExpected}`
+                      : 'CHECKING...'}
+                  </span>
                 </>
               ) : (
                 <>
-                  <Play className="h-4 w-4 fill-current" aria-hidden="true" />
-                  {ctaLabel}
+                  <Play className="h-4 w-4 shrink-0 fill-current" aria-hidden="true" />
+                  <span>{ctaLabel}</span>
                 </>
               )}
             </button>
@@ -467,27 +930,21 @@ export default function BulkScanner({
               <button
                 type="button"
                 onClick={() => abortRef.current?.abort()}
-                className="brutal-btn brutal-btn-secondary px-3.5 py-2.5 text-xs uppercase"
+                className="brutal-btn brutal-btn-secondary h-11 px-4 text-xs uppercase"
               >
-                <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-                STOP
+                <Square className="h-3.5 w-3.5 shrink-0 fill-current" aria-hidden="true" />
+                <span>STOP</span>
               </button>
             )}
 
             {!scanning && (input.length > 0 || results.length > 0) && (
               <button
                 type="button"
-                onClick={() => {
-                  setInput('');
-                  setResults([]);
-                  setInvalidEntries([]);
-                  setErrorBanner(null);
-                  setScanDurationMs(null);
-                }}
-                className="brutal-btn brutal-btn-secondary px-3.5 py-2.5 text-xs uppercase"
+                onClick={handleClear}
+                className="brutal-btn brutal-btn-secondary h-11 px-4 text-xs uppercase"
               >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                CLEAR
+                <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>CLEAR</span>
               </button>
             )}
           </div>
@@ -501,18 +958,18 @@ export default function BulkScanner({
             <kbd className="border border-[#111111] bg-white px-1.5 py-0.5 text-[#111111]">
               Enter
             </kbd>{' '}
-            to scan • 6 open-protocol checks • 0 mock data
+            to run | Free, no account needed
           </div>
         </div>
 
-        {/* Cold-Start Transparency Banner */}
+        {/* Startup Notice */}
         {coldStartNotice && (
           <div
             role="status"
             className="mt-4 flex items-center gap-3 border-2 border-[#111111] bg-[#FFD026] p-3 font-mono text-xs font-bold text-[#111111] shadow-[2px_2px_0px_#111111]"
           >
             <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
-            <span>WAKING DIAGNOSTIC ENGINE (~30–50s ON COLD START)...</span>
+            <span>Starting up the scanner. Your first check may take 30 to 50 seconds.</span>
           </div>
         )}
 
@@ -520,12 +977,12 @@ export default function BulkScanner({
         {scanning && totalExpected > 0 && (
           <div className="mt-4">
             <div className="flex justify-between font-mono text-[11px] font-semibold">
-              <span>STREAMING NDJSON DIAGNOSTICS</span>
+              <span>CHECKING YOUR WEBSITES</span>
               <span className="tabular-nums">
-                {results.length} / {totalExpected} ({progressPct}%)
+                {results.length} of {totalExpected} ({progressPct}%)
               </span>
             </div>
-            <div className="mt-1 h-3 w-full border-2 border-[#111111] bg-[#F7F6F2]">
+            <div className="mt-1.5 h-3 w-full border-2 border-[#111111] bg-[#F7F6F2]">
               <div
                 className="h-full bg-[#B7F52A] transition-all duration-150"
                 style={{ width: `${progressPct}%` }}
@@ -549,35 +1006,107 @@ export default function BulkScanner({
           <div className="mt-3 border-2 border-[#111111] bg-[#F7F6F2] p-3 font-mono text-xs text-[#111111]">
             {truncatedCount > 0 && (
               <div>
-                Hard cap applied: skipped <strong>{truncatedCount}</strong> extra domain(s) beyond
-                the 25-domain batch limit.
+                Skipped <strong>{truncatedCount}</strong> extra website(s) beyond the 25-site limit
+                per scan.
               </div>
             )}
             {invalidEntries.length > 0 && (
               <div className="mt-1">
-                Rejected {invalidEntries.length} invalid input(s):{' '}
+                Skipped {invalidEntries.length} invalid address(es):{' '}
                 {invalidEntries
                   .slice(0, 5)
                   .map((e) => `${e.input} (${e.reason})`)
-                  .join(' • ')}
+                  .join(' | ')}
               </div>
             )}
           </div>
         )}
       </div>
 
-      {/* Streamed Results Table + Exports */}
+      {/* Single-Site Instant Executive Summary (When Checking 1 Website) */}
+      {results.length === 1 && !scanning && (
+        <SingleSiteSpotlight result={results[0]!} onOpenReport={handleSelectRow} />
+      )}
+
+      {/* Multi-Site Batch Health KPI Bar (When Checking 2 to 25 Websites) */}
+      {results.length > 1 && (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <button
+            type="button"
+            onClick={() => setStatusFilter('ALL')}
+            className={`cursor-pointer border-2 border-[#111111] p-3.5 text-left transition-colors ${
+              statusFilter === 'ALL'
+                ? 'bg-[#111111] text-white shadow-[3px_3px_0px_#B7F52A]'
+                : 'bg-white text-[#111111] hover:bg-[#F7F6F2]'
+            }`}
+          >
+            <div className="font-mono text-[10px] font-semibold uppercase tracking-wider opacity-75">
+              Websites Checked
+            </div>
+            <div className="mt-1 font-display text-2xl font-bold tabular-nums">{results.length}</div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setStatusFilter('FAIL')}
+            className={`cursor-pointer border-2 border-[#111111] p-3.5 text-left transition-colors ${
+              statusFilter === 'FAIL'
+                ? 'bg-[#FF4D4D] text-white shadow-[3px_3px_0px_#111111]'
+                : 'bg-white text-[#111111] hover:bg-[#FF4D4D]/10'
+            }`}
+          >
+            <div className="font-mono text-[10px] font-semibold uppercase tracking-wider opacity-80">
+              Critical Issues
+            </div>
+            <div className="mt-1 font-display text-2xl font-bold tabular-nums">{summary.fail}</div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setStatusFilter('WARN')}
+            className={`cursor-pointer border-2 border-[#111111] p-3.5 text-left transition-colors ${
+              statusFilter === 'WARN'
+                ? 'bg-[#FFD026] text-[#111111] shadow-[3px_3px_0px_#111111]'
+                : 'bg-white text-[#111111] hover:bg-[#FFD026]/20'
+            }`}
+          >
+            <div className="font-mono text-[10px] font-semibold uppercase tracking-wider opacity-80">
+              Warnings
+            </div>
+            <div className="mt-1 font-display text-2xl font-bold tabular-nums">{summary.warn}</div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setStatusFilter('PASS')}
+            className={`cursor-pointer border-2 border-[#111111] p-3.5 text-left transition-colors ${
+              statusFilter === 'PASS'
+                ? 'bg-[#B7F52A] text-[#111111] shadow-[3px_3px_0px_#111111]'
+                : 'bg-white text-[#111111] hover:bg-[#B7F52A]/25'
+            }`}
+          >
+            <div className="font-mono text-[10px] font-semibold uppercase tracking-wider opacity-80">
+              Healthy
+            </div>
+            <div className="mt-1 font-display text-2xl font-bold tabular-nums">{summary.pass}</div>
+          </button>
+        </div>
+      )}
+
+      {/* Results Table + View Tabs + Exports */}
       {results.length > 0 && (
         <div className="brutal-card overflow-hidden">
-          {/* Toolbar */}
+          {/* Top Toolbar: View Tabs & Export Buttons */}
           <div className="flex flex-col gap-3 border-b-2 border-[#111111] bg-[#F7F6F2] p-4 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Result view">
               {FOCUS_TABS.map((tab) => (
                 <button
                   key={tab.id}
                   type="button"
+                  role="tab"
+                  aria-selected={focus === tab.id}
                   onClick={() => setFocus(tab.id)}
-                  className={`cursor-pointer border-2 border-[#111111] px-2.5 py-1 font-mono text-xs font-semibold ${
+                  className={`inline-flex h-9 cursor-pointer items-center justify-center border-2 border-[#111111] px-3 font-mono text-xs font-semibold leading-none transition-colors ${
                     focus === tab.id
                       ? 'bg-[#111111] text-[#B7F52A]'
                       : 'bg-white text-[#111111] hover:bg-[#B7F52A]/40'
@@ -592,49 +1121,53 @@ export default function BulkScanner({
               <button
                 type="button"
                 onClick={() => downloadCsvReport(results)}
-                className="brutal-btn brutal-btn-secondary px-3 py-1.5 font-mono text-xs"
+                className="brutal-btn brutal-btn-secondary h-9 px-3 font-mono text-xs"
               >
-                <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                EXPORT CSV
+                <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>DOWNLOAD CSV</span>
               </button>
               <button
                 type="button"
                 onClick={handleCopyMarkdown}
-                className="brutal-btn brutal-btn-primary px-3 py-1.5 font-mono text-xs"
+                className="brutal-btn brutal-btn-primary h-9 px-3 font-mono text-xs"
               >
                 {copiedMarkdown ? (
                   <>
-                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                    COPIED REPORT
+                    <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>COPIED REPORT</span>
                   </>
                 ) : (
                   <>
-                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                    COPY MARKDOWN / SLACK
+                    <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>COPY SUMMARY</span>
                   </>
                 )}
               </button>
             </div>
           </div>
 
-          {/* Summary Filter Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#111111] bg-white px-4 py-2.5 font-mono text-xs">
+          {/* Filter, Search & Sort Controls Bar */}
+          <div className="flex flex-col gap-2.5 border-b-2 border-[#111111] bg-white px-4 py-3 md:flex-row md:items-center md:justify-between">
             <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
                   ['ALL', `ALL (${results.length})`],
-                  ['PASS', `PASS (${summary.pass})`],
-                  ['WARN', `WARN (${summary.warn})`],
-                  ['FAIL', `FAIL (${summary.fail})`],
-                  ['UNAVAILABLE', `N/A (${summary.unavailable})`],
-                ] as const
+                  ['FAIL', `CRITICAL (${summary.fail})`],
+                  ['WARN', `WARNINGS (${summary.warn})`],
+                  ['PASS', `HEALTHY (${summary.pass})`],
+                  ...(summary.unavailable > 0
+                    ? ([['UNAVAILABLE', `UNAVAILABLE (${summary.unavailable})`]] as const)
+                    : []),
+                ] as ReadonlyArray<readonly ['ALL' | CheckStatus, string]>
               ).map(([key, label]) => (
                 <button
                   key={key}
                   type="button"
                   onClick={() => setStatusFilter(key)}
-                  className={`cursor-pointer border-2 border-[#111111] px-2 py-0.5 text-[11px] font-semibold ${
-                    statusFilter === key ? 'bg-[#B7F52A] text-[#111111]' : 'bg-[#F7F6F2]'
+                  className={`inline-flex h-8 cursor-pointer items-center justify-center border-2 border-[#111111] px-2.5 font-mono text-[11px] font-semibold leading-none transition-colors ${
+                    statusFilter === key
+                      ? 'bg-[#B7F52A] text-[#111111]'
+                      : 'bg-[#F7F6F2] text-[#111111] hover:bg-[#E5E5E0]'
                   }`}
                 >
                   {label}
@@ -642,11 +1175,52 @@ export default function BulkScanner({
               ))}
             </div>
 
-            <div className="text-[11px] text-[#52524E]">
-              {scanDurationMs !== null
-                ? `Completed in ${(scanDurationMs / 1000).toFixed(2)}s • Click any row to inspect`
-                : 'Click any row for raw DNS / SPF / SSL / Redirect drawer'}
-            </div>
+            {results.length > 1 ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative flex-1 sm:w-52 sm:flex-none">
+                  <Search
+                    className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#52524E]"
+                    aria-hidden="true"
+                  />
+                  <label className="sr-only" htmlFor="results-domain-search">
+                    Filter websites
+                  </label>
+                  <input
+                    id="results-domain-search"
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Filter websites..."
+                    className="h-8 w-full border-2 border-[#111111] bg-[#F7F6F2] pl-8 pr-2.5 font-mono text-xs text-[#111111] placeholder:text-[#52524E] focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <ArrowUpDown className="h-3.5 w-3.5 shrink-0 text-[#52524E]" aria-hidden="true" />
+                  <label className="sr-only" htmlFor="results-sort-select">
+                    Sort websites
+                  </label>
+                  <select
+                    id="results-sort-select"
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as SortMode)}
+                    className="h-8 border-2 border-[#111111] bg-[#F7F6F2] px-2 font-mono text-xs font-semibold text-[#111111] focus:bg-white focus:outline-none"
+                  >
+                    <option value="urgent">Most urgent first</option>
+                    <option value="score_asc">Score: Low to high</option>
+                    <option value="score_desc">Score: High to low</option>
+                    <option value="domain">Website A to Z</option>
+                    <option value="order">Scan order</option>
+                  </select>
+                </div>
+              </div>
+            ) : (
+              <div className="font-mono text-[11px] text-[#52524E]">
+                {scanDurationMs !== null
+                  ? `Finished in ${(scanDurationMs / 1000).toFixed(2)}s. Click the row to inspect full details.`
+                  : 'Click the row to inspect full details.'}
+              </div>
+            )}
           </div>
 
           {/* Responsive Table */}
@@ -654,273 +1228,106 @@ export default function BulkScanner({
             <table className="w-full border-collapse text-left">
               <thead>
                 <tr className="border-b-2 border-[#111111] bg-[#111111] font-mono text-[11px] uppercase tracking-wider text-[#F7F6F2]">
-                  <th className="px-4 py-3">Domain</th>
-                  <th className="px-3 py-3">Overall</th>
+                  <th className="px-4 py-3">Website</th>
+                  <th className="px-3 py-3">Status &amp; Score</th>
                   {focus === 'overview' && (
                     <>
-                      <th className="px-3 py-3">DNS / Mail</th>
-                      <th className="px-3 py-3">SPF / DMARC</th>
-                      <th className="px-3 py-3">SSL / TLS</th>
-                      <th className="px-3 py-3">Security</th>
-                      <th className="px-3 py-3">Expiry</th>
+                      <th className="px-3 py-3">DNS &amp; Mail</th>
+                      <th className="px-3 py-3">Email Safety</th>
+                      <th className="px-3 py-3">SSL Padlock</th>
+                      <th className="px-3 py-3">Safety</th>
+                      <th className="px-3 py-3">Renewal</th>
                       <th className="px-3 py-3">Redirects</th>
                     </>
                   )}
                   {focus === 'dns' && (
                     <>
-                      <th className="px-3 py-3">A Record</th>
-                      <th className="px-3 py-3">Mail Provider / MX</th>
+                      <th className="px-3 py-3">Server IP (A)</th>
+                      <th className="px-3 py-3">Email Provider / MX</th>
                       <th className="px-3 py-3">Nameservers</th>
-                      <th className="px-3 py-3">PTR Status</th>
+                      <th className="px-3 py-3">Reverse DNS</th>
                     </>
                   )}
                   {focus === 'ssl' && (
                     <>
-                      <th className="px-3 py-3">SSL Status</th>
+                      <th className="px-3 py-3">Status</th>
                       <th className="px-3 py-3">Days Left</th>
-                      <th className="px-3 py-3">TLS / Cipher</th>
-                      <th className="px-3 py-3">Chain / Error</th>
+                      <th className="px-3 py-3">Encryption / Cipher</th>
+                      <th className="px-3 py-3">Trust Chain / Issue</th>
                     </>
                   )}
                   {focus === 'email' && (
                     <>
                       <th className="px-3 py-3">SPF Lookups</th>
-                      <th className="px-3 py-3">SPF Policy</th>
+                      <th className="px-3 py-3">SPF Rule</th>
                       <th className="px-3 py-3">DMARC Policy</th>
                       <th className="px-3 py-3">DKIM</th>
                     </>
                   )}
                   {focus === 'rdns' && (
                     <>
-                      <th className="px-3 py-3">Resolved A IP(s)</th>
+                      <th className="px-3 py-3">Server IP(s)</th>
                       <th className="px-3 py-3">PTR Hostname(s)</th>
-                      <th className="px-3 py-3">PTR Status</th>
+                      <th className="px-3 py-3">Status</th>
                     </>
                   )}
                   {focus === 'redirect' && (
                     <>
                       <th className="px-3 py-3">Status</th>
-                      <th className="px-3 py-3">Hops</th>
-                      <th className="px-3 py-3">HTTPS Upgrade</th>
-                      <th className="px-3 py-3">Final Destination</th>
+                      <th className="px-3 py-3">Steps</th>
+                      <th className="px-3 py-3">Uses HTTPS</th>
+                      <th className="px-3 py-3">Final Page</th>
                     </>
                   )}
-                  <th className="px-3 py-3 text-right">Inspect</th>
+                  <th className="px-4 py-3 text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y-2 divide-[#111111]/15 font-mono text-xs">
-                {filteredResults.map((row) => (
-                  <tr
-                    key={row.domain}
-                    onClick={() => setSelectedResult(row)}
-                    className="cursor-pointer bg-white transition-colors hover:bg-[#B7F52A]/15"
-                  >
-                    <td className="px-4 py-3 font-semibold text-[#111111]">
-                      <div>{row.domain}</div>
-                      <div className="text-[10px] font-normal text-[#52524E]">
-                        {row.durationMs}ms {row.cached ? '• CACHED' : ''}
-                      </div>
-                    </td>
-                    <td className="px-3 py-3">
-                      <StatusPill
-                        status={row.overallStatus}
-                        label={`${row.overallStatus} ${row.score}`}
-                      />
-                    </td>
-
-                    {focus === 'overview' && (
-                      <>
-                        <td className="px-3 py-3">
-                          <StatusPill status={row.dns.status} />
-                          <div className="mt-1 text-[11px] text-[#52524E]">
-                            {row.dns.mailProvider ?? row.dns.a[0] ?? 'No A record'}
-                          </div>
-                        </td>
-                        <td className="px-3 py-3">
-                          <StatusPill status={row.emailAuth.status} />
-                          <div className="mt-1 text-[11px] text-[#52524E]">
-                            SPF {row.emailAuth.spf.lookupCount}/10 • p={row.emailAuth.dmarc.policy}
-                          </div>
-                        </td>
-                        <td className="px-3 py-3">
-                          <StatusPill status={row.ssl.status} />
-                          <div className="mt-1 text-[11px] text-[#52524E]">
-                            {row.ssl.daysRemaining !== null
-                              ? `${row.ssl.daysRemaining}d • ${row.ssl.protocol ?? ''}`
-                              : (row.ssl.errorCode ?? 'Unavailable')}
-                          </div>
-                        </td>
-                        <td className="px-3 py-3">
-                          <StatusPill status={row.security.status} />
-                          <div className="mt-1 text-[11px] text-[#52524E]">
-                            {row.security.threatIntel.listed
-                              ? `LISTED: ${row.security.threatIntel.sources.join(',')}`
-                              : `${row.security.dnssec.hasDsRecord ? 'DNSSEC' : 'No-DS'} • ${row.security.hsts.present ? 'HSTS' : 'No-HSTS'}`}
-                          </div>
-                        </td>
-                        <td className="px-3 py-3">
-                          <StatusPill status={row.rdap.status} />
-                          <div className="mt-1 text-[11px] text-[#52524E]">
-                            {row.rdap.daysUntilExpiry !== null
-                              ? `${row.rdap.daysUntilExpiry}d left`
-                              : 'Unavailable'}
-                          </div>
-                        </td>
-                        <td className="px-3 py-3">
-                          <StatusPill status={row.redirect.status} />
-                          <div className="mt-1 text-[11px] text-[#52524E]">
-                            {row.redirect.loopDetected
-                              ? 'LOOP'
-                              : `${row.redirect.hopCount}h → ${row.redirect.finalStatusCode ?? 'ERR'}`}
-                          </div>
-                        </td>
-                      </>
-                    )}
-
-                    {focus === 'dns' && (
-                      <>
-                        <td className="px-3 py-3">
-                          <div>{row.dns.a[0] ?? 'None'}</div>
-                          {row.dns.a.length > 1 && (
-                            <div className="text-[10px] text-[#52524E]">
-                              +{row.dns.a.length - 1} more
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-3 py-3">
-                          <div className="font-semibold">
-                            {row.dns.mailProvider ?? (row.dns.mx.length > 0 ? 'Custom MX' : 'No MX')}
-                          </div>
-                          <div className="max-w-[200px] truncate text-[10px] text-[#52524E]">
-                            {row.dns.mx[0]?.exchange ?? '—'}
-                          </div>
-                        </td>
-                        <td className="px-3 py-3">
-                          <div className="max-w-[180px] truncate">{row.dns.ns[0] ?? 'None'}</div>
-                          <div className="text-[10px] text-[#52524E]">{row.dns.ns.length} NS</div>
-                        </td>
-                        <td className="px-3 py-3">
-                          <StatusPill status={row.dns.ptr[0]?.status ?? 'UNAVAILABLE'} />
-                        </td>
-                      </>
-                    )}
-
-                    {focus === 'ssl' && (
-                      <>
-                        <td className="px-3 py-3">
-                          <StatusPill status={row.ssl.status} />
-                        </td>
-                        <td className="px-3 py-3 font-semibold tabular-nums">
-                          {row.ssl.daysRemaining !== null ? `${row.ssl.daysRemaining}d` : '—'}
-                        </td>
-                        <td className="px-3 py-3">
-                          <div>{row.ssl.protocol ?? 'N/A'}</div>
-                          <div className="max-w-[210px] truncate text-[10px] text-[#52524E]">
-                            {row.ssl.cipherName ?? '—'}
-                          </div>
-                        </td>
-                        <td className="px-3 py-3">
-                          {row.ssl.errorCode ? (
-                            <span className="font-semibold text-[#FF4D4D]">
-                              {row.ssl.errorCode}
-                            </span>
-                          ) : (
-                            <span>
-                              {row.ssl.chainValid ? 'Chain OK' : 'Broken'} ({row.ssl.chainLength})
-                            </span>
-                          )}
-                        </td>
-                      </>
-                    )}
-
-                    {focus === 'email' && (
-                      <>
-                        <td className="px-3 py-3">
-                          <StatusPill
-                            status={row.emailAuth.spf.status}
-                            label={`${row.emailAuth.spf.lookupCount}/10`}
-                          />
-                        </td>
-                        <td className="px-3 py-3">
-                          {row.emailAuth.spf.loopDetected
-                            ? 'LOOP DETECTED'
-                            : row.emailAuth.spf.allQualifier}
-                        </td>
-                        <td className="px-3 py-3">
-                          <StatusPill
-                            status={row.emailAuth.dmarc.status}
-                            label={`p=${row.emailAuth.dmarc.policy}`}
-                          />
-                        </td>
-                        <td className="px-3 py-3 text-[11px] text-[#52524E]">
-                          INFO: {row.emailAuth.dkim.note}
-                        </td>
-                      </>
-                    )}
-
-                    {focus === 'rdns' && (
-                      <>
-                        <td className="px-3 py-3">
-                          {row.dns.ptr.length > 0
-                            ? row.dns.ptr.map((p) => p.ip).join(', ')
-                            : 'No A IPs'}
-                        </td>
-                        <td className="max-w-[260px] truncate px-3 py-3">
-                          {row.dns.ptr
-                            .flatMap((p) => p.hostnames)
-                            .join(', ') || 'No PTR record'}
-                        </td>
-                        <td className="px-3 py-3">
-                          <StatusPill status={row.dns.ptr[0]?.status ?? 'UNAVAILABLE'} />
-                        </td>
-                      </>
-                    )}
-
-                    {focus === 'redirect' && (
-                      <>
-                        <td className="px-3 py-3">
-                          <StatusPill status={row.redirect.status} />
-                        </td>
-                        <td className="px-3 py-3 tabular-nums">
-                          {row.redirect.loopDetected ? 'LOOP' : `${row.redirect.hopCount} hop(s)`}
-                        </td>
-                        <td className="px-3 py-3">
-                          {row.redirect.upgradesToHttps ? 'YES (HTTPS)' : 'NO (HTTP)'}
-                        </td>
-                        <td className="max-w-[240px] truncate px-3 py-3 text-[11px]">
-                          {row.redirect.finalUrl ?? row.redirect.error ?? 'Unavailable'}
-                        </td>
-                      </>
-                    )}
-
-                    <td className="px-3 py-3 text-right">
+              <tbody className="divide-y-2 divide-[#111111]/15">
+                {displayedResults.length > 0 ? (
+                  displayedResults.map((row) => (
+                    <ResultRow
+                      key={row.domain}
+                      row={row}
+                      focus={focus}
+                      onSelect={handleSelectRow}
+                    />
+                  ))
+                ) : (
+                  <tr>
+                    <td
+                      colSpan={9}
+                      className="bg-white px-4 py-8 text-center font-mono text-xs text-[#52524E]"
+                    >
+                      No websites match your current filter.{' '}
                       <button
                         type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedResult(row);
+                        onClick={() => {
+                          setStatusFilter('ALL');
+                          setSearchQuery('');
                         }}
-                        className="inline-flex cursor-pointer items-center gap-1 border-2 border-[#111111] bg-[#F7F6F2] px-2 py-1 text-[11px] font-semibold hover:bg-[#B7F52A]"
+                        className="cursor-pointer font-bold text-[#111111] underline"
                       >
-                        OPEN <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                        Show all websites
                       </button>
                     </td>
                   </tr>
-                ))}
+                )}
               </tbody>
             </table>
           </div>
         </div>
       )}
 
-      {/* Phase 1 Demand Validation Waitlist CTA Bar */}
+      {/* Automated Monitoring Waitlist Bar */}
       <WaitlistBar webhookUrl={resolvedWebhook} source={`scanner-${defaultFocus}`} compact />
 
-      {/* Slide-over Technical Inspection Drawer */}
+      {/* Full-Screen / Centered Inspection Modal Overlay */}
       <ResultDrawer
         result={selectedResult}
+        allResults={displayedResults}
         initialTab={focusToDrawerTab(focus)}
-        onClose={() => setSelectedResult(null)}
+        onSelectResult={handleSelectRow}
+        onClose={handleCloseModal}
       />
     </div>
   );

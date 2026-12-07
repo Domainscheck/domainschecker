@@ -9,95 +9,95 @@ import type { FaqEntry } from '../components/SEOHead.astro';
 
 const sections: KnowledgeSection[] = [
   {
-    heading: 'Recursive SPF Validation & RFC 7208 10-Lookup Graph Traversal',
-    body: 'Adding marketing platforms, CRM senders, and helpdesks to your SPF TXT record silently breaks email deliverability once nested include: chains surpass RFC 7208’s strict limit of 10 DNS-querying mechanisms. domainschecker.net models your SPF include: and redirect= chains as a Directed Graph, runs Depth-First Search (DFS) with visited-set cycle detection, counts every lookup-inducing mechanism (include, a, mx, ptr, exists, redirect), and immediately flags FAIL on loops or >10 lookups.',
+    heading: 'Why SPF and DMARC Decide Whether Your Emails Reach the Inbox',
+    body: 'When you send invoices, password resets, or newsletters from your domain, Gmail, Outlook, and Yahoo check two DNS rules: SPF (the list of services allowed to send mail for you) and DMARC (what to do when an email fails verification). If your SPF record is missing, duplicated, or chains more than 10 lookups across tools like Mailchimp, Shopify, and Google Workspace, your real emails can quietly land in spam.',
     bullets: [
-      'Visualizes the full nested SPF resolution tree inside the slide-over inspector drawer so you see which vendor consumes the most lookups.',
-      'Flags multiple v=spf1 TXT records on the same domain as an instant RFC 7208 §3.2 PermError.',
-      'Catches dangerous +all open-relay policies and deprecated ptr mechanisms before inbox providers reject your campaigns.',
+      'Counts every nested lookup inside your SPF record so you know right away if you are over or near the strict 10-lookup limit.',
+      'Catches hidden mistakes like circular loops, duplicate SPF records, or overly open +all rules.',
+      'Shows the full list of included email services inside the report drawer so you can spot which old tool to remove.',
     ],
   },
   {
-    heading: 'DMARC Syntax Validation & Google/Yahoo Bulk Sender Compliance',
-    body: 'Major mailbox providers (Google Workspace/Gmail and Yahoo) require authenticated domains to publish a valid DMARC record at _dmarc.yourdomain.com. Our bulk validator parses v=DMARC1 tags including policy (p=), subdomain policy (sp=), percentage (pct=), and aggregate/forensic reporting URIs (rua=, ruf=). Domains set to p=none receive a clear WARN reminder that spoofing is monitored but not yet blocked.',
+    heading: 'Meeting Gmail and Yahoo Email Safety Requirements with DMARC',
+    body: 'Major inbox providers expect active domains to publish a valid DMARC record at _dmarc.yourdomain.com. Our DMARC syntax check inspects your policy (p=none, p=quarantine, or p=reject), enforcement percentage, and reporting address. If your domain is still on p=none, we show a clear warning so you know spoofed emails are only being observed, not blocked yet.',
     bullets: [
-      'p=reject or p=quarantine at pct=100 earns PASS; p=none flags WARN; missing or duplicate DMARC records flag FAIL.',
-      'DKIM is reported honestly as INFO ("Requires selector") because selectors cannot be enumerated over DNS.',
-      'Audit all 25 client domains at once and share a clean Markdown report directly in Slack.',
+      'Move from p=none to p=quarantine or p=reject once you confirm all legitimate email tools pass checks.',
+      'DKIM is marked clearly as needing a private selector name so you never get a false failure.',
+      'Check up to 25 client or business domains at once and copy a clean summary for your team.',
     ],
   },
 ];
 
 const tableRows: RfcTableRow[] = [
   {
-    code: 'SPF_LOOKUPS > 10',
+    code: 'SPF Over 10 Lookups',
     severity: 'FAIL',
-    rfc: 'RFC 7208 §4.6.4',
-    meaning: 'DNS-querying mechanisms exceed 10, causing receiving mail servers to return SPF PermError.',
-    fix: 'Consolidate SaaS senders, remove legacy includes, move transactional mail to subdomains, or flatten IPs.',
+    rfc: 'SPF / RFC 7208',
+    meaning: 'Your SPF record triggers more than 10 DNS lookups, causing inbox providers to treat SPF as permanently broken.',
+    fix: 'Remove retired email apps from your SPF TXT record, consolidate senders, or send marketing mail from a subdomain.',
   },
   {
-    code: 'SPF_LOOP_DETECTED',
+    code: 'SPF Circular Loop',
     severity: 'FAIL',
-    rfc: 'RFC 7208 §4.6.4',
-    meaning: 'Circular include: or redirect= cycle detected in the SPF directed graph (A -> B -> A).',
-    fix: 'Remove the recursive reference so every include resolves as a strictly acyclic DAG.',
+    rfc: 'SPF / RFC 7208',
+    meaning: 'An include or redirect inside your SPF record loops back to an earlier domain in the chain.',
+    fix: 'Edit your SPF TXT record and remove the circular reference so every included service resolves cleanly.',
   },
   {
-    code: 'MULTIPLE_SPF_RECORDS',
+    code: 'Multiple SPF Records',
     severity: 'FAIL',
-    rfc: 'RFC 7208 §3.2',
-    meaning: 'Domain publishes two or more TXT records starting with v=spf1, which violates RFC 7208.',
-    fix: 'Merge all mechanisms into a single v=spf1 TXT record ending with -all or ~all.',
+    rfc: 'SPF / RFC 7208',
+    meaning: 'Your domain has two or more separate TXT records starting with v=spf1, which invalidates SPF.',
+    fix: 'Combine all approved email senders into one single v=spf1 TXT record ending with ~all or -all.',
   },
   {
-    code: 'SPF +all',
+    code: 'SPF Uses +all',
     severity: 'FAIL',
-    rfc: 'RFC 7208 §5.1',
-    meaning: 'The +all qualifier explicitly authorizes every IP address on the Internet to send mail as your domain.',
-    fix: 'Replace +all with ~all (softfail) during rollout, then tighten to -all (hardfail).',
+    rfc: 'SPF / RFC 7208',
+    meaning: 'The +all rule allows any server in the world to send email pretending to be your domain.',
+    fix: 'Change +all to ~all while testing, then tighten to -all once your senders are verified.',
   },
   {
     code: 'DMARC p=none',
     severity: 'WARN',
-    rfc: 'RFC 7489 §6.3',
-    meaning: 'DMARC syntax is valid, but enforcement is disabled (monitoring-only mode).',
-    fix: 'Review rua= XML reports to confirm SPF/DKIM alignment, then upgrade to p=quarantine or p=reject.',
+    rfc: 'DMARC / RFC 7489',
+    meaning: 'Your DMARC record is valid, but it is in monitor-only mode and does not block fake emails.',
+    fix: 'Verify your legitimate email tools pass SPF and DKIM, then upgrade your policy to p=quarantine or p=reject.',
   },
   {
-    code: 'DMARC MISSING',
+    code: 'DMARC Missing',
     severity: 'FAIL',
-    rfc: 'RFC 7489 §6.6',
-    meaning: 'No v=DMARC1 TXT record exists at _dmarc.<domain>.',
-    fix: 'Publish TXT at _dmarc: v=DMARC1; p=quarantine; rua=mailto:dmarc@yourdomain.com.',
+    rfc: 'DMARC / RFC 7489',
+    meaning: 'No DMARC TXT record exists at _dmarc.yourdomain.com.',
+    fix: 'Add a TXT record for _dmarc in your DNS settings (for example: v=DMARC1; p=quarantine; rua=mailto:you@yourdomain.com).',
   },
 ];
 
 const faqs: FaqEntry[] = [
   {
-    question: 'Which SPF mechanisms count toward the RFC 7208 10-lookup limit?',
+    question: 'Why does SPF have a 10-lookup limit?',
     answer:
-      'include, a, mx, ptr, exists, and redirect each consume one DNS lookup—both at the root record and recursively inside included domains. Static mechanisms like ip4, ip6, and all do not consume DNS lookups.',
+      'Email standards cap SPF records at 10 DNS lookups (counting include, a, mx, ptr, exists, and redirect rules, including lookups inside third-party services). Going above 10 causes email providers like Gmail and Outlook to treat your SPF record as an error.',
   },
   {
-    question: 'How does the SPF validation tool detect circular include loops?',
+    question: 'How does this SPF validation tool catch hidden problems?',
     answer:
-      'Our backend treats SPF records as a directed graph and executes a Depth-First Search (DFS) maintaining an active recursion stack. If a domain references any ancestor currently on the stack, traversal halts immediately and flags the exact cycle path.',
+      'It follows every included email service inside your SPF record, counts the exact total lookups, checks for circular loops, and flags duplicate v=spf1 records or unsafe +all settings.',
   },
   {
-    question: 'Why does DMARC p=none show WARN instead of PASS?',
+    question: 'Is DMARC p=none bad for my website?',
     answer:
-      'While p=none satisfies basic presence checks, it instructs mailbox providers to take no action against unauthenticated spoofed messages. We flag p=none as WARN so security teams remember to progress to p=quarantine or p=reject.',
+      'p=none is a safe starting point when you first turn on DMARC because it lets you observe reports without blocking real email. We show it as a warning as a reminder to step up to p=quarantine or p=reject once your senders are verified.',
   },
 ];
 ---
 
 <BaseLayout
   activePath="/bulk-spf-dmarc-checker"
-  title="Bulk SPF & DMARC Checker — Recursive 10-Lookup Validator | domainschecker.net"
-  description="Validate SPF records recursively (RFC 7208 10-lookup DFS graph & loop detection) and audit DMARC syntax across up to 25 domains simultaneously."
+  title="Bulk SPF & DMARC Checker (10-Lookup SPF Validation & DMARC Syntax Check) | domainschecker.net"
+  description="Run a bulk SPF check and DMARC syntax check on 1 to 25 domains at once. Count nested SPF lookups, catch loops and duplicate records, and keep your business emails out of spam."
   canonicalPath="/bulk-spf-dmarc-checker"
-  appName="domainschecker.net Bulk SPF & DMARC Validator"
+  appName="domainschecker.net Bulk SPF and DMARC Checker"
   faqs={faqs}
   breadcrumbs={[
     { name: 'Home', path: '/' },
@@ -106,31 +106,31 @@ const faqs: FaqEntry[] = [
 >
   <section class="mb-5">
     <div class="flex flex-wrap items-center gap-2">
-      <span class="brutal-badge status-PASS">RFC 7208 DFS RESOLVER</span>
-      <span class="brutal-badge bg-white">10-LOOKUP COUNTER • LOOP DETECTION • DMARC</span>
+      <span class="brutal-badge status-PASS">SPF &amp; DMARC CHECKER</span>
+      <span class="brutal-badge bg-white">10-LOOKUP COUNT, LOOP CHECK &amp; DMARC SYNTAX</span>
     </div>
     <h1 class="mt-3 text-3xl leading-[1.08] sm:text-5xl">
       Bulk SPF &amp; DMARC Validation Tool
     </h1>
     <p class="mt-2 max-w-3xl text-sm text-[#2A2A28] sm:text-base">
-      Traverse nested SPF <code class="bg-white px-1">include:</code> and{' '}
-      <code class="bg-white px-1">redirect=</code> chains with cycle detection, enforce the 10-lookup
-      limit, and verify <code class="bg-white px-1">_dmarc</code> policies for up to 25 domains.
+      Check SPF and DMARC records across 1 to 25 domains at once. Count nested SPF lookups against
+      the 10-lookup limit, catch loops or duplicate records, and confirm your DMARC policy protects
+      your brand from email spoofing.
     </p>
   </section>
 
   <BulkScanner
     client:load
     defaultFocus="email"
-    ctaLabel="VALIDATE SPF & DMARC"
+    ctaLabel="CHECK SPF & DMARC"
     sampleDomains={['stripe.com', 'github.com', 'cloudflare.com']}
   />
 
   <StaticKnowledgeSection
     activePath="/bulk-spf-dmarc-checker"
     sections={sections}
-    tableTitle="SPF (RFC 7208) & DMARC (RFC 7489) Validation Matrix"
-    tableIntro="Authoritative rules evaluated by our recursive SPF DFS graph resolver and DMARC parser."
+    tableTitle="Common SPF and DMARC Issues and How to Fix Them"
+    tableIntro="Plain-English guide to the email authentication errors that send business emails to spam."
     tableRows={tableRows}
     faqs={faqs}
   />

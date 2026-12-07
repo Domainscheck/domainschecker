@@ -112,9 +112,9 @@ export function buildMarkdownReport(results: readonly DomainDiagnosticResult[]):
   const fail = results.filter((r) => r.overallStatus === 'FAIL').length;
 
   const lines: string[] = [
-    `### Domain Health Diagnostics (${results.length} domains — ${pass} PASS / ${warn} WARN / ${fail} FAIL)`,
+    `### Website Health Report (${results.length} sites | ${pass} PASS, ${warn} WARN, ${fail} FAIL)`,
     '',
-    '| Domain | Overall | DNS / Mail | SPF / DMARC | SSL / TLS | Security | Expiry | Redirects |',
+    '| Website | Score | DNS & Mail | Email Safety | SSL Padlock | Safety | Renewal | Redirects |',
     '| --- | --- | --- | --- | --- | --- | --- | --- |',
   ];
 

@@ -9,88 +9,88 @@ import type { FaqEntry } from '../components/SEOHead.astro';
 
 const sections: KnowledgeSection[] = [
   {
-    heading: 'Trace Full HTTP-to-HTTPS Redirect Chains Across 25 Domains',
-    body: 'Multi-hop redirect chains (http://example.com -> https://example.com -> https://www.example.com -> https://www.example.com/en/) add hundreds of milliseconds to Largest Contentful Paint (LCP), waste Googlebot crawl budget, and break webhook clients. Our domain redirect checker starts deterministically at http://{domain}/ with redirect: "manual", traces up to 5 hops iteratively, records every HTTP status code (301, 302, 307, 308, 200) and per-hop latency, and tracks visited URLs in an O(H) Set to catch infinite loops instantly.',
+    heading: 'Why Checking Your Website Redirects Matters for Speed and SEO',
+    body: 'When someone types your website address into a browser without https://, your server should send them straight to your secure homepage in a single clean step. Extra redirect hops slow down your site on mobile connections, temporary 302 redirects can confuse Google about which page to rank, and broken redirect loops lock visitors out completely. Our domain redirect checker traces up to 25 websites at once so you can see every step visitors experience.',
     bullets: [
-      'Explicitly verifies whether insecure http:// traffic upgrades cleanly to https:// via permanent 301 or 308 redirects.',
-      'Flags temporary 302/307 redirects on canonical host transitions so SEO link equity consolidates properly.',
-      'Open the slide-over inspector drawer to view every Location header and hop latency in milliseconds.',
+      'Confirms that plain http:// traffic automatically upgrades to secure https://.',
+      'Shows every redirect step, status code (301, 302, 307, 308, or 200), and response time.',
+      'Catches infinite redirect loops and long multi-step chains before they hurt page speed or search rankings.',
     ],
   },
   {
-    heading: 'Eliminating Redirect Loops, 302 Drift, and Excess Hops',
-    body: 'The #1 cause of ERR_TOO_MANY_REDIRECTS in modern stacks is a split TLS/redirect rule between a CDN (such as Cloudflare Flexible SSL) and an origin server (Nginx, WordPress, or Apache) that forces HTTPS. When Cloudflare connects to the origin over HTTP 80 while the origin issues a 301 back to HTTPS 443, browsers spin until they abort. Our iterative loop tracer flags the exact circular pair immediately.',
+    heading: 'How to Fix Redirect Loops, Temporary 302s, and Slow Chains',
+    body: 'The most common cause of a "Too Many Redirects" error on WordPress and online stores is having two systems redirect each other at the same time (for example, Cloudflare Flexible SSL combined with a WordPress plugin or host rule forcing HTTPS). Clean, fast websites handle the move from http:// and non-www to the final https:// address in one permanent 301 redirect.',
     bullets: [
-      'Collapse http://domain.com -> https://www.domain.com into a single 301/308 hop at the edge instead of two sequential redirects.',
-      'Avoid 302 Found for permanent domain migrations or www canonicalization; use 301 Moved Permanently or 308 Permanent Redirect.',
-      'Confirm the final HTTPS destination also serves a Strict-Transport-Security (HSTS) header via our Security tab.',
+      'If you see a redirect loop with a CDN, switch your CDN SSL mode to Full (Strict) and remove duplicate redirect plugins.',
+      'Use permanent 301 or 308 redirects for domain moves and www preferences instead of temporary 302 redirects.',
+      'Turn on HSTS (checked in our Safety tab) so returning visitors load HTTPS right away without any redirect delay.',
     ],
   },
 ];
 
 const tableRows: RfcTableRow[] = [
   {
-    code: 'HTTP 301 / 308 -> 200 HTTPS',
+    code: 'Clean 301 / 308 to HTTPS',
     severity: 'PASS',
-    rfc: 'RFC 9110 §15.4.2 / §15.4.9',
-    meaning: 'Clean permanent upgrade from HTTP to canonical HTTPS endpoint in 1–2 hops.',
-    fix: 'Optimal configuration for SEO, caching, and low TTFB.',
+    rfc: 'Best Practice',
+    meaning: 'Visitors typing http:// are sent permanently to your secure https:// homepage in 1 or 2 fast steps.',
+    fix: 'No action needed. This is the ideal setup for both visitors and search engines.',
   },
   {
-    code: 'NO_HTTPS_UPGRADE',
+    code: 'No HTTPS Redirect',
     severity: 'WARN',
-    rfc: 'RFC 9110 / HSTS',
-    meaning: 'Final URL remains on plaintext http:// without redirecting to TLS port 443.',
-    fix: 'Add an edge or server-level 301 redirect from port 80 to https://<canonical-host> and enable HSTS.',
+    rfc: 'Security & SEO',
+    meaning: 'Your site still loads over unencrypted http:// without sending visitors to https://.',
+    fix: 'Turn on "Force HTTPS" or add a permanent 301 redirect from http:// to https:// in your hosting or CDN panel.',
   },
   {
-    code: 'HTTP 302 / 307 CANONICAL',
+    code: 'Temporary 302 / 307 Redirect',
     severity: 'WARN',
-    rfc: 'RFC 9110 §15.4.3 / §15.4.8',
-    meaning: 'Temporary redirect used in chain; search engines may retain the non-canonical source URL.',
-    fix: 'Replace temporary 302/307 redirects with permanent 301 or 308 for domain-level canonical routing.',
+    rfc: 'SEO Signal',
+    meaning: 'Your domain uses a temporary redirect instead of a permanent one, which can split search engine ranking signals.',
+    fix: 'Change the redirect type to permanent 301 (or 308) in your hosting, CMS, or CDN redirect rules.',
   },
   {
-    code: 'REDIRECT_LOOP',
+    code: 'Redirect Loop',
     severity: 'FAIL',
-    rfc: 'RFC 9110 §15.4',
-    meaning: 'A subsequent hop revisited a URL already present in the visited Set (infinite cycle).',
-    fix: 'Set CDN SSL mode to Full (Strict) and remove conflicting www/HTTPS rewrite rules at origin.',
+    rfc: 'Site Unreachable',
+    meaning: 'Two or more URLs keep redirecting back to each other, causing a "Too Many Redirects" browser error.',
+    fix: 'Check for conflicting HTTPS or www rules between your CDN, web host, and WordPress/CMS settings.',
   },
   {
-    code: 'MAX_HOPS_EXCEEDED (>5)',
+    code: 'Too Many Redirects (>5 Steps)',
     severity: 'FAIL',
-    rfc: 'RFC 9110 §15.4',
-    meaning: 'Redirect chain exceeded 5 consecutive hops without reaching a terminal 2xx/4xx response.',
-    fix: 'Point the initial HTTP entry directly to the final canonical URL in a single 301 hop.',
+    rfc: 'Chain Too Long',
+    meaning: 'The website bounced through more than 5 redirects without finishing.',
+    fix: 'Update your initial http:// redirect so it points directly to your final https:// address in one step.',
   },
 ];
 
 const faqs: FaqEntry[] = [
   {
-    question: 'Why does the redirect checker always start at http:// instead of https://?',
+    question: 'Why does this redirect checker tool start at http:// instead of https://?',
     answer:
-      'Starting at plaintext http://{domain}/ verifies both your port 80 listener and your HTTP-to-HTTPS canonical upgrade chain—catching misconfigured servers that leave HTTP open or bounce through multiple hops before reaching HTTPS.',
+      'Starting at http:// tests what happens when someone types your domain name directly or clicks an older link. It confirms your site automatically upgrades visitors to https:// without extra delays or broken steps.',
   },
   {
-    question: 'How many redirect hops does the tracer follow before stopping?',
+    question: 'How many redirect steps will the tool follow?',
     answer:
-      'The iterative tracer follows up to 5 hops with manual redirect handling and O(H) Set cycle detection. Any chain exceeding 5 hops or revisiting a prior URL is flagged FAIL immediately.',
+      'It follows up to 5 redirect steps per website. If a chain goes past 5 steps or loops back to a previous page, it stops right away and flags the error so you can see exactly where the loop happens.',
   },
   {
-    question: 'What is the difference between 301 and 308 redirects for SEO?',
+    question: 'Should I use a 301 or a 302 redirect for my main domain?',
     answer:
-      'Both 301 (Moved Permanently) and 308 (Permanent Redirect) pass canonical signals to search engines. 308 strictly preserves the HTTP method (e.g. POST stays POST), whereas 301 may change POST to GET.',
+      'Use a 301 (permanent) redirect whenever you move traffic from http:// to https:// or from non-www to www. Reserve 302 redirects only for short-term promotions or temporary maintenance pages.',
   },
 ];
 ---
 
 <BaseLayout
   activePath="/domain-redirect-checker"
-  title="Bulk Domain Redirect Checker & HTTP-to-HTTPS Chain Tracer | domainschecker.net"
-  description="Trace HTTP-to-HTTPS redirect chains across up to 25 domains at once. Inspect hop-by-hop 301/302/307/308/200 status codes, loop detection, and final canonical URLs."
+  title="Domain Redirect Checker & HTTP to HTTPS Redirect Tool | domainschecker.net"
+  description="Trace HTTP to HTTPS redirects for 1 to 25 websites at once. Use our free redirect checker tool to spot 301 and 302 status codes, extra hops, missing HTTPS upgrades, and redirect loops."
   canonicalPath="/domain-redirect-checker"
-  appName="domainschecker.net Bulk Domain Redirect Checker"
+  appName="domainschecker.net Domain Redirect Checker"
   faqs={faqs}
   breadcrumbs={[
     { name: 'Home', path: '/' },
@@ -99,31 +99,31 @@ const faqs: FaqEntry[] = [
 >
   <section class="mb-5">
     <div class="flex flex-wrap items-center gap-2">
-      <span class="brutal-badge status-PASS">MANUAL HOP TRACER</span>
-      <span class="brutal-badge bg-white">MAX 5 HOPS • O(H) LOOP DETECTION • HTTPS CHECK</span>
+      <span class="brutal-badge status-PASS">DOMAIN REDIRECT CHECKER</span>
+      <span class="brutal-badge bg-white">HTTP TO HTTPS, 301/302 &amp; LOOP CHECK</span>
     </div>
     <h1 class="mt-3 text-3xl leading-[1.08] sm:text-5xl">
-      Bulk Domain Redirect Chain Checker
+      Domain Redirect Chain Checker
     </h1>
     <p class="mt-2 max-w-3xl text-sm text-[#2A2A28] sm:text-base">
-      Trace <code class="bg-white px-1">http://</code> &rarr;{' '}
-      <code class="bg-white px-1">https://</code> hops across 25 domains simultaneously. Catch
-      redirect loops, missing HTTPS upgrades, temporary 302s, and slow multi-hop chains.
+      Trace every step from <code class="bg-white px-1">http://</code> to{' '}
+      <code class="bg-white px-1">https://</code> across 1 to 25 websites at once. Catch redirect
+      loops, missing HTTPS upgrades, temporary 302s, and slow multi-step chains in seconds.
     </p>
   </section>
 
   <BulkScanner
     client:load
     defaultFocus="redirect"
-    ctaLabel="TRACE REDIRECT CHAINS"
+    ctaLabel="CHECK REDIRECTS"
     sampleDomains={['github.com', 'cloudflare.com', 'example.com']}
   />
 
   <StaticKnowledgeSection
     activePath="/domain-redirect-checker"
     sections={sections}
-    tableTitle="HTTP Redirect Chain Status Codes (RFC 9110)"
-    tableIntro="How our iterative redirect tracer classifies hop status codes, HTTPS upgrades, and circular loops."
+    tableTitle="Redirect Status Codes and Common Issues"
+    tableIntro="What each redirect result means for your visitors and search rankings, plus how to fix it."
     tableRows={tableRows}
     faqs={faqs}
   />
