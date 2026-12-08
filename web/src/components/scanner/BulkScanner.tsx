@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ClipboardEvent,
   type KeyboardEvent,
 } from 'react';
 import {
@@ -22,7 +23,9 @@ import {
   Play,
   RotateCcw,
   Search,
+  Sparkles,
   Square,
+  X,
 } from 'lucide-react';
 import type {
   CheckStatus,
@@ -30,6 +33,12 @@ import type {
   DomainDiagnosticResult,
   StreamEvent,
 } from '../../types/diagnostics';
+import {
+  MAX_INPUT_CHARS,
+  MAX_PER_SCAN,
+  extractDomains,
+  type ExtractionResult,
+} from '../../utils/domainExtractor';
 import { buildMarkdownReport, downloadCsvReport } from './exporters';
 import { CopyFixBriefButton, FixRecordBlock, ScopeNoticeCallout } from './FixRecordBlock';
 import { FocusedSingleReport, getModuleStatusForFocus } from './FocusedSingleReport';
@@ -78,8 +87,69 @@ interface PersistedScanState {
   totalExpected: number;
 }
 
-const MAX_FREE_DOMAINS = 10;
+interface QuotaState {
+  perScanLimit: number;
+  hour: { remaining: number; limit: number; resetAt: number };
+  day: { remaining: number; limit: number; resetAt: number };
+}
+
+const MAX_FREE_DOMAINS = MAX_PER_SCAN;
 const DEFAULT_SAMPLES = ['cloudflare.com', 'github.com', 'example.com'];
+const DEFAULT_PLACEHOLDER =
+  'Paste domains, URLs, emails, or messy lists (e.g. 1. https://example.com/path) — include a TLD like .com/.io';
+const EMPTY_EXTRACTION: ExtractionResult = {
+  valid: [],
+  overflow: [],
+  totalValidFound: 0,
+  duplicatesRemoved: 0,
+  emailsExtracted: 0,
+  ignoredLines: [],
+  truncated: false,
+};
+
+function parseQuotaFromHeaders(headers: Headers): QuotaState | null {
+  const hourRemaining = Number.parseInt(headers.get('X-Quota-Hour-Remaining') ?? '', 10);
+  const hourLimit = Number.parseInt(headers.get('X-Quota-Hour-Limit') ?? '', 10);
+  const hourResetAt = Number.parseInt(headers.get('X-Quota-Hour-Reset') ?? '', 10);
+  const dayRemaining = Number.parseInt(headers.get('X-Quota-Day-Remaining') ?? '', 10);
+  const dayLimit = Number.parseInt(headers.get('X-Quota-Day-Limit') ?? '', 10);
+  const dayResetAt = Number.parseInt(headers.get('X-Quota-Day-Reset') ?? '', 10);
+
+  if (
+    !Number.isFinite(hourRemaining) ||
+    !Number.isFinite(hourLimit) ||
+    !Number.isFinite(hourResetAt) ||
+    !Number.isFinite(dayRemaining) ||
+    !Number.isFinite(dayLimit) ||
+    !Number.isFinite(dayResetAt)
+  ) {
+    return null;
+  }
+
+  return {
+    perScanLimit: MAX_FREE_DOMAINS,
+    hour: {
+      remaining: Math.max(0, hourRemaining),
+      limit: Math.max(1, hourLimit),
+      resetAt: hourResetAt,
+    },
+    day: {
+      remaining: Math.max(0, dayRemaining),
+      limit: Math.max(1, dayLimit),
+      resetAt: dayResetAt,
+    },
+  };
+}
+
+function formatResetCountdown(resetAtMs: number, nowMs: number): string {
+  const diffMs = Math.max(0, resetAtMs - nowMs);
+  if (diffMs <= 60_000) return '<1m';
+  const totalMinutes = Math.ceil(diffMs / 60_000);
+  if (totalMinutes < 60) return `${totalMinutes}m`;
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+}
 
 function getSessionStorageKey(mode: DiagnosticFocus): string {
   return `dc_scan_state_v2_${mode}`;
@@ -137,41 +207,6 @@ function statusUrgencyRank(status: CheckStatus): number {
     default:
       return 6;
   }
-}
-
-function stripLineListPrefix(line: string): string {
-  return line
-    .trim()
-    .replace(/^(?:[-*•▪◦‣]\s*(?:\[[ xX]\]\s*)?|\d{1,4}[.):-]\s+)/, '')
-    .trim();
-}
-
-function normalizeTokenForCount(raw: string): string | null {
-  let s = raw.trim().replace(/^[<"'`(\[]+|[>"'`)\]]+$/g, '').trim();
-  const schemeIdx = s.indexOf('://');
-  if (schemeIdx !== -1) s = s.slice(schemeIdx + 3);
-  else if (s.toLowerCase().startsWith('mailto:')) s = s.slice(7);
-  const atIdx = s.lastIndexOf('@');
-  if (atIdx !== -1) s = s.slice(atIdx + 1);
-  s = s.split(/[/?#]/)[0] ?? '';
-  const colonIdx = s.indexOf(':');
-  if (colonIdx !== -1) s = s.slice(0, colonIdx);
-  s = s.replace(/\.+$/, '').toLowerCase();
-  if (!s || /^\d+$/.test(s)) return null;
-  return s;
-}
-
-function countInputDomains(raw: string): number {
-  const unique = new Set<string>();
-  for (const rawLine of raw.split(/\r?\n/)) {
-    const cleanedLine = stripLineListPrefix(rawLine);
-    if (!cleanedLine) continue;
-    for (const part of cleanedLine.split(/[\s,;]+/)) {
-      const normalized = normalizeTokenForCount(part);
-      if (normalized) unique.add(normalized);
-    }
-  }
-  return unique.size;
 }
 
 function readPersistedState(mode: DiagnosticFocus): PersistedScanState | null {
@@ -1070,7 +1105,7 @@ export default function BulkScanner({
   apiBaseUrl,
   waitlistWebhookUrl,
   turnstileSiteKey,
-  placeholder = 'yourdomain.com\nshop.yourdomain.com\nmail.yourdomain.com',
+  placeholder = DEFAULT_PLACEHOLDER,
   sampleDomains = DEFAULT_SAMPLES,
   ctaLabel = 'RUN HEALTH CHECK',
 }: BulkScannerProps) {
@@ -1112,12 +1147,17 @@ export default function BulkScanner({
   const [modalInitialTab, setModalInitialTab] = useState<DrawerTab | null>(null);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [elapsedMs, setElapsedMs] = useState(0);
+  const [extraction, setExtraction] = useState<ExtractionResult>(EMPTY_EXTRACTION);
+  const [pasteWarning, setPasteWarning] = useState<string | null>(null);
+  const [quota, setQuota] = useState<QuotaState | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const abortRef = useRef<AbortController | null>(null);
   const coldStartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const turnstileContainerRef = useRef<HTMLDivElement | null>(null);
   const turnstileWidgetIdRef = useRef<string | null>(null);
   const resultsSectionRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const shouldAutoScrollRef = useRef(false);
   const [hydratedMode, setHydratedMode] = useState<DiagnosticFocus | null>(null);
 
@@ -1143,6 +1183,7 @@ export default function BulkScanner({
         .join('\n');
       if (normalized) {
         setInput(normalized);
+        setExtraction(extractDomains(normalized, MAX_FREE_DOMAINS));
         setResults([]);
         setScanDurationMs(null);
         setTotalExpected(0);
@@ -1154,11 +1195,13 @@ export default function BulkScanner({
     const saved = readPersistedState(defaultFocus);
     if (saved) {
       setInput(saved.input);
+      setExtraction(saved.input ? extractDomains(saved.input, MAX_FREE_DOMAINS) : EMPTY_EXTRACTION);
       setResults(saved.results);
       setScanDurationMs(saved.scanDurationMs);
       setTotalExpected(saved.totalExpected);
     } else {
       setInput('');
+      setExtraction(EMPTY_EXTRACTION);
       setResults([]);
       setScanDurationMs(null);
       setTotalExpected(0);
@@ -1271,7 +1314,89 @@ export default function BulkScanner({
     return () => cancelAnimationFrame(rafId);
   }, [scanning, results.length, totalExpected, scrollToResults]);
 
-  const inputCount = useMemo(() => countInputDomains(input), [input]);
+  // Live 150ms debounced extraction using the shared domainExtractor engine
+  useEffect(() => {
+    if (!input) {
+      setExtraction(EMPTY_EXTRACTION);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setExtraction(extractDomains(input, MAX_FREE_DOMAINS));
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [input]);
+
+  // Hydrate live hourly/daily quota from GET /api/quota on mount (fails silently if unreachable)
+  useEffect(() => {
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const res = await fetch(`${resolvedApiBase}/api/quota`, {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          signal: controller.signal,
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as Partial<QuotaState>;
+        if (
+          data.hour &&
+          data.day &&
+          typeof data.hour.remaining === 'number' &&
+          typeof data.hour.limit === 'number' &&
+          typeof data.hour.resetAt === 'number' &&
+          typeof data.day.remaining === 'number' &&
+          typeof data.day.limit === 'number' &&
+          typeof data.day.resetAt === 'number'
+        ) {
+          setQuota({
+            perScanLimit: typeof data.perScanLimit === 'number' ? data.perScanLimit : MAX_FREE_DOMAINS,
+            hour: data.hour,
+            day: data.day,
+          });
+          setNowMs(Date.now());
+        }
+      } catch {
+        // Fail silently to fallback quota display
+      }
+    })();
+    return () => controller.abort();
+  }, [resolvedApiBase]);
+
+  // Keep reset countdown fresh when quota is exhausted
+  useEffect(() => {
+    if (!quota) return;
+    const effective = Math.min(quota.hour.remaining, quota.day.remaining);
+    if (effective > 0) return;
+    const interval = setInterval(() => {
+      setNowMs(Date.now());
+    }, 30_000);
+    return () => clearInterval(interval);
+  }, [quota]);
+
+  const effectiveRemainingQuota = quota
+    ? Math.min(quota.hour.remaining, quota.day.remaining)
+    : null;
+  const quotaExhausted = effectiveRemainingQuota === 0;
+  const limitingQuotaWindow: 'hour' | 'day' =
+    quota && quota.day.remaining < quota.hour.remaining ? 'day' : 'hour';
+  const limitingResetAt =
+    quota !== null
+      ? limitingQuotaWindow === 'day'
+        ? quota.day.resetAt
+        : quota.hour.resetAt
+      : null;
+  const exceedsRemainingQuota =
+    effectiveRemainingQuota !== null &&
+    effectiveRemainingQuota > 0 &&
+    extraction.valid.length > effectiveRemainingQuota;
+  const hasCleanupInfo =
+    extraction.totalValidFound > 0 &&
+    (extraction.duplicatesRemoved > 0 ||
+      extraction.ignoredLines.length > 0 ||
+      extraction.emailsExtracted > 0 ||
+      extraction.overflow.length > 0 ||
+      extraction.truncated);
+  const canStartScan = !scanning && extraction.valid.length > 0 && !quotaExhausted;
 
   const summary = useMemo(() => {
     let pass = 0;
@@ -1349,10 +1474,89 @@ export default function BulkScanner({
     }
   }, []);
 
+  function applyCleanInput(domainsToKeep: string[]) {
+    const cleaned = domainsToKeep.join('\n');
+    setInput(cleaned);
+    setExtraction(extractDomains(cleaned, MAX_FREE_DOMAINS));
+    setPasteWarning(null);
+    setErrorBanner(null);
+  }
+
+  function handlePaste(e: ClipboardEvent<HTMLTextAreaElement>) {
+    const files = e.clipboardData?.files;
+    if (!files || files.length === 0) {
+      setPasteWarning(null);
+      return;
+    }
+
+    const fileList = Array.from(files);
+    const hasBlockedFile = fileList.some((file) => {
+      if (file.type.startsWith('image/')) return true;
+      const isTextOrCsv =
+        file.type === 'text/plain' ||
+        file.type === 'text/csv' ||
+        /\.(?:txt|csv)$/i.test(file.name);
+      return !isTextOrCsv;
+    });
+
+    if (hasBlockedFile) {
+      e.preventDefault();
+      setPasteWarning(
+        "Images and binary files aren't supported — paste domains, URLs, or text lists."
+      );
+      return;
+    }
+
+    const textFile = fileList[0];
+    if (!textFile) return;
+
+    e.preventDefault();
+    if (textFile.size > MAX_INPUT_CHARS) {
+      setPasteWarning(
+        'That file exceeds the 50 KB limit — paste a smaller text or CSV list (up to 50 KB).'
+      );
+      return;
+    }
+
+    const targetEl = textareaRef.current;
+    const selStart = targetEl?.selectionStart ?? input.length;
+    const selEnd = targetEl?.selectionEnd ?? input.length;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const fileText = typeof reader.result === 'string' ? reader.result : '';
+      if (!fileText) return;
+      setInput((prev) => {
+        const before = prev.slice(0, selStart);
+        const after = prev.slice(selEnd);
+        const prefix = before && !before.endsWith('\n') ? '\n' : '';
+        const suffix = after && !after.startsWith('\n') ? '\n' : '';
+        const nextVal = `${before}${prefix}${fileText}${suffix}${after}`;
+        setExtraction(extractDomains(nextVal, MAX_FREE_DOMAINS));
+        return nextVal;
+      });
+      setPasteWarning(null);
+      setErrorBanner(null);
+    };
+    reader.onerror = () => {
+      setPasteWarning('Could not read the pasted file. Try copying and pasting its text directly.');
+    };
+    reader.readAsText(textFile);
+  }
+
   async function startScan(overrideInput?: string) {
-    const payloadText = (overrideInput ?? input).trim();
-    if (!payloadText) {
-      setErrorBanner('Enter at least one website address (for example: yoursite.com).');
+    const rawPayload = overrideInput ?? input;
+    const liveExtracted = extractDomains(rawPayload, MAX_FREE_DOMAINS);
+    setExtraction(liveExtracted);
+
+    if (liveExtracted.valid.length === 0) {
+      setErrorBanner(
+        'No valid public domains found. Include a TLD like .com or .io (company names alone cannot be scanned).'
+      );
+      return;
+    }
+
+    if (quotaExhausted) {
       return;
     }
 
@@ -1369,6 +1573,7 @@ export default function BulkScanner({
     setScanning(true);
     setColdStartNotice(false);
     setErrorBanner(null);
+    setPasteWarning(null);
     setInvalidEntries([]);
     setTruncatedCount(0);
     setResults([]);
@@ -1391,12 +1596,18 @@ export default function BulkScanner({
           Accept: 'application/x-ndjson',
         },
         body: JSON.stringify({
-          domains: payloadText,
+          domains: rawPayload,
           ...(supportsDkim && dkimSelector.trim() ? { dkimSelector: dkimSelector.trim() } : {}),
           ...(turnstileToken ? { turnstileToken } : {}),
         }),
         signal: controller.signal,
       });
+
+      const updatedQuota = parseQuotaFromHeaders(response.headers);
+      if (updatedQuota) {
+        setQuota(updatedQuota);
+        setNowMs(Date.now());
+      }
 
       if (coldStartTimerRef.current) {
         clearTimeout(coldStartTimerRef.current);
@@ -1476,7 +1687,7 @@ export default function BulkScanner({
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
       e.preventDefault();
-      if (!scanning) {
+      if (canStartScan) {
         void startScan();
       }
     }
@@ -1496,11 +1707,15 @@ export default function BulkScanner({
   function loadSampleBatch() {
     const text = sampleDomains.join('\n');
     setInput(text);
+    setExtraction(extractDomains(text, MAX_FREE_DOMAINS));
+    setPasteWarning(null);
     void startScan(text);
   }
 
   function handleClear() {
     setInput('');
+    setExtraction(EMPTY_EXTRACTION);
+    setPasteWarning(null);
     setResults([]);
     setSelectedDomain(null);
     setInvalidEntries([]);
@@ -1531,19 +1746,31 @@ export default function BulkScanner({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className={`inline-flex h-7 items-center border-2 border-[#111111] px-2.5 font-mono text-xs font-semibold leading-none tabular-nums ${
-                inputCount > MAX_FREE_DOMAINS
-                  ? 'bg-[#FFD026] text-[#111111]'
-                  : 'bg-[#F7F6F2] text-[#111111] dark:border-[#2C3240] dark:bg-[#191D27] dark:text-[#CBD5E1]'
+              className={`inline-flex h-7 items-center border-2 px-2.5 font-mono text-xs font-semibold leading-none tabular-nums transition-colors ${
+                extraction.totalValidFound === 0
+                  ? 'border-[#111111]/40 bg-[#F7F6F2] text-[#52524E] dark:border-[#2C3240] dark:bg-[#191D27] dark:text-[#94A3B8]'
+                  : extraction.totalValidFound > MAX_FREE_DOMAINS
+                    ? 'border-[#111111] bg-[#FF4D4D] text-white dark:border-[#FF5A5F] dark:bg-[#FF5A5F]/20 dark:text-[#FF8A8E]'
+                    : 'border-[#111111] bg-[#B7F52A] text-[#111111] dark:border-[#2EE59D]/60 dark:bg-[#2EE59D]/15 dark:text-[#2EE59D]'
               }`}
             >
-              {inputCount} / {MAX_FREE_DOMAINS} DOMAINS
+              {extraction.totalValidFound} / {MAX_FREE_DOMAINS} THIS SCAN
             </span>
+            {extraction.totalValidFound > MAX_FREE_DOMAINS && (
+              <button
+                type="button"
+                onClick={() => applyCleanInput(extraction.valid)}
+                disabled={scanning}
+                className="inline-flex h-7 cursor-pointer items-center border-2 border-[#111111] bg-[#FFD026] px-2.5 font-mono text-xs font-bold leading-none text-[#111111] transition-colors hover:bg-[#FFE066] disabled:opacity-50 dark:border-[#FF7A2F] dark:bg-[#FF7A2F]/20 dark:text-[#FFAE7A] dark:hover:bg-[#FF7A2F]/30"
+              >
+                Keep first {MAX_FREE_DOMAINS}
+              </button>
+            )}
             <button
               type="button"
               onClick={loadSampleBatch}
-              disabled={scanning}
-              className="inline-flex h-7 cursor-pointer items-center border-2 border-[#111111] bg-white px-2.5 font-mono text-xs font-semibold leading-none text-[#111111] transition-colors duration-150 hover:bg-[#B7F52A] disabled:opacity-50 dark:border-[#2C3240] dark:bg-[#191D27] dark:text-[#E2E8F0] dark:hover:border-[#475066] dark:hover:bg-[#1F2432] dark:hover:text-white"
+              disabled={scanning || quotaExhausted}
+              className="inline-flex h-7 cursor-pointer items-center border-2 border-[#111111] bg-white px-2.5 font-mono text-xs font-semibold leading-none text-[#111111] transition-colors duration-150 hover:bg-[#B7F52A] disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#2C3240] dark:bg-[#191D27] dark:text-[#E2E8F0] dark:hover:border-[#475066] dark:hover:bg-[#1F2432] dark:hover:text-white"
             >
               TRY EXAMPLE ({sampleDomains.length})
             </button>
@@ -1551,15 +1778,149 @@ export default function BulkScanner({
         </div>
 
         <textarea
+          ref={textareaRef}
           id="bulk-domain-input"
           rows={4}
           value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => {
+            setInput(e.target.value);
+            if (pasteWarning) setPasteWarning(null);
+          }}
+          onPaste={handlePaste}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
           spellCheck={false}
           className="mt-3 w-full resize-y border-2 border-[#111111] bg-[#F7F6F2] px-3.5 py-3 font-mono text-sm leading-relaxed text-[#111111] placeholder:text-[#52524E]/80 transition-colors focus:bg-white dark:border-[#2C3240] dark:bg-[#0E1016] dark:focus:border-[#FF7A2F] dark:focus:bg-[#11141C]"
         />
+
+        {/* Adversarial Paste Warning Banner (Images / Binary / Oversized File) */}
+        {pasteWarning && (
+          <div
+            role="alert"
+            className="mt-2.5 flex items-center justify-between gap-2.5 border-2 border-[#111111] bg-[#FFD026] px-3 py-2 font-mono text-xs font-semibold text-[#111111] dark:border-[#FF7A2F] dark:bg-[#2A1B12] dark:text-[#FFD6B8]"
+          >
+            <span className="inline-flex items-center gap-2">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{pasteWarning}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setPasteWarning(null)}
+              aria-label="Dismiss paste warning"
+              className="shrink-0 cursor-pointer p-0.5 opacity-80 transition-opacity hover:opacity-100"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
+        {/* Live 1-Line Extraction Diagnostic Status Bar */}
+        {input.trim().length > 0 && (extraction.totalValidFound === 0 || hasCleanupInfo) && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`mt-2.5 flex flex-wrap items-center justify-between gap-2 border px-3 py-2 font-mono text-[11px] leading-snug ${
+              extraction.totalValidFound === 0
+                ? 'border-[#D97706]/50 bg-[#FEF3C7]/70 text-[#78350F] dark:border-[#F59E0B]/40 dark:bg-[#241B0E] dark:text-[#FCD34D]'
+                : 'border-[#111111]/25 bg-[#F7F6F2] text-[#2A2A28] dark:border-[#2C3240] dark:bg-[#13161D] dark:text-[#CBD5E1]'
+            }`}
+          >
+            <span>
+              {extraction.totalValidFound === 0 ? (
+                <>
+                  0 valid domains found &middot; {extraction.ignoredLines.length}{' '}
+                  {extraction.ignoredLines.length === 1 ? 'line' : 'lines'} ignored (domains need a
+                  TLD like example.com &mdash; company names alone can&apos;t be scanned).
+                </>
+              ) : (
+                <>
+                  Ready: <strong>{extraction.valid.length}</strong>{' '}
+                  {extraction.valid.length === 1 ? 'domain' : 'domains'}
+                  {extraction.overflow.length > 0 && (
+                    <> &middot; {extraction.overflow.length} over 10-domain cap</>
+                  )}
+                  {extraction.duplicatesRemoved > 0 && (
+                    <>
+                      {' '}
+                      &middot; {extraction.duplicatesRemoved}{' '}
+                      {extraction.duplicatesRemoved === 1 ? 'duplicate' : 'duplicates'} removed
+                    </>
+                  )}
+                  {extraction.emailsExtracted > 0 && (
+                    <>
+                      {' '}
+                      &middot; {extraction.emailsExtracted} extracted from{' '}
+                      {extraction.emailsExtracted === 1 ? 'email' : 'emails'}
+                    </>
+                  )}
+                  {extraction.ignoredLines.length > 0 && (
+                    <>
+                      {' '}
+                      &middot; {extraction.ignoredLines.length} non-domain{' '}
+                      {extraction.ignoredLines.length === 1 ? 'line' : 'lines'} ignored
+                    </>
+                  )}
+                  {extraction.truncated && <> &middot; input capped at 50 KB</>}
+                </>
+              )}
+            </span>
+
+            {extraction.totalValidFound > 0 && (
+              <button
+                type="button"
+                onClick={() => applyCleanInput(extraction.valid)}
+                disabled={scanning}
+                className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 border border-[#111111]/40 bg-white px-2 font-mono text-[10px] font-bold uppercase tracking-wide text-[#111111] transition-colors hover:bg-[#B7F52A] disabled:opacity-50 dark:border-[#3C4457] dark:bg-[#191D27] dark:text-[#E2E8F0] dark:hover:border-[#FF7A2F] dark:hover:text-[#FF8E4D]"
+              >
+                <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span>Clean input</span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Pre-Flight Quota Warning (Exhausted or Exceeds Remaining Budget) */}
+        {quota && (quotaExhausted || exceedsRemainingQuota) && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`mt-2.5 flex flex-wrap items-center justify-between gap-2 border-2 px-3 py-2 font-mono text-xs font-semibold ${
+              quotaExhausted
+                ? 'border-[#111111] bg-[#FF4D4D]/15 text-[#991B1B] dark:border-[#FF5A5F]/60 dark:bg-[#2A1215] dark:text-[#FCA5A5]'
+                : 'border-[#111111] bg-[#FFD026]/25 text-[#6B4E00] dark:border-[#FF7A2F]/60 dark:bg-[#261A10] dark:text-[#FDBA74]'
+            }`}
+          >
+            <span className="inline-flex items-center gap-2">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              {quotaExhausted ? (
+                <span>
+                  {limitingQuotaWindow === 'day' ? 'Daily' : 'Hourly'} limit reached &mdash; resets
+                  in {limitingResetAt ? formatResetCountdown(limitingResetAt, nowMs) : 'soon'}
+                </span>
+              ) : (
+                <span>
+                  You have {effectiveRemainingQuota}{' '}
+                  {effectiveRemainingQuota === 1 ? 'check' : 'checks'} left{' '}
+                  {limitingQuotaWindow === 'day' ? 'today' : 'this hour'} &mdash; trim to{' '}
+                  {effectiveRemainingQuota} or wait for reset
+                </span>
+              )}
+            </span>
+
+            {!quotaExhausted && effectiveRemainingQuota !== null && effectiveRemainingQuota > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  applyCleanInput(extraction.valid.slice(0, effectiveRemainingQuota))
+                }
+                disabled={scanning}
+                className="inline-flex h-6 shrink-0 cursor-pointer items-center border-2 border-[#111111] bg-white px-2.5 font-mono text-[11px] font-bold text-[#111111] transition-colors hover:bg-[#B7F52A] disabled:opacity-50 dark:border-[#FF7A2F] dark:bg-[#191D27] dark:text-[#FFAE7A] dark:hover:bg-[#FF7A2F]/20"
+              >
+                Keep first {effectiveRemainingQuota}
+              </button>
+            )}
+          </div>
+        )}
 
         {supportsDkim && (
           <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-2.5">
@@ -1591,12 +1952,12 @@ export default function BulkScanner({
         )}
 
         <div className="mt-4 flex flex-col gap-3.5 border-t border-[#111111]/12 pt-4 lg:flex-row lg:items-center lg:justify-between dark:border-white/10">
-          <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={() => void startScan()}
-              disabled={scanning}
-              className="brutal-btn brutal-btn-primary h-11 px-5 text-sm uppercase tracking-wide"
+              disabled={!canStartScan}
+              className="brutal-btn brutal-btn-primary h-11 px-5 text-sm uppercase tracking-wide disabled:cursor-not-allowed disabled:opacity-50"
             >
               {scanning ? (
                 <>
@@ -1636,12 +1997,42 @@ export default function BulkScanner({
                 <span>CLEAR</span>
               </button>
             )}
+
+            {/* Live Hourly / Daily Quota Pill (Separate from Per-Scan Batch Cap) */}
+            <span
+              className={`inline-flex min-h-9 items-center gap-2 border-2 px-3 py-1.5 font-mono text-[11px] font-semibold leading-none tabular-nums ${
+                quotaExhausted
+                  ? 'border-[#FF4D4D] bg-[#FF4D4D]/12 text-[#991B1B] dark:border-[#FF5A5F]/60 dark:bg-[#2A1215] dark:text-[#FCA5A5]'
+                  : effectiveRemainingQuota !== null && effectiveRemainingQuota <= 5
+                    ? 'border-[#D97706] bg-[#FFD026]/20 text-[#6B4E00] dark:border-[#FF7A2F]/60 dark:bg-[#261A10] dark:text-[#FDBA74]'
+                    : 'border-[#111111]/25 bg-[#F7F6F2] text-[#2A2A28] dark:border-[#2C3240] dark:bg-[#191D27] dark:text-[#CBD5E1]'
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`h-2 w-2 shrink-0 rounded-full ${
+                  quotaExhausted
+                    ? 'bg-[#FF4D4D]'
+                    : effectiveRemainingQuota !== null && effectiveRemainingQuota <= 5
+                      ? 'bg-[#F59E0B] dark:bg-[#FF7A2F]'
+                      : 'bg-[#3F7A00] dark:bg-[#2EE59D]'
+                }`}
+              />
+              {quota ? (
+                <span>
+                  {quota.hour.remaining} / {quota.hour.limit} left this hour &middot;{' '}
+                  {quota.day.remaining} / {quota.day.limit} today
+                </span>
+              ) : (
+                <span>Free: 30/hr &middot; 60/day</span>
+              )}
+            </span>
           </div>
 
           <div className="flex flex-col gap-1 font-mono text-[11px] leading-relaxed text-[#52524E] lg:items-end lg:text-right dark:text-[#94A3B8]">
             <div>
-              Up to {MAX_FREE_DOMAINS} domains per scan &middot; Free: 30/hr, 60/day &middot;
-              Bullets &amp; numbers auto-cleaned
+              Up to {MAX_FREE_DOMAINS} domains per scan (numbered lists, URLs &amp; emails
+              auto-cleaned; company names without a TLD like .com won&apos;t scan).
             </div>
             <div>
               Need unbranded PDF reports or continuous domain monitoring?{' '}

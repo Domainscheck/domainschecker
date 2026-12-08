@@ -18,6 +18,7 @@ import {
   extractClientIp,
   verifyOriginSecret,
   type QuotaConfig,
+  type QuotaSnapshot,
 } from './middleware/rateLimiter.js';
 import {
   domainCache,
@@ -64,6 +65,16 @@ export interface ServerOptions {
   turnstileExpectedAction?: string;
   turnstileFetcher?: TurnstileFetchFn;
   quotaConfig?: QuotaConfig;
+  domainRunner?: typeof runDomainDiagnostics;
+}
+
+function applyQuotaHeaders(reply: FastifyReply, quota: QuotaSnapshot): void {
+  reply.header('X-Quota-Hour-Remaining', String(quota.hourRemaining));
+  reply.header('X-Quota-Hour-Limit', String(quota.hourLimit));
+  reply.header('X-Quota-Hour-Reset', String(quota.hourResetAt));
+  reply.header('X-Quota-Day-Remaining', String(quota.dayRemaining));
+  reply.header('X-Quota-Day-Limit', String(quota.dayLimit));
+  reply.header('X-Quota-Day-Reset', String(quota.dayResetAt));
 }
 
 interface ScanBody {
@@ -79,8 +90,10 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
   const app = Fastify({
     logger: options?.logger ?? process.env['NODE_ENV'] !== 'test',
     trustProxy: false, // Never trust spoofable X-Forwarded-For chains
-    bodyLimit: 64 * 1024, // 64 KB max body size
+    bodyLimit: 96 * 1024, // 96 KB max body size (50 KB input cap handled cleanly inside domainExtractor)
   });
+
+  const executeDomainScan = options?.domainRunner ?? runDomainDiagnostics;
 
   const allowedOrigins = parseAllowedOrigins(options?.allowedOrigin, isProduction);
   await app.register(cors, {
@@ -98,7 +111,17 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
     },
     methods: ['GET', 'POST', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Accept', 'X-Turnstile-Token'],
-    exposedHeaders: ['X-RateLimit-Limit', 'X-RateLimit-Remaining', 'Retry-After'],
+    exposedHeaders: [
+      'X-RateLimit-Limit',
+      'X-RateLimit-Remaining',
+      'Retry-After',
+      'X-Quota-Hour-Remaining',
+      'X-Quota-Hour-Limit',
+      'X-Quota-Hour-Reset',
+      'X-Quota-Day-Remaining',
+      'X-Quota-Day-Limit',
+      'X-Quota-Day-Reset',
+    ],
   });
 
   const originSecret = (options?.originSecret ?? process.env['ORIGIN_SECRET'] ?? '').trim();
@@ -155,6 +178,36 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
     };
   });
 
+  const handleQuotaPeek = async (request: FastifyRequest, reply: FastifyReply) => {
+    const ip = extractClientIp(request, isProduction);
+    if (!ip) {
+      return reply.code(403).send({
+        error: 'MISSING_CLIENT_IP',
+        message: 'Forbidden.',
+      });
+    }
+
+    const snapshot = quotaEngine.peek(ip);
+    reply.header('Cache-Control', 'no-store');
+    applyQuotaHeaders(reply, snapshot);
+    return reply.code(200).send({
+      perScanLimit: snapshot.perScanLimit,
+      hour: {
+        remaining: snapshot.hourRemaining,
+        limit: snapshot.hourLimit,
+        resetAt: snapshot.hourResetAt,
+      },
+      day: {
+        remaining: snapshot.dayRemaining,
+        limit: snapshot.dayLimit,
+        resetAt: snapshot.dayResetAt,
+      },
+    });
+  };
+
+  app.get('/api/quota', handleQuotaPeek);
+  app.get('/api/v1/quota', handleQuotaPeek);
+
   app.get<{ Querystring: { domain?: string; dkimSelector?: string } }>(
     '/api/v1/check',
     async (request, reply) => {
@@ -192,6 +245,7 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
 
     if (!ipLock.tryAcquire(ip)) {
       reply.header('Retry-After', '5');
+      applyQuotaHeaders(reply, quotaEngine.peek(ip));
       return reply.code(429).send({
         error: 'CONCURRENT_SCAN_ACTIVE',
         message: 'An active scan is already running for your IP. Wait for it to finish.',
@@ -203,6 +257,7 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
       const decision = quotaEngine.consume(ip, 1);
       reply.header('X-RateLimit-Limit', String(decision.limit));
       reply.header('X-RateLimit-Remaining', String(decision.remaining));
+      applyQuotaHeaders(reply, decision.quota);
 
       if (!decision.allowed) {
         reply.header('Retry-After', String(decision.retryAfterSec));
@@ -215,7 +270,7 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
       }
 
       // Always use forced server LRU cache + Singleflight (ignore client Cache-Control/Pragma)
-      const result = await runDomainDiagnostics(sanitized.domain, {
+      const result = await executeDomainScan(sanitized.domain, {
         dkimSelector: selectorCheck.selector,
       });
       reply.header('Cache-Control', 'public, max-age=60');
@@ -289,6 +344,7 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
     // 3. O(1) Per-IP Concurrency Lock (max 1 active scan per IP)
     if (!ipLock.tryAcquire(ip)) {
       reply.header('Retry-After', '5');
+      applyQuotaHeaders(reply, quotaEngine.peek(ip));
       return reply.code(429).send({
         error: 'CONCURRENT_SCAN_ACTIVE',
         message: 'An active scan is already running for your IP. Wait for it to finish.',
@@ -300,6 +356,7 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
     const decision = quotaEngine.consume(ip, batch.valid.length);
     reply.header('X-RateLimit-Limit', String(decision.limit));
     reply.header('X-RateLimit-Remaining', String(decision.remaining));
+    applyQuotaHeaders(reply, decision.quota);
 
     if (!decision.allowed) {
       ipLock.release(ip);
@@ -344,7 +401,7 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
         await runWorkerPool(batch.valid, BULK_CONCURRENCY, async (domain) => {
           try {
             // Forced server LRU cache + Singleflight (client Cache-Control / Pragma ignored)
-            const res = await runDomainDiagnostics(domain, {
+            const res = await executeDomainScan(domain, {
               dkimSelector: selectorCheck.selector,
             });
             writeEvent({ type: 'result', data: res });

@@ -41,6 +41,13 @@ export class BoundedLRU<K, V> {
     return this.map.has(key);
   }
 
+  /**
+   * Read-only O(1) lookup that does not mutate LRU recency or counters.
+   */
+  public peek(key: K): V | undefined {
+    return this.map.get(key);
+  }
+
   public get(key: K): V | undefined {
     const val = this.map.get(key);
     if (val === undefined) return undefined;
@@ -241,6 +248,16 @@ export interface QuotaConfig {
   dayWindowMs?: number;
 }
 
+export interface QuotaSnapshot {
+  perScanLimit: number;
+  hourRemaining: number;
+  hourLimit: number;
+  hourResetAt: number;
+  dayRemaining: number;
+  dayLimit: number;
+  dayResetAt: number;
+}
+
 export interface QuotaDecision {
   allowed: boolean;
   reason?: 'MAX_DOMAINS_PER_REQUEST' | 'IP_HOURLY_LIMIT' | 'IP_DAILY_LIMIT' | 'SUBNET_HOURLY_LIMIT';
@@ -249,6 +266,32 @@ export interface QuotaDecision {
   retryAfterSec: number;
   ipKey: string;
   subnetKey: string;
+  quota: QuotaSnapshot;
+}
+
+function summarizeWindowBucket(
+  bucket: WeightedWindowBucket,
+  limit: number,
+  windowMs: number,
+  nowMs: number
+): { remaining: number; resetAt: number } {
+  const elapsed = Math.max(0, Math.min(windowMs, nowMs - bucket.windowStart));
+  const prevWeight = (windowMs - elapsed) / windowMs;
+  const effectiveNow = bucket.currentCount + bucket.prevCount * prevWeight;
+  const remaining = Math.max(0, Math.floor(limit - effectiveNow));
+
+  if (remaining > 0) {
+    return {
+      remaining,
+      resetAt: bucket.windowStart + windowMs,
+    };
+  }
+
+  const nextSlot = evaluateWeightedWindow(bucket, 1, limit, windowMs, nowMs);
+  return {
+    remaining: 0,
+    resetAt: nowMs + nextSlot.retryAfterSec * 1_000,
+  };
 }
 
 /**
@@ -285,6 +328,47 @@ export class DomainQuotaEngine {
     this.dayWindowMs = config?.dayWindowMs ?? DAY_MS;
   }
 
+  /**
+   * Read-only quota inspection: computes remaining hourly and daily domain checks
+   * and reset timestamps WITHOUT mutating maps or incrementing usage.
+   */
+  public peek(rawIp: string, nowMs = Date.now()): QuotaSnapshot {
+    const ipKey = normalizeIp(rawIp);
+    const hourBucket = advanceBucket(this.ipHourly.peek(ipKey), this.hourWindowMs, nowMs);
+    const dayBucket = advanceBucket(this.ipDaily.peek(ipKey), this.dayWindowMs, nowMs);
+
+    const hourStatus = summarizeWindowBucket(hourBucket, this.ipHourlyLimit, this.hourWindowMs, nowMs);
+    const dayStatus = summarizeWindowBucket(dayBucket, this.ipDailyLimit, this.dayWindowMs, nowMs);
+
+    return {
+      perScanLimit: this.maxDomainsPerRequest,
+      hourRemaining: hourStatus.remaining,
+      hourLimit: this.ipHourlyLimit,
+      hourResetAt: hourStatus.resetAt,
+      dayRemaining: dayStatus.remaining,
+      dayLimit: this.ipDailyLimit,
+      dayResetAt: dayStatus.resetAt,
+    };
+  }
+
+  private snapshotFromBuckets(
+    hourBucket: WeightedWindowBucket,
+    dayBucket: WeightedWindowBucket,
+    nowMs: number
+  ): QuotaSnapshot {
+    const hourStatus = summarizeWindowBucket(hourBucket, this.ipHourlyLimit, this.hourWindowMs, nowMs);
+    const dayStatus = summarizeWindowBucket(dayBucket, this.ipDailyLimit, this.dayWindowMs, nowMs);
+    return {
+      perScanLimit: this.maxDomainsPerRequest,
+      hourRemaining: hourStatus.remaining,
+      hourLimit: this.ipHourlyLimit,
+      hourResetAt: hourStatus.resetAt,
+      dayRemaining: dayStatus.remaining,
+      dayLimit: this.ipDailyLimit,
+      dayResetAt: dayStatus.resetAt,
+    };
+  }
+
   public consume(rawIp: string, domainCount: number, nowMs = Date.now()): QuotaDecision {
     const ipKey = normalizeIp(rawIp);
     const subnetKey = computeSubnetKey(ipKey);
@@ -299,6 +383,7 @@ export class DomainQuotaEngine {
         retryAfterSec: 1,
         ipKey,
         subnetKey,
+        quota: this.peek(ipKey, nowMs),
       };
     }
 
@@ -323,6 +408,7 @@ export class DomainQuotaEngine {
         retryAfterSec: hourEval.retryAfterSec,
         ipKey,
         subnetKey,
+        quota: this.snapshotFromBuckets(hourBucket, dayBucket, nowMs),
       };
     }
 
@@ -343,6 +429,7 @@ export class DomainQuotaEngine {
         retryAfterSec: dayEval.retryAfterSec,
         ipKey,
         subnetKey,
+        quota: this.snapshotFromBuckets(hourBucket, dayBucket, nowMs),
       };
     }
 
@@ -363,6 +450,7 @@ export class DomainQuotaEngine {
         retryAfterSec: subnetEval.retryAfterSec,
         ipKey,
         subnetKey,
+        quota: this.snapshotFromBuckets(hourBucket, dayBucket, nowMs),
       };
     }
 
@@ -382,6 +470,7 @@ export class DomainQuotaEngine {
       retryAfterSec: 0,
       ipKey,
       subnetKey,
+      quota: this.snapshotFromBuckets(hourBucket, dayBucket, nowMs),
     };
   }
 
