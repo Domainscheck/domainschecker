@@ -9,6 +9,7 @@ import {
 } from 'react';
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowRight,
   ArrowUpDown,
   Check,
@@ -92,6 +93,15 @@ const FOCUS_TABS: ReadonlyArray<{ id: DiagnosticFocus; label: string }> = [
   { id: 'rdns', label: 'Reverse DNS' },
   { id: 'redirect', label: 'Redirects' },
 ];
+
+const SCANNING_STEPS_BY_FOCUS: Record<DiagnosticFocus, readonly string[]> = {
+  overview: ['DNS & MX', 'SPF / DMARC / BIMI', 'SSL / TLS Chain', 'Security & DNSBL', 'RDAP Expiry', 'HTTP Redirects'],
+  dns: ['A / AAAA / CNAME', 'MX Host Readiness', 'NS Redundancy', 'SOA & TXT', 'CAA & DNSSEC', 'Dangling CNAME'],
+  ssl: ['TCP Port 443 SNI', 'Cert Validity & Expiry', 'Trust Chain', 'SANs & Protocol', 'TLS 1.2 / 1.3 Probes', 'CAA & DNSSEC'],
+  email: ['Recursive SPF DFS', 'DMARC Policy & rua=', 'DKIM Selector', 'BIMI Readiness', 'MTA-STS & TLS-RPT', 'MX-IP DNSBL'],
+  rdns: ['IPv4 (A) Lookup', 'IPv6 (AAAA) Lookup', 'PTR Resolution', 'FCrDNS Confirmation'],
+  redirect: ['HTTP Root GET', '301 / 302 / 308 Hops', 'Location Targets', 'Loop & Downgrade Check', 'Final Status'],
+};
 
 function focusToDrawerTab(focus: DiagnosticFocus): DrawerTab {
   switch (focus) {
@@ -1101,11 +1111,14 @@ export default function BulkScanner({
   const [selectedDomain, setSelectedDomain] = useState<string | null>(null);
   const [modalInitialTab, setModalInitialTab] = useState<DrawerTab | null>(null);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [elapsedMs, setElapsedMs] = useState(0);
 
   const abortRef = useRef<AbortController | null>(null);
   const coldStartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const turnstileContainerRef = useRef<HTMLDivElement | null>(null);
   const turnstileWidgetIdRef = useRef<string | null>(null);
+  const resultsSectionRef = useRef<HTMLDivElement | null>(null);
+  const shouldAutoScrollRef = useRef(false);
   const [hydratedMode, setHydratedMode] = useState<DiagnosticFocus | null>(null);
 
   const supportsDkim = defaultFocus === 'overview' || defaultFocus === 'email';
@@ -1221,6 +1234,43 @@ export default function BulkScanner({
     };
   }, []);
 
+  // Live elapsed timer while scanning so users always see active progress
+  useEffect(() => {
+    if (!scanning) {
+      setElapsedMs(0);
+      return;
+    }
+    const startedAt = performance.now();
+    const interval = setInterval(() => {
+      setElapsedMs(Math.round(performance.now() - startedAt));
+    }, 100);
+    return () => clearInterval(interval);
+  }, [scanning]);
+
+  const scrollToResults = useCallback(() => {
+    if (!resultsSectionRef.current || typeof window === 'undefined') return;
+    const prefersReduced =
+      window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    resultsSectionRef.current.scrollIntoView({
+      behavior: prefersReduced ? 'auto' : 'smooth',
+      block: 'start',
+    });
+  }, []);
+
+  // Smoothly scroll to results once a fresh user-initiated scan yields results
+  useEffect(() => {
+    if (!shouldAutoScrollRef.current) return;
+    const readyForScroll =
+      (!scanning && results.length > 0) || (scanning && totalExpected > 1 && results.length > 0);
+    if (!readyForScroll) return;
+
+    shouldAutoScrollRef.current = false;
+    const rafId = requestAnimationFrame(() => {
+      scrollToResults();
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [scanning, results.length, totalExpected, scrollToResults]);
+
   const inputCount = useMemo(() => countInputDomains(input), [input]);
 
   const summary = useMemo(() => {
@@ -1314,6 +1364,7 @@ export default function BulkScanner({
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
+    shouldAutoScrollRef.current = true;
 
     setScanning(true);
     setColdStartNotice(false);
@@ -1615,21 +1666,68 @@ export default function BulkScanner({
           </div>
         )}
 
-        {/* Progress Bar */}
-        {scanning && totalExpected > 0 && (
-          <div className="mt-4">
-            <div className="flex justify-between font-mono text-[11px] font-semibold">
-              <span>CHECKING YOUR WEBSITES</span>
-              <span className="tabular-nums">
-                {results.length} of {totalExpected} ({progressPct}%)
+        {/* Live Scanning Progress Bar */}
+        {scanning && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mt-4 border-2 border-[#111111] border-l-4 border-l-[#FFD026] bg-[#F7F6F2] px-3.5 py-2.5 dark:border-[#2C3240] dark:border-l-[#FF7A2F] dark:bg-[#191D27]"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs font-semibold">
+              <span className="inline-flex items-center gap-2 text-[#111111]">
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                <span>
+                  {totalExpected > 1
+                    ? `CHECKING ${results.length} OF ${totalExpected} DOMAINS`
+                    : 'RUNNING LIVE DIAGNOSTICS...'}
+                </span>
+              </span>
+              <span className="tabular-nums text-[#52524E]">
+                {(elapsedMs / 1000).toFixed(1)}s
+                {totalExpected > 1 ? ` · ${progressPct}%` : ''}
               </span>
             </div>
-            <div className="mt-1.5 h-3 w-full border-2 border-[#111111] bg-[#F7F6F2]">
-              <div
-                className="h-full bg-[#B7F52A] transition-all duration-150"
-                style={{ width: `${progressPct}%` }}
+            {totalExpected > 0 && (
+              <div className="mt-2 h-2.5 w-full border-2 border-[#111111] bg-white dark:border-[#2C3240] dark:bg-[#0E1016]">
+                <div
+                  className="h-full bg-[#B7F52A] transition-all duration-150"
+                  style={{ width: `${Math.max(results.length === 0 ? 12 : progressPct, 12)}%` }}
+                />
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Clear Completion Banner with Jump-to-Results Action */}
+        {!scanning && results.length > 0 && !errorBanner && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mt-4 flex flex-col gap-2.5 border-2 border-[#111111] border-l-4 border-l-[#B7F52A] bg-[#F7F6F2] px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between dark:border-[#2C3240] dark:border-l-[#2EE59D] dark:bg-[#191D27]"
+          >
+            <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
+              <CheckCircle2
+                className="h-4 w-4 shrink-0 text-[#3F7A00] dark:text-[#2EE59D]"
+                aria-hidden="true"
               />
+              <span className="font-bold uppercase text-[#111111]">Scan Complete</span>
+              <span className="text-[#52524E]">
+                &middot; {results.length} domain{results.length === 1 ? '' : 's'} checked
+                {scanDurationMs !== null
+                  ? ` in ${(scanDurationMs / 1000).toFixed(2)}s`
+                  : results[0]
+                    ? ` in ${(results[0].durationMs / 1000).toFixed(2)}s`
+                    : ''}
+              </span>
             </div>
+            <button
+              type="button"
+              onClick={scrollToResults}
+              className="inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 border-2 border-[#111111] bg-white px-3 font-mono text-[11px] font-bold uppercase leading-none text-[#111111] transition-colors hover:bg-[#B7F52A] dark:border-[#3C4457] dark:bg-[#13161D] dark:text-[#F3F5F8] dark:hover:border-[#FF7A2F] dark:hover:bg-[#1F2432] dark:hover:text-[#FF8E4D]"
+            >
+              <span>View Results</span>
+              <ArrowDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            </button>
           </div>
         )}
 
@@ -1671,31 +1769,75 @@ export default function BulkScanner({
         )}
       </div>
 
-      {/* Single-Site Report: Full Health Dashboard on overview, Specialized View on Tool Modes */}
-      {results.length === 1 && !scanning && (
-        <div className="space-y-4">
-          {focus === 'overview' ? (
-            <SingleSiteReport
-              result={results[0]!}
-              copiedMarkdown={copiedMarkdown}
-              pdfPanelOpen={pdfPanelOpen}
-              onTogglePdf={() => setPdfPanelOpen((prev) => !prev)}
-              onDownloadCsv={() => downloadCsvReport(results)}
-              onCopySummary={handleCopyMarkdown}
-              onOpenReport={handleSelectRow}
-            />
-          ) : (
-            <FocusedSingleReport
-              result={results[0]!}
-              focus={focus}
-              copiedMarkdown={copiedMarkdown}
-              pdfPanelOpen={pdfPanelOpen}
-              onTogglePdf={() => setPdfPanelOpen((prev) => !prev)}
-              onDownloadCsv={() => downloadCsvReport(results)}
-              onCopySummary={handleCopyMarkdown}
-              onOpenReport={handleSelectRow}
-            />
-          )}
+      {/* Results Anchor Container (Auto-Scroll Target Below Sticky Header) */}
+      <div ref={resultsSectionRef} className="scroll-mt-24 space-y-5">
+        {/* Instant Live Scanning Skeleton Card (Eliminates Dead-Air Uncertainty) */}
+        {scanning && results.length === 0 && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="brutal-card results-reveal-enter border-l-[6px] border-l-[#FFD026] p-5 sm:p-6"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <Loader2
+                  className="h-5 w-5 shrink-0 animate-spin text-[#111111] dark:text-[#FF8E4D]"
+                  aria-hidden="true"
+                />
+                <span className="font-display text-lg font-bold text-[#111111] sm:text-xl">
+                  Running live protocol checks...
+                </span>
+              </div>
+              <span className="font-mono text-xs font-semibold tabular-nums text-[#52524E]">
+                {(elapsedMs / 1000).toFixed(1)}s elapsed
+              </span>
+            </div>
+            <p className="mt-1.5 font-mono text-xs text-[#52524E]">
+              Querying live public resolvers and network endpoints directly — results will appear
+              automatically as soon as checks finish.
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {SCANNING_STEPS_BY_FOCUS[focus].map((stepLabel) => (
+                <span
+                  key={stepLabel}
+                  className="inline-flex h-7 items-center gap-1.5 border border-[#111111]/30 bg-[#F7F6F2] px-2.5 font-mono text-[11px] font-semibold text-[#2A2A28] dark:border-[#2C3240] dark:bg-[#191D27] dark:text-[#CBD5E1]"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#FFD026] dark:bg-[#FF7A2F]"
+                  />
+                  <span>{stepLabel}</span>
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Single-Site Report: Full Health Dashboard on overview, Specialized View on Tool Modes */}
+        {results.length === 1 && !scanning && (
+          <div className="results-reveal-enter space-y-4">
+            {focus === 'overview' ? (
+              <SingleSiteReport
+                result={results[0]!}
+                copiedMarkdown={copiedMarkdown}
+                pdfPanelOpen={pdfPanelOpen}
+                onTogglePdf={() => setPdfPanelOpen((prev) => !prev)}
+                onDownloadCsv={() => downloadCsvReport(results)}
+                onCopySummary={handleCopyMarkdown}
+                onOpenReport={handleSelectRow}
+              />
+            ) : (
+              <FocusedSingleReport
+                result={results[0]!}
+                focus={focus}
+                copiedMarkdown={copiedMarkdown}
+                pdfPanelOpen={pdfPanelOpen}
+                onTogglePdf={() => setPdfPanelOpen((prev) => !prev)}
+                onDownloadCsv={() => downloadCsvReport(results)}
+                onCopySummary={handleCopyMarkdown}
+                onOpenReport={handleSelectRow}
+              />
+            )}
 
           {pdfPanelOpen && (
             <div className="brutal-card bg-[#B7F52A]/15 p-4 sm:p-5">
@@ -1833,7 +1975,7 @@ export default function BulkScanner({
 
       {/* Multi-Site Results Table (Shown When Scanning or When 2+ Domains Checked) */}
       {(results.length > 1 || (results.length === 1 && scanning)) && (
-        <div className="brutal-card overflow-hidden">
+        <div className="brutal-card results-reveal-enter overflow-hidden">
           {/* Top Toolbar: View Tabs & Export Buttons */}
           <div className="flex flex-col gap-3 border-b-2 border-[#111111] bg-[#F7F6F2] p-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Result view">
@@ -2108,6 +2250,8 @@ export default function BulkScanner({
           </div>
         </div>
       )}
+
+      </div>
 
       {/* Automated Monitoring Waitlist Bar */}
       <WaitlistBar webhookUrl={resolvedWebhook} source={`scanner-${defaultFocus}`} compact />

@@ -9,7 +9,7 @@
 - https://domainschecker.net/bulk-spf-dmarc-checker : Bulk SPF 10-Lookup Validator, DMARC Syntax & Mail Blacklist Checker
 - https://domainschecker.net/reverse-dns-lookup : Bulk Reverse DNS (rDNS) & PTR Record Lookup
 - https://domainschecker.net/domain-redirect-checker : Domain Redirect & HTTP to HTTPS Chain Checker
-- https://domainschecker.net/mxtoolbox-alternative : Ad-free MXToolbox Alternative (no 24-hour lockout)
+- https://domainschecker.net/mxtoolbox-alternative : domainschecker.net vs MXToolbox — 2026 feature, free limit, and pricing comparison guide
 - https://domainschecker.net/domain-monitoring : Automated Monitoring & Agency Plans (Starter $9/mo for 25 domains + 90-day Diff Alerts; Agency $29/mo for 150 domains + White-Label PDFs & Client Folders)
 
 ## Troubleshooting Guides
@@ -26,5 +26,5 @@
 
 ## Public Check Endpoint
 - Single-domain JSON check:
-  `GET https://api.domainschecker.net/api/v1/check?domain=example.com`
-  Returns live results across all 6 health checks (DNS and PTR, SPF and DMARC, SSL, security, domain expiry, and redirects).
+  `GET https://domainschecker.net/api/v1/check?domain=example.com`
+  Returns live results across all 6 health checks (DNS/PTR/FCrDNS, SPF/DMARC/DKIM/BIMI, SSL/TLS, security headers/CAA/DNSSEC, domain expiry, and HTTP redirects).

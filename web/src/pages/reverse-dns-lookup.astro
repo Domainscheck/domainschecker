@@ -12,7 +12,7 @@ const sections: KnowledgeSection[] = [
     heading: 'What Reverse DNS (PTR) Checks and When It Matters',
     body: 'Normal DNS turns a website name into a server IP address. Reverse DNS (rDNS) works the other way around: it checks whether a server IP address points back to a real hostname using a PTR record. If you run your own mail server or send business emails from a dedicated server IP, inbox providers like Gmail and Microsoft often reject or filter mail when a valid PTR record is missing.',
     bullets: [
-      'Automatically finds the IPv4 server addresses for up to 25 domains or mail hostnames and checks each PTR record.',
+      'Automatically finds IPv4 and IPv6 server addresses for up to 10 domains or mail hostnames and checks PTR + FCrDNS.',
       'Helps you spot missing PTR records, generic hosting defaults, or mismatches on dedicated mail servers.',
       'Reassures regular website owners: if your site sits behind a CDN or shared host (like Cloudflare or Shopify), a missing or host-branded PTR record on your main website is normal and does not hurt SEO.',
     ],
@@ -68,7 +68,7 @@ const faqs: FaqEntry[] = [
   {
     question: 'Can I check PTR records online for mail server hostnames like mail.example.com?',
     answer:
-      'Yes. You can paste full subdomains like mail.example.com or smtp.yourcompany.com into the box above. We resolve up to 25 domains or mail hostnames in a single scan.',
+      'Yes. You can paste full subdomains like mail.example.com or smtp.yourcompany.com into the box above. We resolve up to 10 domains or mail hostnames in a single scan.',
   },
   {
     question: 'Where do I fix a missing PTR record?',
