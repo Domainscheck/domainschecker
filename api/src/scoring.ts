@@ -218,10 +218,12 @@ export function evaluateDomainScoring(bundle: DiagnosticModulesBundle): ScoringS
     {
       id: 'dns-core',
       checkName: 'DNS Zone & Records',
-      status: dns.domainAvailability,
+      status: dns.danglingCname?.detected ? 'FAIL' : dns.domainAvailability,
       weight: 45,
       optional: false,
-      reasonIfDeducted: dns.notes[0] ?? 'Domain DNS records could not be resolved',
+      reasonIfDeducted: dns.danglingCname?.detected
+        ? (dns.danglingCname.notes[0] ?? 'Dangling CNAME target returned NXDOMAIN')
+        : (dns.notes[0] ?? 'Domain DNS records could not be resolved'),
     },
     {
       id: 'ns-redundancy',

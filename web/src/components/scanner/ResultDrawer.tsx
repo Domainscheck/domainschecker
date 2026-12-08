@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import type { DomainDiagnosticResult } from '../../types/diagnostics';
+import { FixRecordBlock, ScopeNoticeCallout } from './FixRecordBlock';
 import {
   buildDomainActionPlan,
   buildFixGuideText,
@@ -129,6 +130,14 @@ const IssueCard = memo(function IssueCard({
           What to do next
         </div>
         <p className="mt-1 text-sm leading-relaxed text-[#111111]">{item.fix}</p>
+        {item.fixRecord && <FixRecordBlock fixRecord={item.fixRecord} />}
+        {item.manualSteps && item.manualSteps.length > 0 && (
+          <ol className="mt-2.5 list-decimal space-y-1 pl-5 text-xs leading-relaxed text-[#2A2A28]">
+            {item.manualSteps.map((step, idx) => (
+              <li key={idx}>{step}</li>
+            ))}
+          </ol>
+        )}
       </div>
 
       {/* Optional Compact Technical Proof + Jump to Technical Tab */}
@@ -485,13 +494,13 @@ export const ResultDrawer = memo(function ResultDrawer({
                 </div>
               </div>
 
-              <p className="mt-3 text-xs leading-relaxed text-[#52524E]">{actionPlan.scopeNote}</p>
+              <ScopeNoticeCallout>{actionPlan.scopeNote}</ScopeNoticeCallout>
 
               {/* Category Scores & Score Deductions Breakdown */}
               {result.scoring && (
-                <div className="mt-4 space-y-3 border-t-2 border-[#111111]/10 pt-4">
+                <div className="mt-4 space-y-3 border-t border-[#111111]/12 pt-4 dark:border-white/10">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#111111]">
+                    <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#52524E] dark:text-[#94A3B8]">
                       Category Scores &amp; Coverage ({result.scoring.coverage.percentage}% tested)
                     </span>
                     {result.scoring.inconclusive && (
@@ -500,21 +509,28 @@ export const ResultDrawer = memo(function ResultDrawer({
                       </span>
                     )}
                   </div>
-                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                     {Object.values(result.scoring.categories).map((cat) => (
                       <div
                         key={cat.key}
-                        className="border-2 border-[#111111] bg-[#F7F6F2] p-2.5 font-mono text-xs"
+                        className="flex flex-col justify-between border-2 border-[#111111] bg-[#F7F6F2] p-3.5 font-mono text-xs dark:border-[#2C3240] dark:bg-[#191D27]"
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="truncate font-bold text-[#111111]">{cat.label}</span>
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="font-semibold leading-snug text-[#111111]">
+                            {cat.label}
+                          </span>
                           <StatusPill status={cat.status} compact />
                         </div>
-                        <div className="mt-1.5 flex items-baseline justify-between gap-2">
-                          <span className="text-base font-bold tabular-nums text-[#111111]">
-                            {cat.score !== null ? `${cat.score}/100` : 'N/A'}
-                          </span>
-                          <span className="text-[10px] text-[#52524E]">
+                        <div className="mt-3 flex items-baseline justify-between gap-2">
+                          <div className="flex items-baseline gap-0.5 tabular-nums">
+                            <span className="font-display text-xl font-bold leading-none text-[#111111]">
+                              {cat.score !== null ? cat.score : 'N/A'}
+                            </span>
+                            {cat.score !== null && (
+                              <span className="font-mono text-[10px] text-[#52524E]">/100</span>
+                            )}
+                          </div>
+                          <span className="text-[10px] tabular-nums text-[#52524E]">
                             {cat.coverage.tested}/{cat.coverage.total} tested
                           </span>
                         </div>
@@ -815,7 +831,7 @@ export const ResultDrawer = memo(function ResultDrawer({
 
                         <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3">
                           <div className="font-mono text-[11px] font-semibold uppercase text-[#52524E]">
-                            Reverse DNS (PTR)
+                            Reverse DNS (IPv4 &amp; IPv6 PTR + FCrDNS)
                           </div>
                           {result.dns.ptr.length > 0 ? (
                             <div className="mt-2 space-y-1.5 font-mono text-xs">
@@ -824,10 +840,12 @@ export const ResultDrawer = memo(function ResultDrawer({
                                   key={p.ip}
                                   className="flex flex-wrap items-center justify-between gap-2 border-b border-[#111111]/10 pb-1.5 last:border-b-0 last:pb-0"
                                 >
-                                  <span className="font-semibold">{p.ip}</span>
+                                  <span className="font-semibold">
+                                    [{p.ipFamily ?? (p.ip.includes(':') ? 'IPv6' : 'IPv4')}] {p.ip}
+                                  </span>
                                   <span className="break-all text-[#2A2A28]">
                                     {p.hostnames.length > 0
-                                      ? p.hostnames.join(', ')
+                                      ? `${p.hostnames.join(', ')}${p.fcrdnsValid === true ? ' (FCrDNS PASS)' : p.fcrdnsValid === false ? ' (FCrDNS FAIL)' : ''}`
                                       : (p.error ?? 'No PTR record')}
                                   </span>
                                 </div>
@@ -835,7 +853,7 @@ export const ResultDrawer = memo(function ResultDrawer({
                             </div>
                           ) : (
                             <div className="mt-1 font-mono text-xs text-[#52524E]">
-                              No IPv4 server addresses to look up
+                              No IPv4 or IPv6 server addresses to look up
                             </div>
                           )}
                         </div>
@@ -1005,6 +1023,24 @@ export const ResultDrawer = memo(function ResultDrawer({
                             </div>
                             <div className="mt-1 break-all font-mono text-xs text-[#2A2A28]">
                               {result.emailAuth.tlsRpt.record ?? 'Not configured (optional)'}
+                            </div>
+                          </div>
+                        )}
+
+                        {result.emailAuth.bimi && (
+                          <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-mono text-xs font-bold uppercase">
+                                BIMI ({result.emailAuth.bimi.queryDomain})
+                              </span>
+                              <StatusPill status={result.emailAuth.bimi.status} />
+                            </div>
+                            <div className="mt-1 break-all font-mono text-xs text-[#2A2A28]">
+                              {result.emailAuth.bimi.record ?? 'Not configured (optional)'}
+                            </div>
+                            <div className="mt-1 font-mono text-[11px] text-[#52524E]">
+                              DMARC prerequisite (p=quarantine/reject):{' '}
+                              {result.emailAuth.bimi.dmarcEligible ? 'Met' : 'Not met'}
                             </div>
                           </div>
                         )}

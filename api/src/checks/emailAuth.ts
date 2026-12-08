@@ -14,6 +14,7 @@ import {
 } from '../utils/networkGuard.js';
 import { normalizeRdapTarget } from './rdap.js';
 import type {
+  BimiResult,
   CheckStatus,
   DkimResult,
   DmarcResult,
@@ -465,7 +466,7 @@ export function parseDmarcRecord(
 
   if (dmarcRecords.length === 0) {
     return {
-      status: 'NOT_CONFIGURED',
+      status: 'FAIL',
       record: null,
       discoveredAt: options?.discoveredAt ?? null,
       inheritedFromOrgDomain: options?.inheritedFromOrgDomain ?? false,
@@ -477,9 +478,13 @@ export function parseDmarcRecord(
       aspf: null,
       rua: [],
       ruf: [],
+      hasRua: false,
+      monitoringWithoutRua: false,
       invalidReportingUris: [],
       externalReportingDomains: [],
-      notes: ['No DMARC record published at _dmarc subdomain.'],
+      notes: [
+        'Missing DMARC record at _dmarc subdomain (critical: Gmail, Yahoo, and Microsoft reject or filter unauthenticated mail and domains without DMARC are vulnerable to spoofing).',
+      ],
       limitations,
     };
   }
@@ -605,16 +610,24 @@ export function parseDmarcRecord(
     notes.push(`DMARC policy inherited from organizational domain (${options.discoveredAt}).`);
   }
 
+  const hasRua = rua.length > 0;
+  const monitoringWithoutRua = policy === 'none' && !hasRua;
+
   let status: CheckStatus = 'PASS';
   if (policy === 'invalid' || !syntaxValid || dmarcRecords.length > 1) {
     status = 'FAIL';
     if (policy === 'invalid') {
       notes.push('Missing or invalid DMARC p= tag (expected none, quarantine, or reject).');
     }
+  } else if (monitoringWithoutRua) {
+    status = 'WARN';
+    notes.push(
+      'Monitoring-only DMARC (p=none) with no rua= report address provides zero spoofing protection and zero visibility into failing senders.'
+    );
   } else if (policy === 'none') {
     status = 'WARN';
     notes.push(
-      'Valid DMARC monitoring policy (p=none). This is not a broken configuration: it collects authentication visibility without blocking or quarantining spoofed email yet.'
+      'DMARC is in monitoring mode (p=none) with aggregate reporting (rua=). Review reports to verify legitimate senders, then progress toward p=quarantine or p=reject.'
     );
   } else if (pct !== null && pct < 100) {
     status = 'WARN';
@@ -629,7 +642,7 @@ export function parseDmarcRecord(
     );
   }
 
-  if (rua.length === 0) {
+  if (!hasRua && policy !== 'none') {
     notes.push('No rua= aggregate reporting address configured (recommended for visibility into authentication failures).');
   }
 
@@ -646,6 +659,8 @@ export function parseDmarcRecord(
     aspf,
     rua,
     ruf,
+    hasRua,
+    monitoringWithoutRua,
     invalidReportingUris,
     externalReportingDomains: [...externalReportingDomains],
     notes,
@@ -1229,6 +1244,96 @@ export function parseTlsRptRecord(txtRecords: readonly string[]): TlsRptResult {
   };
 }
 
+/**
+ * Parses and validates a BIMI TXT record at default._bimi.{domain}.
+ */
+export function parseBimiRecord(
+  domain: string,
+  txtRecords: readonly string[],
+  dmarcPolicy: DmarcResult['policy'],
+  dmarcPct: number | null = null
+): BimiResult {
+  const queryDomain = `default._bimi.${domain}`;
+  const dmarcEligible =
+    (dmarcPolicy === 'quarantine' || dmarcPolicy === 'reject') &&
+    (dmarcPct === null || dmarcPct === 100);
+  const notes: string[] = [];
+
+  const bimiRec =
+    txtRecords.find((r) => /^v=BIMI1(?:\s*;|$)/i.test(r.trim()))?.trim() ?? null;
+
+  if (!bimiRec) {
+    return {
+      status: 'NOT_CONFIGURED',
+      present: false,
+      record: null,
+      queryDomain,
+      version: null,
+      logoUrl: null,
+      authorityUrl: null,
+      dmarcEligible,
+      notes: [
+        dmarcEligible
+          ? 'No BIMI record found at default._bimi (optional; DMARC policy meets BIMI enforcement prerequisite).'
+          : 'No BIMI record found at default._bimi (optional; requires DMARC p=quarantine or p=reject at 100% before enabling).',
+      ],
+    };
+  }
+
+  const tags = new Map<string, string>();
+  for (const part of bimiRec.split(';')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const eqIdx = trimmed.indexOf('=');
+    if (eqIdx === -1) continue;
+    tags.set(trimmed.slice(0, eqIdx).trim().toLowerCase(), trimmed.slice(eqIdx + 1).trim());
+  }
+
+  const version = tags.get('v') ?? null;
+  const logoUrl = tags.get('l') || null;
+  const authorityUrl = tags.get('a') || null;
+
+  const logoValid = logoUrl !== null && /^https:\/\/[^\s]+\.svg(?:\?[^\s]*)?$/i.test(logoUrl);
+  const authorityValid = authorityUrl === null || /^https:\/\/[^\s]+$/i.test(authorityUrl);
+
+  let status: CheckStatus = 'PASS';
+  if (!logoUrl) {
+    status = 'WARN';
+    notes.push('BIMI record published without an l= SVG logo URL (explicitly declines brand logo display).');
+  } else if (!logoValid) {
+    status = 'WARN';
+    notes.push(`BIMI l= logo URL "${logoUrl}" should be an HTTPS SVG Tiny P/S URL.`);
+  }
+
+  if (!authorityValid) {
+    status = 'WARN';
+    notes.push(`BIMI a= VMC/CMC authority URL "${authorityUrl}" must use https://.`);
+  }
+
+  if (!dmarcEligible) {
+    status = 'WARN';
+    notes.push(
+      `BIMI record is published, but DMARC policy (p=${dmarcPolicy}${dmarcPct !== null ? `, pct=${dmarcPct}%` : ''}) does not meet BIMI prerequisite (requires p=quarantine or p=reject at 100%).`
+    );
+  } else if (status === 'PASS') {
+    notes.push(
+      `Valid BIMI v1 record published (${authorityUrl ? 'with VMC/CMC authority URL' : 'logo URL only, no VMC'}) and DMARC enforcement prerequisite is met.`
+    );
+  }
+
+  return {
+    status,
+    present: true,
+    record: bimiRec,
+    queryDomain,
+    version,
+    logoUrl,
+    authorityUrl,
+    dmarcEligible,
+    notes,
+  };
+}
+
 const liveMtaStsPolicyFetcher: PolicyFetchFn = async (url, signal) => {
   try {
     const parsed = new URL(url);
@@ -1409,14 +1514,44 @@ export async function checkEmailAuth(
           }
         };
 
+        const checkBimiTxt = async (): Promise<{ rows: string[]; unavailable?: string }> => {
+          try {
+            const rows = await lookupTxt(`default._bimi.${domain}`);
+            return { rows };
+          } catch (err) {
+            const errCls = classifyDnsError(err);
+            if (errCls === 'TIMEOUT' || errCls === 'SERVFAIL' || errCls === 'REFUSED') {
+              return { rows: [], unavailable: errCls };
+            }
+            return { rows: [] };
+          }
+        };
+
         try {
-          const [spf, dmarc, dkim, mtaSts, tlsRpt] = await Promise.all([
+          const [spf, dmarc, dkim, mtaSts, tlsRpt, bimiRaw] = await Promise.all([
             resolveSpfGraph(domain, lookupTxt, { probeVoid }),
             discoverDmarc(),
             checkDkim(domain, options?.dkimSelector, lookupTxt, lookupCname),
             checkMtaStsLive(),
             checkTlsRptLive(),
+            checkBimiTxt(),
           ]);
+
+          const bimi: BimiResult = bimiRaw.unavailable
+            ? {
+                status: 'UNAVAILABLE',
+                present: false,
+                record: null,
+                queryDomain: `default._bimi.${domain}`,
+                version: null,
+                logoUrl: null,
+                authorityUrl: null,
+                dmarcEligible:
+                  (dmarc.policy === 'quarantine' || dmarc.policy === 'reject') &&
+                  (dmarc.pct === null || dmarc.pct === 100),
+                notes: [`BIMI DNS lookup unavailable (${bimiRaw.unavailable}).`],
+              }
+            : parseBimiRecord(domain, bimiRaw.rows, dmarc.policy, dmarc.pct);
 
           // Overall email auth status reflects actual failures/warnings without turning NOT_CONFIGURED optional controls into FAIL
           const coreStatuses = [spf.status, dmarc.status, ...(dkim.tested ? [dkim.status] : [])];
@@ -1451,6 +1586,7 @@ export async function checkEmailAuth(
             dkim,
             mtaSts,
             tlsRpt,
+            bimi,
           };
         } finally {
           signal.removeEventListener('abort', onAbort);

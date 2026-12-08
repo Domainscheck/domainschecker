@@ -125,10 +125,27 @@ export async function runDomainDiagnostics(
         },
       };
 
+      // Surface CAA & honest DNSSEC status on dns without duplicate resolver queries
+      const syncedDns = {
+        ...dns,
+        caa: syncedSecurity.caa,
+        dnssecPresence: {
+          status: syncedSecurity.dnssec.status,
+          scopeLabel:
+            syncedSecurity.dnssec.adFlag !== null
+              ? 'DNSSEC Validation (DoH AD Flag + DS/DNSKEY)'
+              : 'DNSSEC Record Presence (DS/DNSKEY)',
+          hasDsRecord: syncedSecurity.dnssec.hasDsRecord,
+          hasDnskeyRecord: syncedSecurity.dnssec.hasDnskeyRecord,
+          validatedAdFlag: syncedSecurity.dnssec.adFlag,
+          notes: syncedSecurity.dnssec.notes,
+        },
+      };
+
       const bundle = {
         domain,
         checkedAt,
-        dns,
+        dns: syncedDns,
         emailAuth,
         ssl,
         security: syncedSecurity,
@@ -148,7 +165,7 @@ export async function runDomainDiagnostics(
         score: scoring.overallScore ?? 0,
         scoring,
         findings,
-        dns,
+        dns: syncedDns,
         emailAuth,
         ssl,
         security: syncedSecurity,

@@ -52,13 +52,6 @@ export const TOOL_ROUTES: readonly RouteMeta[] = [
     summary: 'Trace every step from http:// to https:// to catch broken redirects, extra hops, and loops.',
   },
   {
-    path: '/mxtoolbox-alternative',
-    shortLabel: 'vs MXToolbox',
-    title: 'MXToolbox Alternative',
-    badge: 'COMPARE',
-    summary: 'See how our free, ad-free bulk checker compares to legacy single-domain lookup tools.',
-  },
-  {
     path: '/domain-monitoring',
     shortLabel: 'Monitoring',
     title: 'Monitoring & Agency Plans',

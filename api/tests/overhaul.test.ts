@@ -2,13 +2,17 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {
+  evaluateDanglingCname,
   evaluateDnsSnapshot,
   evaluateMxReadiness,
+  normalizeIpForCompare,
+  verifyFcrdns,
   type DnsSnapshotInput,
 } from '../src/checks/dns.js';
 import {
   checkDkim,
   evaluateMtaSts,
+  parseBimiRecord,
   parseDkimRecord,
   parseDmarcRecord,
   parseTlsRptRecord,
@@ -353,7 +357,8 @@ describe('SPF RFC 7208 Complete Matrix', () => {
 
 describe('DMARC, DKIM, MTA-STS, and TLS-RPT', () => {
   it('validates all DMARC scenarios including partial pct, sp, duplicate, invalid, and external rua', () => {
-    assert.equal(parseDmarcRecord([]).status, 'NOT_CONFIGURED');
+    assert.equal(parseDmarcRecord([]).status, 'FAIL');
+    assert.equal(parseDmarcRecord([]).hasRua, false);
 
     const pNone = parseDmarcRecord(['v=DMARC1; p=none; rua=mailto:d@example.com'], {
       domain: 'example.com',
@@ -762,7 +767,17 @@ describe('RDAP, Headers, CAA, Threat Intel, SSRF, and Category Scoring', () => {
     assert.equal(weakCsp.httpHeaders.status, 'WARN');
 
     assert.equal(evaluateCaaRecords([]).status, 'NOT_CONFIGURED');
-    assert.equal(evaluateCaaRecords([{ critical: 0, issue: 'letsencrypt.org' }]).status, 'PASS');
+    const caaIssueOnly = evaluateCaaRecords([{ critical: 0, issue: 'letsencrypt.org' }]);
+    assert.equal(caaIssueOnly.status, 'WARN');
+    assert.equal(caaIssueOnly.missingIssuewildWarning, true);
+    const caaFull = evaluateCaaRecords([
+      { critical: 0, issue: 'letsencrypt.org' },
+      { critical: 0, issuewild: 'letsencrypt.org' },
+      { critical: 0, iodef: 'mailto:sec@example.com' },
+    ]);
+    assert.equal(caaFull.status, 'PASS');
+    assert.equal(caaFull.missingIssuewildWarning, false);
+    assert.deepEqual(caaFull.iodef, ['mailto:sec@example.com']);
   });
 
   it('blocks extended SSRF vectors (IPv4-mapped hex, NAT64, 6to4 private, cloud metadata) and sanitizes errors', () => {
@@ -1058,5 +1073,162 @@ describe('RDAP, Headers, CAA, Threat Intel, SSRF, and Category Scoring', () => {
     } finally {
       await app.close();
     }
+  });
+});
+
+
+describe('Stage 2 Upgrades: FCrDNS, Dangling CNAME, DMARC rua, DKIM bits, BIMI & SSL urgency', () => {
+  it('verifies IPv4 and IPv6 FCrDNS including compressed IPv6 normalization and mismatch detection', async () => {
+    assert.equal(
+      normalizeIpForCompare('2606:2800:0220:0001:0248:1893:25c8:1946'),
+      normalizeIpForCompare('2606:2800:220:1:248:1893:25c8:1946')
+    );
+
+    const v4Pass = await verifyFcrdns('203.0.113.10', ['mail.example.com'], async (host, fam) => {
+      assert.equal(host, 'mail.example.com');
+      assert.equal(fam, 'IPv4');
+      return ['203.0.113.10'];
+    });
+    assert.equal(v4Pass.fcrdnsValid, true);
+    assert.equal(v4Pass.fcrdnsMatchedHost, 'mail.example.com');
+
+    const v6Pass = await verifyFcrdns(
+      '2606:2800:220:1:248:1893:25c8:1946',
+      ['v6.example.com'],
+      async (_host, fam) => {
+        assert.equal(fam, 'IPv6');
+        return ['2606:2800:0220:0001:0248:1893:25c8:1946'];
+      }
+    );
+    assert.equal(v6Pass.fcrdnsValid, true);
+
+    const mismatch = await verifyFcrdns('203.0.113.10', ['other.example.com'], async () => [
+      '198.51.100.77',
+    ]);
+    assert.equal(mismatch.fcrdnsValid, false);
+    assert.equal(mismatch.fcrdnsMatchedHost, null);
+  });
+
+  it('flags dangling CNAME returning NXDOMAIN as FAIL and escalates DNS snapshot status', () => {
+    const dangling = evaluateDanglingCname(['orphan-app.azurewebsites.net'], false, 'NXDOMAIN');
+    assert.equal(dangling.detected, true);
+    assert.equal(dangling.status, 'FAIL');
+
+    const healthy = evaluateDanglingCname(['edge.cloudflare.net'], true, 'OK');
+    assert.equal(healthy.detected, false);
+    assert.equal(healthy.status, 'PASS');
+
+    const snap = evaluateDnsSnapshot(
+      baseDnsSnapshot({
+        a: [],
+        aErrorClass: 'NODATA',
+        aaaa: [],
+        aaaaErrorClass: 'NODATA',
+        cname: ['orphan-app.azurewebsites.net'],
+        cnameErrorClass: 'OK',
+        danglingCname: dangling,
+      })
+    );
+    assert.equal(snap.status, 'FAIL');
+    assert.equal(snap.danglingCname?.detected, true);
+  });
+
+  it('distinguishes missing DMARC (FAIL), p=none without rua, and p=none with rua', () => {
+    const missing = parseDmarcRecord([]);
+    assert.equal(missing.status, 'FAIL');
+    assert.equal(missing.policy, 'missing');
+    assert.equal(missing.hasRua, false);
+
+    const noRua = parseDmarcRecord(['v=DMARC1; p=none;']);
+    assert.equal(noRua.status, 'WARN');
+    assert.equal(noRua.hasRua, false);
+    assert.equal(noRua.monitoringWithoutRua, true);
+    assert.match(noRua.notes[0] ?? '', /zero spoofing protection and zero visibility/i);
+
+    const withRua = parseDmarcRecord(['v=DMARC1; p=none; rua=mailto:dmarc@example.com']);
+    assert.equal(withRua.status, 'WARN');
+    assert.equal(withRua.hasRua, true);
+    assert.equal(withRua.monitoringWithoutRua, false);
+  });
+
+  it('parses DKIM RSA key bit length (1024-bit WARN, 2048-bit PASS) and revoked keys', () => {
+    const k1024 = crypto
+      .generateKeyPairSync('rsa', { modulusLength: 1024 })
+      .publicKey.export({ type: 'spki', format: 'der' })
+      .toString('base64');
+    const k2048 = crypto
+      .generateKeyPairSync('rsa', { modulusLength: 2048 })
+      .publicKey.export({ type: 'spki', format: 'der' })
+      .toString('base64');
+
+    const weak = parseDkimRecord('s1', 'example.com', [`v=DKIM1; k=rsa; p=${k1024}`]);
+    assert.equal(weak.status, 'WARN');
+    assert.equal(weak.keyBits, 1024);
+
+    const strong = parseDkimRecord('s2', 'example.com', [`v=DKIM1; k=rsa; p=${k2048}`]);
+    assert.equal(strong.status, 'PASS');
+    assert.equal(strong.keyBits, 2048);
+
+    const revoked = parseDkimRecord('old', 'example.com', ['v=DKIM1; k=rsa; p=']);
+    assert.equal(revoked.status, 'FAIL');
+    assert.equal(revoked.revoked, true);
+  });
+
+  it('evaluates BIMI records and DMARC enforcement eligibility', () => {
+    const missing = parseBimiRecord('example.com', [], 'reject', 100);
+    assert.equal(missing.status, 'NOT_CONFIGURED');
+    assert.equal(missing.dmarcEligible, true);
+
+    const valid = parseBimiRecord(
+      'example.com',
+      ['v=BIMI1; l=https://example.com/logo.svg; a=https://example.com/vmc.pem'],
+      'reject',
+      100
+    );
+    assert.equal(valid.status, 'PASS');
+    assert.equal(valid.logoUrl, 'https://example.com/logo.svg');
+    assert.equal(valid.authorityUrl, 'https://example.com/vmc.pem');
+    assert.equal(valid.dmarcEligible, true);
+
+    const weakDmarc = parseBimiRecord(
+      'example.com',
+      ['v=BIMI1; l=https://example.com/logo.svg;'],
+      'none',
+      100
+    );
+    assert.equal(weakDmarc.status, 'WARN');
+    assert.equal(weakDmarc.dmarcEligible, false);
+  });
+
+  it('sets SSL renewalUrgency tiers for expired, <=14d critical, <=30d warning, and >30d ok', () => {
+    const mk = (daysRemaining: number, authorized = true) =>
+      evaluateSslInspection({
+        connectionState: 'connected',
+        authorized,
+        authorizationError: authorized ? null : 'CERT_HAS_EXPIRED',
+        identityErrorCode: null,
+        subject: 'CN=example.com',
+        issuer: "O=Let's Encrypt",
+        validFrom: '2026-10-01T00:00:00.000Z',
+        validTo: '2026-12-20T00:00:00.000Z',
+        daysRemaining,
+        protocol: 'TLSv1.3',
+        supportedProtocols: { tls13: 'supported', tls12: 'supported', tls11: 'untested', tls10: 'untested' },
+        cipherName: 'TLS_AES_256_GCM_SHA384',
+        cipherStandardName: 'TLS_AES_256_GCM_SHA384',
+        cipherVersion: 'TLSv1.3',
+        sans: ['example.com'],
+        chain: [],
+        durationMs: 40,
+      });
+
+    assert.equal(mk(-1, false).renewalUrgency, 'expired');
+    const crit = mk(10);
+    assert.equal(crit.status, 'WARN');
+    assert.equal(crit.renewalUrgency, 'critical');
+    const warn = mk(25);
+    assert.equal(warn.status, 'WARN');
+    assert.equal(warn.renewalUrgency, 'warning');
+    assert.equal(mk(90).renewalUrgency, 'ok');
   });
 });

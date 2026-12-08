@@ -17,7 +17,13 @@ interface Props extends SEOProps {
 }
 
 const { activePath, ...seoProps } = Astro.props;
-const isGuidesActive = activePath === '/guides' || activePath.startsWith('/guides/');
+const isGuidesActive =
+  activePath === '/guides' ||
+  activePath.startsWith('/guides/') ||
+  activePath === '/mxtoolbox-alternative';
+const primaryToolRoutes = TOOL_ROUTES.filter((r) => r.path !== '/domain-monitoring');
+const monitoringRoute = TOOL_ROUTES.find((r) => r.path === '/domain-monitoring');
+const isMonitoringActive = activePath === '/domain-monitoring';
 ---
 
 <!doctype html>
@@ -31,74 +37,86 @@ const isGuidesActive = activePath === '/guides' || activePath.startsWith('/guide
     <header
       transition:name="site-header"
       transition:animate="none"
-      class="sticky top-0 z-40 border-b-2 border-[#111111] bg-[#F7F6F2]"
+      class="sticky top-0 z-40 border-b-2 border-[#111111] bg-[#F7F6F2] dark:border-[#2C3240] dark:bg-[#0C0E13]"
     >
-      <div class="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-2.5 sm:px-6">
         <a
           href="/"
-          class="group inline-flex shrink-0 items-center gap-2.5 focus:outline-none"
+          class="group inline-flex shrink-0 items-center gap-2.5"
           aria-label="domainschecker.net Home"
         >
           <img
             src="/images/dc-mark.svg"
             alt="domainschecker.net logo"
-            width="40"
-            height="40"
-            class="h-10 w-10 shrink-0 transition-transform duration-150 group-hover:-translate-y-0.5"
+            width="38"
+            height="38"
+            class="h-9 w-9 shrink-0 transition-transform duration-150 group-hover:-translate-y-0.5 sm:h-10 sm:w-10"
           />
           <span class="flex flex-col leading-none">
-            <span class="font-display text-lg font-bold tracking-tight text-[#111111]">
+            <span class="font-display text-base font-bold tracking-tight text-[#111111] sm:text-lg">
               domainschecker<span class="text-[#52524E]">.net</span>
             </span>
             <span class="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-[#52524E]">
-              WEBSITE HEALTH CHECKER
+              DOMAIN DIAGNOSTICS
             </span>
           </span>
         </a>
 
         <!-- Desktop Cross-Linked Nav + Theme Toggle -->
         <div class="flex items-center gap-2">
-          <nav aria-label="Primary website health tools" class="hidden items-center gap-1.5 xl:flex">
-            {
-              TOOL_ROUTES.filter((r) => r.path !== '/domain-monitoring').map((route) => {
-                const isActive = activePath === route.path;
-                return (
-                  <a
-                    href={route.path}
-                    aria-current={isActive ? 'page' : undefined}
-                    class={`inline-flex h-9 items-center justify-center whitespace-nowrap border-2 border-[#111111] px-2.5 font-mono text-xs font-semibold leading-none transition-colors duration-150 ${
-                      isActive
-                        ? 'bg-[#B7F52A] text-[#111111] shadow-[2px_2px_0px_#111111]'
-                        : 'bg-white text-[#111111] hover:bg-[#FFD026]/35'
-                    }`}
-                  >
-                    {route.shortLabel}
-                  </a>
-                );
-              })
-            }
-            <a
-              href="/guides"
-              aria-current={isGuidesActive ? 'page' : undefined}
-              class={`inline-flex h-9 items-center justify-center whitespace-nowrap border-2 border-[#111111] px-2.5 font-mono text-xs font-semibold leading-none transition-colors duration-150 ${
-                isGuidesActive
-                  ? 'bg-[#B7F52A] text-[#111111] shadow-[2px_2px_0px_#111111]'
-                  : 'bg-white text-[#111111] hover:bg-[#FFD026]/35'
-              }`}
-            >
-              Guides
-            </a>
-            <a
-              href="/domain-monitoring"
-              aria-current={activePath === '/domain-monitoring' ? 'page' : undefined}
-              class={`inline-flex h-9 items-center justify-center whitespace-nowrap border-2 border-[#111111] px-2.5 font-mono text-xs font-semibold leading-none transition-colors duration-150 ${
-                activePath === '/domain-monitoring'
-                  ? 'bg-[#B7F52A] text-[#111111] shadow-[2px_2px_0px_#111111]'
-                  : 'bg-[#111111] text-[#B7F52A] hover:bg-[#2A2A28]'
-              }`}
-            >
-              Monitoring
-            </a>
+          <nav aria-label="Primary website health tools" class="hidden items-center gap-2 xl:flex">
+            <!-- Primary Diagnostic Tools Segmented Bar -->
+            <div class="inline-flex items-center gap-0.5 border-2 border-[#111111] bg-white p-0.5 shadow-[2px_2px_0px_#111111] dark:border-[#2C3240] dark:bg-[#13161D] dark:shadow-[2px_2px_0px_#000000]">
+              {
+                primaryToolRoutes.map((route) => {
+                  const isActive = activePath === route.path;
+                  return (
+                    <a
+                      href={route.path}
+                      aria-current={isActive ? 'page' : undefined}
+                      class={`inline-flex h-8 items-center justify-center whitespace-nowrap border px-2.5 font-mono text-xs leading-none transition-colors duration-150 ${
+                        isActive
+                          ? 'border-[#111111] bg-[#B7F52A] font-bold text-[#111111] dark:border-[#3E465A] dark:bg-[#1F2432] dark:text-[#F8FAFC] dark:shadow-[inset_0_-2px_0_0_#FF7A2F]'
+                          : 'border-transparent bg-transparent font-medium text-[#2A2A28] hover:bg-[#F7F6F2] hover:text-[#111111] dark:text-[#94A3B8] dark:hover:bg-[#1B202C] dark:hover:text-[#F3F5F8]'
+                      }`}
+                    >
+                      {route.shortLabel}
+                    </a>
+                  );
+                })
+              }
+            </div>
+
+            <span aria-hidden="true" class="mx-0.5 h-5 w-px bg-[#111111]/20 dark:bg-white/12"></span>
+
+            <!-- Secondary Navigation -->
+            <div class="inline-flex items-center gap-1">
+              <a
+                href="/guides"
+                aria-current={isGuidesActive ? 'page' : undefined}
+                class={`inline-flex h-8 items-center justify-center whitespace-nowrap border-b-2 px-2 font-mono text-xs leading-none transition-colors duration-150 ${
+                  isGuidesActive
+                    ? 'border-[#111111] font-semibold text-[#111111] dark:border-[#CBD5E1] dark:text-[#F3F5F8]'
+                    : 'border-transparent font-medium text-[#52524E] hover:text-[#111111] dark:text-[#94A3B8] dark:hover:text-[#F3F5F8]'
+                }`}
+              >
+                Guides
+              </a>
+            </div>
+
+            {monitoringRoute && (
+              <a
+                href={monitoringRoute.path}
+                aria-current={isMonitoringActive ? 'page' : undefined}
+                class={`ml-0.5 inline-flex h-9 items-center justify-center whitespace-nowrap border-2 px-3 font-mono text-xs font-semibold leading-none transition-colors duration-150 ${
+                  isMonitoringActive
+                    ? 'border-[#111111] bg-[#111111] text-[#B7F52A] dark:border-[#FF7A2F] dark:bg-[#1F2432] dark:text-[#FF8E4D]'
+                    : 'border-[#111111] bg-white text-[#111111] hover:bg-[#111111] hover:text-white dark:border-[#2C3240] dark:bg-[#13161D] dark:text-[#E2E8F0] dark:hover:border-[#475066] dark:hover:bg-[#1B202C] dark:hover:text-white'
+                }`}
+              >
+                {monitoringRoute.shortLabel}
+              </a>
+            )}
           </nav>
 
           <!-- Tactile Light / Dark Theme Toggle (Always Accessible on Desktop & Mobile) -->
@@ -108,7 +126,7 @@ const isGuidesActive = activePath === '/guides' || activePath.startsWith('/guide
             aria-label="Switch to dark mode"
             aria-pressed="false"
             title="Toggle light / dark theme"
-            class="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center border-2 border-[#111111] bg-white text-[#111111] shadow-[2px_2px_0px_#111111] transition-colors hover:bg-[#B7F52A] dark:border-[#2F3441] dark:bg-[#1B1E26] dark:text-[#FF8F4D] dark:hover:border-[#FF7A2F] dark:hover:bg-[#FF7A2F] dark:hover:text-[#0B0C0F]"
+            class="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center border-2 border-[#111111] bg-white text-[#111111] shadow-[2px_2px_0px_#111111] transition-all duration-150 hover:bg-[#F7F6F2] active:translate-x-[1px] active:translate-y-[1px] dark:border-[#2C3240] dark:bg-[#13161D] dark:text-[#CBD5E1] dark:shadow-[2px_2px_0px_#000000] dark:hover:border-[#475066] dark:hover:bg-[#1B202C] dark:hover:text-white"
           >
             <!-- Moon icon shown in Light mode -->
             <svg
@@ -149,41 +167,82 @@ const isGuidesActive = activePath === '/guides' || activePath.startsWith('/guide
           <!-- Zero-JS Mobile & Tablet Menu (<details>) -->
           <details class="relative xl:hidden">
             <summary
-              class="inline-flex h-9 cursor-pointer list-none items-center justify-center border-2 border-[#111111] bg-white px-3 font-mono text-xs font-semibold uppercase leading-none shadow-[2px_2px_0px_#111111]"
+              class="inline-flex h-9 cursor-pointer list-none items-center justify-center gap-1.5 border-2 border-[#111111] bg-white px-3 font-mono text-xs font-semibold uppercase leading-none text-[#111111] shadow-[2px_2px_0px_#111111] transition-colors hover:bg-[#F7F6F2] dark:border-[#2C3240] dark:bg-[#13161D] dark:text-[#F3F5F8] dark:shadow-[2px_2px_0px_#000000] dark:hover:border-[#475066]"
             >
-              MENU
+              <svg
+                class="h-3.5 w-3.5 shrink-0"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
+                <path d="M4 7h16" />
+                <path d="M4 12h16" />
+                <path d="M4 17h16" />
+              </svg>
+              <span>MENU</span>
             </summary>
             <div
-              class="absolute right-0 mt-2 w-64 border-2 border-[#111111] bg-white p-2 shadow-[4px_4px_0px_#111111]"
+              class="absolute right-0 mt-2 w-64 border-2 border-[#111111] bg-white p-2.5 shadow-[4px_4px_0px_#111111] dark:border-[#2C3240] dark:bg-[#13161D] dark:shadow-[4px_4px_0px_#000000]"
             >
-              <nav aria-label="Mobile website health tools" class="flex flex-col gap-1.5">
+              <nav aria-label="Mobile website health tools" class="flex flex-col gap-1">
+                <div class="px-2 pb-1 font-mono text-[10px] font-semibold uppercase tracking-widest text-[#52524E] dark:text-[#94A3B8]">
+                  Diagnostic Tools
+                </div>
                 {
-                  TOOL_ROUTES.map((route) => {
+                  primaryToolRoutes.map((route) => {
                     const isActive = activePath === route.path;
                     return (
                       <a
                         href={route.path}
                         aria-current={isActive ? 'page' : undefined}
-                        class={`flex h-9 items-center justify-between border-2 border-[#111111] px-2.5 font-mono text-xs font-semibold leading-none transition-colors ${
-                          isActive ? 'bg-[#B7F52A] text-[#111111]' : 'bg-[#F7F6F2] text-[#111111]'
+                        class={`flex h-9 items-center justify-between border px-2.5 font-mono text-xs leading-none transition-colors ${
+                          isActive
+                            ? 'border-[#111111] bg-[#B7F52A] font-bold text-[#111111] dark:border-[#3E465A] dark:bg-[#1F2432] dark:text-[#F8FAFC] dark:shadow-[inset_3px_0_0_0_#FF7A2F]'
+                            : 'border-transparent bg-transparent font-medium text-[#111111] hover:bg-[#F7F6F2] dark:text-[#CBD5E1] dark:hover:bg-[#1B202C] dark:hover:text-white'
                         }`}
                       >
                         <span>{route.shortLabel}</span>
-                        <span class="text-[10px] opacity-75">{route.badge}</span>
+                        <span class="text-[10px] opacity-65">{route.badge}</span>
                       </a>
                     );
                   })
                 }
+
+                <div class="my-1.5 border-t border-[#111111]/15 dark:border-white/10"></div>
+                <div class="px-2 pb-1 font-mono text-[10px] font-semibold uppercase tracking-widest text-[#52524E] dark:text-[#94A3B8]">
+                  Resources &amp; Plans
+                </div>
+
                 <a
                   href="/guides"
                   aria-current={isGuidesActive ? 'page' : undefined}
-                  class={`flex h-9 items-center justify-between border-2 border-[#111111] px-2.5 font-mono text-xs font-semibold leading-none transition-colors ${
-                    isGuidesActive ? 'bg-[#B7F52A] text-[#111111]' : 'bg-[#F7F6F2] text-[#111111]'
+                  class={`flex h-9 items-center justify-between border px-2.5 font-mono text-xs leading-none transition-colors ${
+                    isGuidesActive
+                      ? 'border-[#111111] bg-[#F7F6F2] font-semibold text-[#111111] dark:border-[#3E465A] dark:bg-[#1B202C] dark:text-white'
+                      : 'border-transparent font-medium text-[#52524E] hover:bg-[#F7F6F2] hover:text-[#111111] dark:text-[#94A3B8] dark:hover:bg-[#1B202C] dark:hover:text-white'
                   }`}
                 >
-                  <span>Guides</span>
-                  <span class="text-[10px] opacity-75">LEARN</span>
+                  <span>Guides &amp; Comparisons</span>
+                  <span class="text-[10px] opacity-65">LEARN</span>
                 </a>
+
+                {monitoringRoute && (
+                  <a
+                    href={monitoringRoute.path}
+                    aria-current={isMonitoringActive ? 'page' : undefined}
+                    class={`flex h-9 items-center justify-between border px-2.5 font-mono text-xs leading-none transition-colors ${
+                      isMonitoringActive
+                        ? 'border-[#111111] bg-[#111111] font-bold text-[#B7F52A] dark:border-[#FF7A2F] dark:bg-[#1F2432] dark:text-[#FF8E4D]'
+                        : 'border-transparent font-medium text-[#111111] hover:bg-[#F7F6F2] dark:text-[#E2E8F0] dark:hover:bg-[#1B202C] dark:hover:text-white'
+                    }`}
+                  >
+                    <span>{monitoringRoute.shortLabel}</span>
+                    <span class="text-[10px] opacity-75">{monitoringRoute.badge}</span>
+                  </a>
+                )}
               </nav>
             </div>
           </details>
@@ -194,7 +253,7 @@ const isGuidesActive = activePath === '/guides' || activePath.startsWith('/guide
     <!-- Main Content (Subtle Instant Transition) -->
     <main
       transition:animate="fade"
-      class="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 sm:py-8"
+      class="mx-auto w-full max-w-7xl flex-1 scroll-mt-20 px-4 pt-7 pb-8 sm:px-6 sm:pt-9 sm:pb-10"
     >
       <slot />
     </main>
@@ -273,6 +332,11 @@ const isGuidesActive = activePath === '/guides' || activePath.startsWith('/guide
               <li>
                 <a href="/guides/fix-too-many-redirects" class="text-[#E5E5E0] underline-offset-4 hover:text-[#B7F52A] hover:underline">
                   Fix Redirect Loops
+                </a>
+              </li>
+              <li>
+                <a href="/mxtoolbox-alternative" class="text-[#E5E5E0] underline-offset-4 hover:text-[#B7F52A] hover:underline">
+                  DomainsChecker vs MXToolbox
                 </a>
               </li>
               <li class="pt-2">
@@ -367,6 +431,11 @@ const isGuidesActive = activePath === '/guides' || activePath.startsWith('/guide
         bindToggle();
         if (!window.__dcToggleEventsBound) {
           window.__dcToggleEventsBound = true;
+          document.addEventListener('astro:after-swap', function () {
+            if (!window.location.hash) {
+              window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+            }
+          });
           document.addEventListener('astro:page-load', bindToggle);
           window.addEventListener('dc-theme-change', syncToggleButton);
         }

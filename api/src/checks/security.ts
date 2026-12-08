@@ -793,6 +793,7 @@ export function evaluateCaaRecords(rows: readonly RawCaaRecord[]): CaaResult {
   const records: string[] = [];
   const issuingCas: string[] = [];
   const wildcardCas: string[] = [];
+  const iodef: string[] = [];
   const invalidRecords: string[] = [];
   const notes: string[] = [];
   let hasWildcardRestriction = false;
@@ -814,9 +815,11 @@ export function evaluateCaaRecords(rows: readonly RawCaaRecord[]): CaaResult {
     } else if (r.iodef !== undefined) {
       tag = 'iodef';
       value = r.iodef.trim();
+      if (value) iodef.push(value);
     } else if (r.tag) {
       tag = r.tag.toLowerCase();
       value = (r.value ?? '').trim();
+      if (tag === 'iodef' && value) iodef.push(value);
     }
 
     const formatted = `${r.critical} ${tag ?? 'unknown'} "${value}"`;
@@ -830,21 +833,30 @@ export function evaluateCaaRecords(rows: readonly RawCaaRecord[]): CaaResult {
   }
 
   const syntaxValid = invalidRecords.length === 0;
+  const missingIssuewildWarning = syntaxValid && issuingCas.length > 0 && !hasWildcardRestriction;
+
   if (!syntaxValid) {
     notes.push(`CAA record(s) with invalid flag, tag, or value: ${invalidRecords.join(', ')}`);
   } else {
     notes.push(
       `CAA restricts issuance to: ${issuingCas.length > 0 ? issuingCas.join(', ') : 'none (issue ";")'}${hasWildcardRestriction ? ` | wildcard: ${wildcardCas.length > 0 ? wildcardCas.join(', ') : 'blocked (";")'}` : ''}.`
     );
+    if (missingIssuewildWarning) {
+      notes.push(
+        'CAA defines issue without an explicit issuewild tag: wildcard certificates inherit issue rules implicitly; publish issuewild to make wildcard SSL issuance/renewal policy explicit.'
+      );
+    }
   }
 
   return {
-    status: syntaxValid ? 'PASS' : 'WARN',
+    status: !syntaxValid || missingIssuewildWarning ? 'WARN' : 'PASS',
     syntaxValid,
     records,
     issuingCas,
     wildcardCas,
+    iodef,
     hasWildcardRestriction,
+    missingIssuewildWarning,
     invalidRecords,
     notes,
   };

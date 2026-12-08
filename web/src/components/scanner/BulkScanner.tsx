@@ -30,6 +30,8 @@ import type {
   StreamEvent,
 } from '../../types/diagnostics';
 import { buildMarkdownReport, downloadCsvReport } from './exporters';
+import { CopyFixBriefButton, FixRecordBlock, ScopeNoticeCallout } from './FixRecordBlock';
+import { FocusedSingleReport, getModuleStatusForFocus } from './FocusedSingleReport';
 import { printAuditPdfReport } from './pdfReport';
 import { buildDomainActionPlan } from './remediation';
 import { ResultDrawer, type DrawerTab } from './ResultDrawer';
@@ -76,8 +78,11 @@ interface PersistedScanState {
 }
 
 const MAX_FREE_DOMAINS = 10;
-const SESSION_STORAGE_KEY = 'dc_scan_state_v1';
 const DEFAULT_SAMPLES = ['cloudflare.com', 'github.com', 'example.com'];
+
+function getSessionStorageKey(mode: DiagnosticFocus): string {
+  return `dc_scan_state_v2_${mode}`;
+}
 
 const FOCUS_TABS: ReadonlyArray<{ id: DiagnosticFocus; label: string }> = [
   { id: 'overview', label: 'Overview' },
@@ -159,10 +164,10 @@ function countInputDomains(raw: string): number {
   return unique.size;
 }
 
-function readPersistedState(): PersistedScanState | null {
+function readPersistedState(mode: DiagnosticFocus): PersistedScanState | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = window.sessionStorage.getItem(SESSION_STORAGE_KEY);
+    const raw = window.sessionStorage.getItem(getSessionStorageKey(mode));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<PersistedScanState>;
     if (typeof parsed.input === 'string' && Array.isArray(parsed.results)) {
@@ -179,14 +184,15 @@ function readPersistedState(): PersistedScanState | null {
   return null;
 }
 
-function writePersistedState(state: PersistedScanState | null): void {
+function writePersistedState(mode: DiagnosticFocus, state: PersistedScanState | null): void {
   if (typeof window === 'undefined') return;
   try {
+    const key = getSessionStorageKey(mode);
     if (!state || (state.results.length === 0 && !state.input.trim())) {
-      window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+      window.sessionStorage.removeItem(key);
       return;
     }
-    window.sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(state));
+    window.sessionStorage.setItem(key, JSON.stringify(state));
   } catch {
     // ignore storage quota errors
   }
@@ -446,10 +452,21 @@ const SingleSiteReport = memo(function SingleSiteReport({
     [plan]
   );
 
+  const hasCategoryFail =
+    result.overallStatus === 'FAIL' ||
+    (result.scoring
+      ? Object.values(result.scoring.categories).some((c) => c.status === 'FAIL')
+      : false);
+  const hasCategoryWarn =
+    result.overallStatus === 'WARN' ||
+    (result.scoring
+      ? Object.values(result.scoring.categories).some((c) => c.status === 'WARN')
+      : false);
+
   const borderAccent =
-    plan.criticalCount > 0
+    plan.criticalCount > 0 || hasCategoryFail
       ? 'border-l-[6px] border-l-[#FF4D4D]'
-      : plan.warningCount > 0
+      : plan.warningCount > 0 || hasCategoryWarn
         ? 'border-l-[6px] border-l-[#FFD026]'
         : 'border-l-[6px] border-l-[#B7F52A]';
 
@@ -508,48 +525,34 @@ const SingleSiteReport = memo(function SingleSiteReport({
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <StatusPill status={result.overallStatus} />
-              <span className="inline-flex h-6 items-center border-2 border-[#111111] bg-[#F7F6F2] px-2 font-mono text-xs font-bold leading-none tabular-nums">
+              <span className="font-mono text-sm font-bold tracking-tight text-[#111111]">
+                {result.domain}
+              </span>
+              <span className="inline-flex h-6 items-center border-2 border-[#111111] bg-[#F7F6F2] px-2 font-mono text-xs font-bold leading-none tabular-nums dark:border-[#2C3240] dark:bg-[#191D27]">
                 SCORE {result.scoring ? (result.scoring.overallScore ?? 'N/A') : result.score}
                 {result.scoring?.overallScore === null ? '' : '/100'}
               </span>
               {result.scoring && (
-                <span className="inline-flex h-6 items-center border-2 border-[#111111] bg-white px-2 font-mono text-[11px] font-semibold leading-none tabular-nums text-[#2A2A28]">
+                <span className="inline-flex h-6 items-center border border-[#111111]/30 bg-white px-2 font-mono text-[11px] font-semibold leading-none tabular-nums text-[#52524E] dark:border-[#2C3240] dark:bg-[#13161D] dark:text-[#94A3B8]">
                   COVERAGE {result.scoring.coverage.percentage}% ({result.scoring.coverage.tested}/
                   {result.scoring.coverage.total})
                 </span>
               )}
-              <span className="font-mono text-xs font-bold text-[#111111]">{result.domain}</span>
-              <span className="font-mono text-[11px] text-[#52524E]">
-                ({(result.durationMs / 1000).toFixed(2)}s)
+              <span className="font-mono text-[11px] tabular-nums text-[#52524E]">
+                {(result.durationMs / 1000).toFixed(2)}s
               </span>
             </div>
 
-            {result.scoring && (
-              <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-                {Object.values(result.scoring.categories).map((cat) => (
-                  <div
-                    key={cat.key}
-                    className="border-2 border-[#111111] bg-[#F7F6F2] px-2.5 py-2 font-mono text-[11px]"
-                  >
-                    <div className="truncate font-semibold text-[#52524E]">{cat.label}</div>
-                    <div className="mt-1 flex items-center justify-between gap-1.5">
-                      <span className="text-sm font-bold tabular-nums text-[#111111]">
-                        {cat.score !== null ? `${cat.score}` : 'N/A'}
-                      </span>
-                      <StatusPill status={cat.status} compact />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <h2 className="mt-2.5 text-xl font-bold leading-snug text-[#111111] sm:text-2xl">
+            <h2 className="mt-3.5 text-xl font-bold leading-snug tracking-tight text-[#111111] sm:text-2xl">
               {plan.headline}
             </h2>
-            <p className="mt-1 text-sm leading-relaxed text-[#2A2A28]">{plan.summary}</p>
+            <p className="mt-1.5 max-w-3xl text-sm leading-relaxed text-[#2A2A28]">
+              {plan.summary}
+            </p>
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <CopyFixBriefButton result={result} focus="overview" />
             <button
               type="button"
               onClick={() => onOpenReport(result)}
@@ -561,9 +564,48 @@ const SingleSiteReport = memo(function SingleSiteReport({
           </div>
         </div>
 
+        {/* Category Score Cards */}
+        {result.scoring && (
+          <div className="mt-5 border-t border-[#111111]/12 pt-5 dark:border-white/10">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#52524E] dark:text-[#94A3B8]">
+                Category Breakdown
+              </span>
+              <span className="font-mono text-[11px] tabular-nums text-[#52524E] dark:text-[#94A3B8]">
+                {result.scoring.coverage.tested}/{result.scoring.coverage.total} checks evaluated
+              </span>
+            </div>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              {Object.values(result.scoring.categories).map((cat) => (
+                <div
+                  key={cat.key}
+                  className="flex flex-col justify-between border-2 border-[#111111] bg-[#F7F6F2] p-3.5 transition-colors duration-150 dark:border-[#2C3240] dark:bg-[#191D27] dark:hover:border-[#3C4457]"
+                >
+                  <div className="font-mono text-[11px] font-semibold leading-snug text-[#52524E] dark:text-[#94A3B8]">
+                    {cat.label}
+                  </div>
+                  <div className="mt-3.5 flex items-end justify-between gap-2">
+                    <div className="flex items-baseline gap-0.5 tabular-nums">
+                      <span className="font-display text-2xl font-bold leading-none text-[#111111]">
+                        {cat.score !== null ? cat.score : 'N/A'}
+                      </span>
+                      {cat.score !== null && (
+                        <span className="font-mono text-[11px] font-medium text-[#52524E]">
+                          /100
+                        </span>
+                      )}
+                    </div>
+                    <StatusPill status={cat.status} compact />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* 1. WHAT NEEDS YOUR ATTENTION (Plain-English Issues + Exact Next Step) */}
         {topProblems.length > 0 && (
-          <div className="mt-5 space-y-2.5 border-t-2 border-[#111111]/10 pt-5">
+          <div className="mt-5 space-y-2.5 border-t border-[#111111]/12 pt-5 dark:border-white/10">
             <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#111111]">
               What needs your attention ({plan.criticalCount + plan.warningCount})
             </div>
@@ -603,6 +645,7 @@ const SingleSiteReport = memo(function SingleSiteReport({
                   <p className="mt-1.5 text-xs leading-relaxed text-[#111111] sm:text-sm">
                     <strong className="font-semibold">What to do next:</strong> {item.fix}
                   </p>
+                  {item.fixRecord && <FixRecordBlock fixRecord={item.fixRecord} />}
                 </div>
               ))}
             </div>
@@ -611,15 +654,15 @@ const SingleSiteReport = memo(function SingleSiteReport({
 
         {/* 2. WHAT IS WORKING WELL (Reassuring Plain-English Checklist) */}
         {plan.passedItems.length > 0 && (
-          <div className="mt-5 border-t-2 border-[#111111]/10 pt-5">
-            <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#111111]">
+          <div className="mt-5 border-t border-[#111111]/12 pt-5 dark:border-white/10">
+            <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#52524E] dark:text-[#94A3B8]">
               What is working well ({plan.passedItems.length})
             </div>
-            <ul className="mt-2.5 grid gap-2 sm:grid-cols-2">
+            <ul className="mt-3 grid gap-2.5 sm:grid-cols-2">
               {plan.passedItems.map((item) => (
                 <li
                   key={item.id}
-                  className="flex items-start gap-2 border border-[#111111]/15 bg-[#F7F6F2] px-3 py-2 text-xs leading-snug text-[#111111] sm:text-sm"
+                  className="flex items-start gap-2.5 border border-[#111111]/15 bg-[#F7F6F2] px-3.5 py-2.5 text-xs leading-snug text-[#111111] sm:text-sm dark:border-[#2C3240] dark:bg-[#191D27]"
                 >
                   <CheckCircle2
                     className="mt-0.5 h-4 w-4 shrink-0 text-[#3F7A00]"
@@ -634,7 +677,7 @@ const SingleSiteReport = memo(function SingleSiteReport({
 
         {/* 3. OPTIONAL SECURITY ENHANCEMENTS (Calm, Non-Alarmist) */}
         {plan.optionalItems.length > 0 && (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border border-[#111111]/20 bg-[#F7F6F2] px-3.5 py-2.5 text-xs text-[#2A2A28]">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border border-[#111111]/20 bg-[#F7F6F2] px-3.5 py-2.5 text-xs text-[#2A2A28] dark:border-[#2C3240] dark:bg-[#191D27]">
             <span>
               <strong className="font-semibold text-[#111111]">
                 Optional hardening (no urgent action required):
@@ -644,7 +687,7 @@ const SingleSiteReport = memo(function SingleSiteReport({
             <button
               type="button"
               onClick={() => onOpenReport(result)}
-              className="cursor-pointer font-mono text-[11px] font-bold text-[#111111] underline decoration-2 underline-offset-4 hover:bg-[#B7F52A]"
+              className="cursor-pointer font-mono text-[11px] font-semibold text-[#111111] underline decoration-[#111111]/40 decoration-2 underline-offset-4 transition-colors hover:decoration-[#111111] dark:text-[#F3F5F8] dark:decoration-[#FF7A2F]/60 dark:hover:text-[#FF8E4D]"
             >
               View details
             </button>
@@ -652,27 +695,31 @@ const SingleSiteReport = memo(function SingleSiteReport({
         )}
 
         {/* 6-Area Quick Health Strip (Click Any Card for Technical Records) */}
-        <div className="mt-5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-          {checkCards.map((card) => (
-            <button
-              key={card.label}
-              type="button"
-              onClick={() => onOpenReport(result, card.tab)}
-              className="flex cursor-pointer flex-col justify-between border-2 border-[#111111] bg-[#F7F6F2] p-3 text-left transition-colors hover:bg-white"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#111111]">
-                  {card.label}
-                </span>
-                <StatusPill status={card.status} compact />
-              </div>
-              <div className="mt-2 truncate font-mono text-xs text-[#52524E]">{card.detail}</div>
-            </button>
-          ))}
+        <div className="mt-5 border-t border-[#111111]/12 pt-5 dark:border-white/10">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {checkCards.map((card) => (
+              <button
+                key={card.label}
+                type="button"
+                onClick={() => onOpenReport(result, card.tab)}
+                className="flex cursor-pointer flex-col justify-between border-2 border-[#111111] bg-[#F7F6F2] p-3.5 text-left transition-all duration-150 hover:-translate-y-0.5 hover:bg-white dark:border-[#2C3240] dark:bg-[#191D27] dark:hover:border-[#3C4457] dark:hover:bg-[#1F2432]"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#111111]">
+                    {card.label}
+                  </span>
+                  <StatusPill status={card.status} compact />
+                </div>
+                <div className="mt-2.5 truncate font-mono text-xs text-[#52524E]">
+                  {card.detail}
+                </div>
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Honest Scope Note */}
-        <p className="mt-4 text-[11px] leading-relaxed text-[#52524E]">{plan.scopeNote}</p>
+        <ScopeNoticeCallout>{plan.scopeNote}</ScopeNoticeCallout>
       </div>
 
       {/* Clean Single Export Bar */}
@@ -737,8 +784,21 @@ const ResultRow = memo(function ResultRow({
 }) {
   const plan = useMemo(() => buildDomainActionPlan(row), [row]);
   const findings = useMemo(() => getRowFindings(row), [row]);
+  const rowStatus = getModuleStatusForFocus(row, focus);
 
   const issueSubtext = useMemo(() => {
+    if (focus === 'ssl') return formatSslMeta(row.ssl);
+    if (focus === 'redirect') return formatRedirectMeta(row.redirect);
+    if (focus === 'dns') return formatDnsMeta(row.dns);
+    if (focus === 'email') return formatEmailMeta(row.emailAuth);
+    if (focus === 'rdns') {
+      const fcrdnsFails = row.dns.ptr.filter((p) => p.fcrdnsValid === false).length;
+      if (fcrdnsFails > 0) return `${fcrdnsFails} FCrDNS mismatch`;
+      const resolved = row.dns.ptr.filter((p) => p.hostnames.length > 0).length;
+      return row.dns.ptr.length > 0
+        ? `${resolved}/${row.dns.ptr.length} PTR resolved`
+        : 'No IP for PTR';
+    }
     if (plan.criticalCount > 0 && plan.warningCount > 0) {
       return `${plan.criticalCount} critical, ${plan.warningCount} warning${plan.warningCount > 1 ? 's' : ''}`;
     }
@@ -752,14 +812,14 @@ const ResultRow = memo(function ResultRow({
       return 'All checks passed';
     }
     return 'Check details';
-  }, [plan.criticalCount, plan.warningCount, row.overallStatus]);
+  }, [focus, plan.criticalCount, plan.warningCount, row]);
 
   const rowRail =
-    row.overallStatus === 'FAIL'
+    rowStatus === 'FAIL'
       ? 'border-l-4 border-l-[#FF4D4D]'
-      : row.overallStatus === 'WARN'
+      : rowStatus === 'WARN'
         ? 'border-l-4 border-l-[#FFD026]'
-        : row.overallStatus === 'PASS'
+        : rowStatus === 'PASS'
           ? 'border-l-4 border-l-[#B7F52A]'
           : 'border-l-4 border-l-[#E5E5E0]';
 
@@ -768,7 +828,7 @@ const ResultRow = memo(function ResultRow({
 
   return (
     <tr
-      onClick={() => onSelect(row)}
+      onClick={() => onSelect(row, focus === 'overview' ? undefined : focusToDrawerTab(focus))}
       className="cursor-pointer bg-white align-middle transition-colors duration-100 hover:bg-[#B7F52A]/12"
     >
       <td className={`px-4 py-3.5 ${rowRail}`}>
@@ -777,9 +837,9 @@ const ResultRow = memo(function ResultRow({
         </div>
         <div
           className={`mt-0.5 text-[11px] font-medium leading-tight ${
-            plan.criticalCount > 0
+            rowStatus === 'FAIL'
               ? 'text-[#B91C1C]'
-              : plan.warningCount > 0
+              : rowStatus === 'WARN'
                 ? 'text-[#7A5600]'
                 : 'text-[#52524E]'
           }`}
@@ -788,16 +848,24 @@ const ResultRow = memo(function ResultRow({
         </div>
       </td>
 
-      <td className="px-3 py-3.5">
-        <div className="inline-flex items-center gap-1.5">
-          <span
-            className={`inline-flex h-7 w-11 items-center justify-center border-2 border-[#111111] font-mono text-xs font-bold leading-none tabular-nums shadow-[2px_2px_0px_#111111] status-${row.overallStatus}`}
-          >
-            {row.score}
-          </span>
-          <span className="font-mono text-[11px] font-medium text-[#52524E]">/100</span>
-        </div>
-      </td>
+      {focus === 'overview' && (
+        <td className="px-3 py-3.5">
+          <div className="inline-flex items-center gap-1.5">
+            <span
+              className={`inline-flex h-7 w-11 items-center justify-center border-2 border-[#111111] font-mono text-xs font-bold leading-none tabular-nums shadow-[2px_2px_0px_#111111] status-${row.overallStatus}`}
+            >
+              {row.score}
+            </span>
+            <span className="font-mono text-[11px] font-medium text-[#52524E]">/100</span>
+          </div>
+        </td>
+      )}
+
+      {(focus === 'dns' || focus === 'email') && (
+        <td className="px-3 py-3.5">
+          <StatusPill status={rowStatus} compact />
+        </td>
+      )}
 
       {focus === 'overview' && (
         <>
@@ -975,7 +1043,7 @@ const ResultRow = memo(function ResultRow({
           type="button"
           onClick={(e) => {
             e.stopPropagation();
-            onSelect(row);
+            onSelect(row, focus === 'overview' ? undefined : focusToDrawerTab(focus));
           }}
           className="inline-flex h-8 w-[96px] cursor-pointer items-center justify-center gap-1.5 border-2 border-[#111111] bg-[#F7F6F2] font-mono text-[11px] font-bold uppercase leading-none text-[#111111] transition-colors hover:bg-[#B7F52A]"
         >
@@ -1038,11 +1106,51 @@ export default function BulkScanner({
   const coldStartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const turnstileContainerRef = useRef<HTMLDivElement | null>(null);
   const turnstileWidgetIdRef = useRef<string | null>(null);
-  const hydratedRef = useRef(false);
+  const [hydratedMode, setHydratedMode] = useState<DiagnosticFocus | null>(null);
 
-  // Sync default focus when navigating to a specialized tool page
+  const supportsDkim = defaultFocus === 'overview' || defaultFocus === 'email';
+
+  // Sync default focus and hydrate mode-scoped state (never bleeding results across tools)
   useEffect(() => {
     setFocus(defaultFocus);
+    setStatusFilter('ALL');
+    setSearchQuery('');
+    setSelectedDomain(null);
+    setModalInitialTab(null);
+    setErrorBanner(null);
+
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const preset = params.get('domains') ?? params.get('domain');
+    if (preset && preset.trim()) {
+      const normalized = preset
+        .split(/[\s,;]+/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .join('\n');
+      if (normalized) {
+        setInput(normalized);
+        setResults([]);
+        setScanDurationMs(null);
+        setTotalExpected(0);
+        setHydratedMode(defaultFocus);
+        return;
+      }
+    }
+
+    const saved = readPersistedState(defaultFocus);
+    if (saved) {
+      setInput(saved.input);
+      setResults(saved.results);
+      setScanDurationMs(saved.scanDurationMs);
+      setTotalExpected(saved.totalExpected);
+    } else {
+      setInput('');
+      setResults([]);
+      setScanDurationMs(null);
+      setTotalExpected(0);
+    }
+    setHydratedMode(defaultFocus);
   }, [defaultFocus]);
 
   // Turnstile setup (when configured)
@@ -1094,44 +1202,16 @@ export default function BulkScanner({
     };
   }, [resolvedSiteKey]);
 
-  // Hydrate URL ?domains= OR restore preserved results from sessionStorage across tool navigation
+  // Save scan results scoped to this specific tool mode (strictly after mode hydration matches)
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    const preset = params.get('domains') ?? params.get('domain');
-    if (preset && preset.trim()) {
-      const normalized = preset
-        .split(/[\s,;]+/)
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .join('\n');
-      if (normalized) {
-        setInput(normalized);
-        hydratedRef.current = true;
-        return;
-      }
-    }
-
-    const saved = readPersistedState();
-    if (saved) {
-      setInput(saved.input);
-      setResults(saved.results);
-      setScanDurationMs(saved.scanDurationMs);
-      setTotalExpected(saved.totalExpected);
-    }
-    hydratedRef.current = true;
-  }, []);
-
-  // Save scan results so switching top navigation tools preserves your work
-  useEffect(() => {
-    if (!hydratedRef.current || scanning) return;
-    writePersistedState({
+    if (hydratedMode !== defaultFocus || scanning) return;
+    writePersistedState(defaultFocus, {
       input,
       results,
       scanDurationMs,
       totalExpected,
     });
-  }, [input, results, scanDurationMs, totalExpected, scanning]);
+  }, [hydratedMode, defaultFocus, input, results, scanDurationMs, totalExpected, scanning]);
 
   // Cleanup active requests on unmount
   useEffect(() => {
@@ -1149,18 +1229,21 @@ export default function BulkScanner({
     let fail = 0;
     let unavailable = 0;
     for (const r of results) {
-      if (r.overallStatus === 'PASS') pass++;
-      else if (r.overallStatus === 'WARN') warn++;
-      else if (r.overallStatus === 'FAIL') fail++;
+      const st = getModuleStatusForFocus(r, focus);
+      if (st === 'PASS') pass++;
+      else if (st === 'WARN') warn++;
+      else if (st === 'FAIL') fail++;
       else unavailable++;
     }
     return { pass, warn, fail, unavailable };
-  }, [results]);
+  }, [results, focus]);
 
   const displayedResults = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     const filtered = results.filter((r) => {
-      if (statusFilter !== 'ALL' && r.overallStatus !== statusFilter) return false;
+      if (statusFilter !== 'ALL' && getModuleStatusForFocus(r, focus) !== statusFilter) {
+        return false;
+      }
       if (query && !r.domain.toLowerCase().includes(query)) return false;
       return true;
     });
@@ -1172,7 +1255,9 @@ export default function BulkScanner({
     const copy = [...filtered];
     if (sortBy === 'urgent') {
       copy.sort((a, b) => {
-        const diff = statusUrgencyRank(a.overallStatus) - statusUrgencyRank(b.overallStatus);
+        const diff =
+          statusUrgencyRank(getModuleStatusForFocus(a, focus)) -
+          statusUrgencyRank(getModuleStatusForFocus(b, focus));
         return diff !== 0 ? diff : a.score - b.score;
       });
     } else if (sortBy === 'score_asc') {
@@ -1183,7 +1268,7 @@ export default function BulkScanner({
       copy.sort((a, b) => a.domain.localeCompare(b.domain));
     }
     return copy;
-  }, [results, statusFilter, searchQuery, sortBy, scanning]);
+  }, [results, focus, statusFilter, searchQuery, sortBy, scanning]);
 
   const selectedResult = useMemo(
     () => (selectedDomain ? results.find((r) => r.domain === selectedDomain) ?? null : null),
@@ -1256,7 +1341,7 @@ export default function BulkScanner({
         },
         body: JSON.stringify({
           domains: payloadText,
-          ...(dkimSelector.trim() ? { dkimSelector: dkimSelector.trim() } : {}),
+          ...(supportsDkim && dkimSelector.trim() ? { dkimSelector: dkimSelector.trim() } : {}),
           ...(turnstileToken ? { turnstileToken } : {}),
         }),
         signal: controller.signal,
@@ -1373,17 +1458,17 @@ export default function BulkScanner({
     setScanDurationMs(null);
     setSearchQuery('');
     setStatusFilter('ALL');
-    writePersistedState(null);
+    writePersistedState(defaultFocus, null);
   }
 
   const progressPct =
     totalExpected > 0 ? Math.min(100, Math.round((results.length / totalExpected) * 100)) : 0;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* Scanner Input Card */}
-      <div className="brutal-card p-4 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="brutal-card p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2">
             <Globe className="h-4 w-4 shrink-0 text-[#111111]" aria-hidden="true" />
             <label
@@ -1396,7 +1481,9 @@ export default function BulkScanner({
           <div className="flex flex-wrap items-center gap-2">
             <span
               className={`inline-flex h-7 items-center border-2 border-[#111111] px-2.5 font-mono text-xs font-semibold leading-none tabular-nums ${
-                inputCount > MAX_FREE_DOMAINS ? 'bg-[#FFD026]' : 'bg-[#F7F6F2]'
+                inputCount > MAX_FREE_DOMAINS
+                  ? 'bg-[#FFD026] text-[#111111]'
+                  : 'bg-[#F7F6F2] text-[#111111] dark:border-[#2C3240] dark:bg-[#191D27] dark:text-[#CBD5E1]'
               }`}
             >
               {inputCount} / {MAX_FREE_DOMAINS} DOMAINS
@@ -1405,7 +1492,7 @@ export default function BulkScanner({
               type="button"
               onClick={loadSampleBatch}
               disabled={scanning}
-              className="inline-flex h-7 cursor-pointer items-center border-2 border-[#111111] bg-white px-2.5 font-mono text-xs font-semibold leading-none transition-colors hover:bg-[#B7F52A] disabled:opacity-50"
+              className="inline-flex h-7 cursor-pointer items-center border-2 border-[#111111] bg-white px-2.5 font-mono text-xs font-semibold leading-none text-[#111111] transition-colors duration-150 hover:bg-[#B7F52A] disabled:opacity-50 dark:border-[#2C3240] dark:bg-[#191D27] dark:text-[#E2E8F0] dark:hover:border-[#475066] dark:hover:bg-[#1F2432] dark:hover:text-white"
             >
               TRY EXAMPLE ({sampleDomains.length})
             </button>
@@ -1420,38 +1507,40 @@ export default function BulkScanner({
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
           spellCheck={false}
-          className="mt-3 w-full resize-y border-2 border-[#111111] bg-[#F7F6F2] p-3 font-mono text-sm leading-relaxed text-[#111111] placeholder:text-[#52524E]/80 focus:bg-white focus:outline-none"
+          className="mt-3 w-full resize-y border-2 border-[#111111] bg-[#F7F6F2] px-3.5 py-3 font-mono text-sm leading-relaxed text-[#111111] placeholder:text-[#52524E]/80 transition-colors focus:bg-white dark:border-[#2C3240] dark:bg-[#0E1016] dark:focus:border-[#FF7A2F] dark:focus:bg-[#11141C]"
         />
 
-        <div className="mt-2.5 flex flex-wrap items-center gap-2">
-          <label
-            htmlFor="dkim-selector-input"
-            className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#52524E]"
-          >
-            Optional DKIM Selector:
-          </label>
-          <input
-            id="dkim-selector-input"
-            type="text"
-            value={dkimSelector}
-            onChange={(e) => setDkimSelector(e.target.value)}
-            placeholder="e.g. google, selector1, s1"
-            spellCheck={false}
-            className="h-8 w-56 border-2 border-[#111111] bg-[#F7F6F2] px-2.5 font-mono text-xs text-[#111111] placeholder:text-[#52524E]/75 focus:bg-white focus:outline-none"
-          />
-          <span className="font-mono text-[11px] text-[#52524E]">
-            Leave blank if unknown (DKIM will be marked Not Tested, never Fail).
-          </span>
-        </div>
+        {supportsDkim && (
+          <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-2.5">
+            <label
+              htmlFor="dkim-selector-input"
+              className="shrink-0 font-mono text-[11px] font-bold uppercase tracking-wider text-[#52524E]"
+            >
+              Optional DKIM Selector
+            </label>
+            <input
+              id="dkim-selector-input"
+              type="text"
+              value={dkimSelector}
+              onChange={(e) => setDkimSelector(e.target.value)}
+              placeholder="e.g. google, selector1, s1"
+              spellCheck={false}
+              className="h-8 w-full border-2 border-[#111111] bg-[#F7F6F2] px-2.5 font-mono text-xs text-[#111111] placeholder:text-[#52524E]/75 transition-colors focus:bg-white sm:w-56 dark:border-[#2C3240] dark:bg-[#0E1016] dark:focus:border-[#FF7A2F] dark:focus:bg-[#11141C]"
+            />
+            <span className="font-mono text-[11px] text-[#52524E]">
+              Leave blank if unknown (marked Not Tested, never Fail).
+            </span>
+          </div>
+        )}
 
         {resolvedSiteKey && (
-          <div className="mt-3">
+          <div className="mt-3.5">
             <div ref={turnstileContainerRef} />
           </div>
         )}
 
-        <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-wrap items-center gap-2.5">
+        <div className="mt-4 flex flex-col gap-3.5 border-t border-[#111111]/12 pt-4 lg:flex-row lg:items-center lg:justify-between dark:border-white/10">
+          <div className="flex shrink-0 flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={() => void startScan()}
@@ -1498,16 +1587,20 @@ export default function BulkScanner({
             )}
           </div>
 
-          <div className="font-mono text-[11px] text-[#52524E]">
-            Up to {MAX_FREE_DOMAINS} domains per scan (30/hr &amp; 60/day free; numbered or bulleted
-            lists auto-cleaned). Need 25 to 150+ monitored domains or unbranded PDF reports?{' '}
-            <a
-              href="/domain-monitoring"
-              className="font-bold text-[#111111] underline decoration-2 underline-offset-4 hover:bg-[#B7F52A]"
-            >
-              View plans
-            </a>
-            .
+          <div className="flex flex-col gap-1 font-mono text-[11px] leading-relaxed text-[#52524E] lg:items-end lg:text-right dark:text-[#94A3B8]">
+            <div>
+              Up to {MAX_FREE_DOMAINS} domains per scan &middot; Free: 30/hr, 60/day &middot;
+              Bullets &amp; numbers auto-cleaned
+            </div>
+            <div>
+              Need unbranded PDF reports or continuous domain monitoring?{' '}
+              <a
+                href="/domain-monitoring"
+                className="font-semibold text-[#111111] underline decoration-[#111111]/40 decoration-2 underline-offset-4 transition-colors hover:decoration-[#111111] dark:text-[#F3F5F8] dark:decoration-[#FF7A2F]/60 dark:hover:text-[#FF8E4D] dark:hover:decoration-[#FF7A2F]"
+              >
+                View plans &rarr;
+              </a>
+            </div>
           </div>
         </div>
 
@@ -1578,18 +1671,31 @@ export default function BulkScanner({
         )}
       </div>
 
-      {/* Single-Site Unified Report (Clean, Zero Duplicate Table/Filters) */}
+      {/* Single-Site Report: Full Health Dashboard on overview, Specialized View on Tool Modes */}
       {results.length === 1 && !scanning && (
         <div className="space-y-4">
-          <SingleSiteReport
-            result={results[0]!}
-            copiedMarkdown={copiedMarkdown}
-            pdfPanelOpen={pdfPanelOpen}
-            onTogglePdf={() => setPdfPanelOpen((prev) => !prev)}
-            onDownloadCsv={() => downloadCsvReport(results)}
-            onCopySummary={handleCopyMarkdown}
-            onOpenReport={handleSelectRow}
-          />
+          {focus === 'overview' ? (
+            <SingleSiteReport
+              result={results[0]!}
+              copiedMarkdown={copiedMarkdown}
+              pdfPanelOpen={pdfPanelOpen}
+              onTogglePdf={() => setPdfPanelOpen((prev) => !prev)}
+              onDownloadCsv={() => downloadCsvReport(results)}
+              onCopySummary={handleCopyMarkdown}
+              onOpenReport={handleSelectRow}
+            />
+          ) : (
+            <FocusedSingleReport
+              result={results[0]!}
+              focus={focus}
+              copiedMarkdown={copiedMarkdown}
+              pdfPanelOpen={pdfPanelOpen}
+              onTogglePdf={() => setPdfPanelOpen((prev) => !prev)}
+              onDownloadCsv={() => downloadCsvReport(results)}
+              onCopySummary={handleCopyMarkdown}
+              onOpenReport={handleSelectRow}
+            />
+          )}
 
           {pdfPanelOpen && (
             <div className="brutal-card bg-[#B7F52A]/15 p-4 sm:p-5">
@@ -1915,7 +2021,10 @@ export default function BulkScanner({
               <thead>
                 <tr className="border-b-2 border-[#111111] bg-[#111111] font-mono text-[11px] uppercase tracking-wider text-[#F7F6F2]">
                   <th className="w-[22%] px-4 py-3">Domain</th>
-                  <th className="w-[10%] px-3 py-3">Score</th>
+                  {focus === 'overview' && <th className="w-[10%] px-3 py-3">Score</th>}
+                  {(focus === 'dns' || focus === 'email') && (
+                    <th className="w-[10%] px-3 py-3">Status</th>
+                  )}
                   {focus === 'overview' && (
                     <>
                       <th className="w-[29%] px-3 py-3">Checks</th>
@@ -2008,7 +2117,7 @@ export default function BulkScanner({
         result={selectedResult}
         allResults={displayedResults}
         initialTab={modalInitialTab ?? focusToDrawerTab(focus)}
-        openTechnical={modalInitialTab !== null}
+        openTechnical={modalInitialTab !== null || focus !== 'overview'}
         onSelectResult={handleSelectRow}
         onClose={handleCloseModal}
       />

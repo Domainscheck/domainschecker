@@ -108,9 +108,30 @@ export interface MxReadinessInfo {
 
 export interface PtrRecordInfo {
   ip: string;
+  ipFamily?: 'IPv4' | 'IPv6';
   hostnames: string[];
   status: CheckStatus;
+  fcrdnsValid?: boolean | null;
+  fcrdnsMatchedHost?: string | null;
+  fcrdnsResolvedIps?: string[];
   error?: string;
+}
+
+export interface DanglingCnameInfo {
+  detected: boolean;
+  status: CheckStatus;
+  cnameTarget: string | null;
+  targetErrorClass?: DnsRecordErrorClass;
+  notes: string[];
+}
+
+export interface DnssecPresenceInfo {
+  status: CheckStatus;
+  scopeLabel: string;
+  hasDsRecord: boolean;
+  hasDnskeyRecord: boolean;
+  validatedAdFlag: boolean | null;
+  notes: string[];
 }
 
 export interface SoaRecordInfo {
@@ -145,6 +166,9 @@ export interface DnsCheckResult {
   txt: string[];
   soa: SoaRecordInfo | null;
   ptr: PtrRecordInfo[];
+  danglingCname?: DanglingCnameInfo;
+  caa?: CaaResult;
+  dnssecPresence?: DnssecPresenceInfo;
   recordDiagnostics: DnsRecordDiagnostic[];
   notes: string[];
   limitations: string[];
@@ -191,6 +215,8 @@ export interface DmarcResult {
   aspf: 'r' | 's' | null;
   rua: string[];
   ruf: string[];
+  hasRua?: boolean;
+  monitoringWithoutRua?: boolean;
   invalidReportingUris: string[];
   externalReportingDomains: string[];
   notes: string[];
@@ -240,6 +266,18 @@ export interface TlsRptResult {
   notes: string[];
 }
 
+export interface BimiResult {
+  status: CheckStatus;
+  present: boolean;
+  record: string | null;
+  queryDomain: string;
+  version: string | null;
+  logoUrl: string | null;
+  authorityUrl: string | null;
+  dmarcEligible: boolean;
+  notes: string[];
+}
+
 export interface EmailAuthCheckResult {
   status: CheckStatus;
   durationMs: number;
@@ -250,6 +288,7 @@ export interface EmailAuthCheckResult {
   dkim: DkimResult;
   mtaSts: MtaStsResult;
   tlsRpt: TlsRptResult;
+  bimi?: BimiResult;
   error?: string;
 }
 
@@ -292,6 +331,7 @@ export interface SslCheckResult {
   validFrom: string | null;
   validTo: string | null;
   daysRemaining: number | null;
+  renewalUrgency?: 'expired' | 'critical' | 'warning' | 'ok' | null;
   protocol: string | null;
   supportedProtocols: SslProtocolSupport;
   cipherName: string | null;
@@ -379,7 +419,9 @@ export interface CaaResult {
   records: string[];
   issuingCas: string[];
   wildcardCas: string[];
+  iodef?: string[];
   hasWildcardRestriction: boolean;
+  missingIssuewildWarning?: boolean;
   invalidRecords: string[];
   notes: string[];
 }

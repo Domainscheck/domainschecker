@@ -40,19 +40,20 @@
 
 html.dark {
   color-scheme: dark;
-  --dc-canvas: #0B0C0F;
-  --dc-surface: #14161C;
-  --dc-inset: #1B1E26;
-  --dc-deep: #090A0D;
-  --dc-ink: #F3F4F6;
-  --dc-body: #D1D5DB;
-  --dc-subtle: #9CA3AF;
-  --dc-border: #2F3441;
+  --dc-canvas: #0A0B0E;
+  --dc-surface: #13161D;
+  --dc-inset: #191D27;
+  --dc-deep: #08090C;
+  --dc-ink: #F3F5F8;
+  --dc-body: #CBD5E1;
+  --dc-subtle: #94A3B8;
+  --dc-border: #2C3240;
+  --dc-border-strong: #3C4457;
   --dc-shadow: #000000;
   --dc-accent: #FF7A2F;
-  --dc-accent-hover: #FF914D;
+  --dc-accent-hover: #FF8E4D;
   --dc-accent-ink: #0B0C0F;
-  --dc-dot: rgba(255, 255, 255, 0.045);
+  --dc-dot: rgba(255, 255, 255, 0.04);
 }
 
 @layer base {
@@ -70,7 +71,7 @@ html.dark {
     background-image: radial-gradient(var(--dc-dot) 1px, transparent 0);
     background-size: 20px 20px;
     min-height: 100vh;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 
   h1, h2, h3, h4 {
@@ -84,6 +85,26 @@ html.dark {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
   }
+
+  a:focus-visible,
+  button:focus-visible,
+  summary:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: 2px solid #111111;
+    outline-offset: 2px;
+  }
+
+  html.dark a:focus-visible,
+  html.dark button:focus-visible,
+  html.dark summary:focus-visible,
+  html.dark input:focus-visible,
+  html.dark textarea:focus-visible,
+  html.dark select:focus-visible {
+    outline: 2px solid #FF7A2F;
+    outline-offset: 2px;
+  }
 }
 
 /* Reusable Neo-Brutalist Utility Primitives */
@@ -93,11 +114,19 @@ html.dark {
   box-shadow: 4px 4px 0px var(--dc-shadow);
 }
 
+html.dark .brutal-card {
+  box-shadow: 4px 4px 0px var(--dc-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
 .brutal-card-dark {
   background-color: var(--dc-deep);
-  color: #F3F4F6;
+  color: #F3F5F8;
   border: 2px solid var(--dc-border);
   box-shadow: 4px 4px 0px var(--dc-shadow);
+}
+
+html.dark .brutal-card-dark {
+  box-shadow: 4px 4px 0px var(--dc-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 .brutal-btn {
@@ -111,7 +140,7 @@ html.dark {
   white-space: nowrap;
   border: 2px solid var(--dc-border);
   box-shadow: 4px 4px 0px var(--dc-shadow);
-  transition: transform 80ms ease-out, box-shadow 80ms ease-out, background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  transition: transform 100ms cubic-bezier(0.2, 0, 0, 1), box-shadow 100ms cubic-bezier(0.2, 0, 0, 1), background-color 150ms ease, color 150ms ease, border-color 150ms ease;
   cursor: pointer;
 }
 
@@ -177,17 +206,19 @@ html.dark .brutal-btn-dark:hover:not(:disabled) {
   align-items: center;
   justify-content: center;
   gap: 0.25rem;
-  height: 1.5rem;
+  min-height: 1.5rem;
+  max-width: 100%;
   font-family: var(--font-mono);
   font-size: 0.6875rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  padding: 0 0.5rem;
+  padding: 0.25rem 0.5rem;
   border: 2px solid var(--dc-border);
   box-shadow: 2px 2px 0px var(--dc-shadow);
-  line-height: 1;
-  white-space: nowrap;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
   vertical-align: middle;
 }
 
@@ -195,14 +226,14 @@ html.dark .brutal-btn-dark:hover:not(:disabled) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 1.25rem;
+  height: 1.375rem;
   min-width: 3.375rem;
   font-family: var(--font-mono);
   font-size: 0.625rem;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  padding: 0 0.4rem;
+  letter-spacing: 0.055em;
+  padding: 0 0.45rem;
   border: 1.5px solid var(--dc-border);
   line-height: 1;
   white-space: nowrap;
@@ -293,19 +324,19 @@ html.dark .status-NOT_TESTED {
    100% consistent without touching light mode pixels.
    ============================================================================ */
 html.dark .bg-\[\#F7F6F2\]:not([class*="dark:bg-"]) {
-  background-color: #1B1E26;
+  background-color: #191D27;
 }
 
 html.dark header.bg-\[\#F7F6F2\] {
-  background-color: #0D0E12;
+  background-color: #0C0E13;
 }
 
 html.dark .bg-white:not([class*="dark:bg-"]) {
-  background-color: #14161C;
+  background-color: #13161D;
 }
 
 html.dark .bg-\[\#111111\]:not([class*="dark:bg-"]) {
-  background-color: #090A0D;
+  background-color: #08090C;
 }
 
 html.dark .bg-\[\#111111\]\/70 {
@@ -373,7 +404,7 @@ html.dark .placeholder\:text-\[\#52524E\]\/80::placeholder {
   color: #6B7280;
 }
 
-html.dark .text-\[\#B7F52A\] {
+html.dark .text-\[\#B7F52A\]:not([class*="dark:text-"]) {
   color: #FF8F4D;
 }
 
@@ -396,10 +427,10 @@ html.dark .text-\[\#B8860B\] {
 /* Preserve Dark Ink on Bright Solid Accents & Badges in Dark Mode */
 html.dark .brutal-btn-primary,
 html.dark .brutal-btn-primary *,
-html.dark .bg-\[\#B7F52A\].text-\[\#111111\],
-html.dark .bg-\[\#B7F52A\] .text-\[\#111111\],
-html.dark .bg-\[\#FFD026\].text-\[\#111111\],
-html.dark .bg-\[\#FFD026\] .text-\[\#111111\],
+html.dark .bg-\[\#B7F52A\]:not([class*="dark:bg-"]).text-\[\#111111\]:not([class*="dark:text-"]),
+html.dark .bg-\[\#B7F52A\]:not([class*="dark:bg-"]) .text-\[\#111111\]:not([class*="dark:text-"]),
+html.dark .bg-\[\#FFD026\]:not([class*="dark:bg-"]).text-\[\#111111\]:not([class*="dark:text-"]),
+html.dark .bg-\[\#FFD026\]:not([class*="dark:bg-"]) .text-\[\#111111\]:not([class*="dark:text-"]),
 html.dark .status-PASS,
 html.dark .status-WARN {
   color: #0B0C0F;
@@ -413,7 +444,7 @@ html.dark .status-FAIL {
 
 /* Borders, Dividers & Offset Shadows */
 html.dark .border-\[\#111111\]:not([class*="dark:border-"]) {
-  border-color: #2F3441;
+  border-color: #2C3240;
 }
 
 html.dark .border-\[\#111111\]\/10,
@@ -430,7 +461,7 @@ html.dark .divide-\[\#111111\]\/15 > :not(:last-child) {
   border-color: rgba(255, 255, 255, 0.09);
 }
 
-html.dark .border-\[\#B7F52A\] {
+html.dark .border-\[\#B7F52A\]:not([class*="dark:border-"]) {
   border-color: #FF7A2F;
 }
 
@@ -589,5 +620,9 @@ details.brutal-faq[open] summary .faq-plus {
   .modal-backdrop-enter,
   .modal-panel-enter {
     animation: none;
+  }
+
+  .brutal-btn {
+    transition: none;
   }
 }

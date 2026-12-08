@@ -1,182 +1,317 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
-import BulkScanner from '../components/scanner/BulkScanner';
-import StaticKnowledgeSection, {
-  type KnowledgeSection,
-  type RfcTableRow,
-} from '../components/StaticKnowledgeSection.astro';
 import type { FaqEntry } from '../components/SEOHead.astro';
+import { TOOL_ROUTES } from '../data/routes';
 
-const comparisonRows = [
+const quickStats = [
   {
-    feature: 'Free Bulk Scanning (Up to 10 Domains/Run)',
-    dc: 'Included free with live results, mail-IP DNSBLs, and 1-click PDF audit report',
-    mxt: 'Single-domain lookups on free tier with strict daily/24-hour limits',
+    label: 'Free Batch Scan',
+    dc: '10 domains / scan',
+    dcSub: '30/hr · 60/day · no login',
+    mxt: '1 domain / lookup',
+    mxtSub: '1 domain weekly on free monitor',
   },
   {
-    feature: 'All 6 Health Checks in One Scan',
-    dc: 'DNS & Mail, SPF & DMARC, SSL, Safety, Domain Expiry, and Redirects together',
-    mxt: 'Split across separate dropdown menus (MX, SPF, DMARC, HTTPS, DNS)',
+    label: 'Free Client Exports',
+    dc: 'PDF + CSV + Slack',
+    dcSub: 'Print-ready audit & fix notes',
+    mxt: 'Web tables only',
+    mxtSub: 'Reporting requires paid plan',
   },
   {
-    feature: 'Plain-English Fix Guides',
-    dc: 'Every scan opens with clear explanations, business impact, and step-by-step fixes',
-    mxt: 'Built mainly for network administrators with technical error tables',
+    label: 'Entry Monitoring',
+    dc: '$9 / mo',
+    dcSub: '25 domains · daily diffs (waitlist)',
+    mxt: '$129 / mo',
+    mxtSub: 'Delivery Center · up to 5 domains',
   },
   {
-    feature: 'Clean, Ad-Free Experience',
-    dc: 'Zero banner ads, zero popups, no account required',
-    mxt: 'Display ads, upsell banners, and page reloads between checks',
-  },
-  {
-    feature: 'Easy Exporting and Sharing',
-    dc: 'One-click CSV download, Slack/Markdown summary, and Copy Fix Guide',
-    mxt: 'Manual copy and paste or paid account reporting',
-  },
-  {
-    feature: 'Daily Automated Monitoring & Agency Price',
-    dc: 'Starter $9/mo (25 domains + 90-day Diffs) | Agency $29/mo (150 domains + White-Label PDFs)',
-    mxt: 'Starts at $129/month+ for monitoring tiers',
+    label: 'Scale / Agency Tier',
+    dc: '$29 / mo',
+    dcSub: '150 domains · white-label PDFs',
+    mxt: '$399 / mo',
+    mxtSub: 'Delivery Center Plus · 5 domains',
   },
 ];
 
-const sections: KnowledgeSection[] = [
+const featureRows = [
   {
-    heading: 'Why Website Owners and Agencies Switch to a Simpler MXToolbox Alternative',
-    body: 'MXToolbox has been around for years, but checking even a handful of websites still means opening multiple tabs, picking different tests from a dropdown menu, and sorting through ads and dense technical codes. domainschecker.net brings all 6 essential health checks into one clean screen, works for 1 site or 25 sites at once, and explains every problem in plain English.',
-    bullets: [
-      'No ads, no sign-up walls, and fast results that appear as each website completes.',
-      'Plain-English Action Plans show website owners what is broken and how to fix it, while keeping every raw DNS, SSL, and SPF record ready for developers.',
-      'Share a clean fix guide with your web host, client, or team in one click.',
+    category: 'Bulk Auditing & Free Quota',
+    dc: 'Scan up to 10 domains in one run (30/hr, 60/day free, no account). Auto-cleans URLs, bullets, and numbered lists.',
+    mxt: 'Single-domain manual lookups across individual SuperTool commands; free monitoring covers 1 domain weekly on top 30 blacklists.',
+  },
+  {
+    category: 'Unified Multi-Protocol Run',
+    dc: 'Runs all 6 modules concurrently per domain: DNS & MX readiness, rDNS/PTR, SPF/DMARC/DKIM/MTA-STS/TLS-RPT, SSL/TLS chain & ciphers, DNSSEC/CAA/HTTP security headers/DNSBL/threat feeds, RDAP/WHOIS expiry, and HTTP→HTTPS redirects.',
+    mxt: 'Checks are split across separate tools (MX, SPF, DMARC, Blacklist, HTTPS, DNS, WHOIS) requiring multiple queries or tabs.',
+  },
+  {
+    category: 'Scoring & False-Positive Control',
+    dc: 'Transparent 5-category 0–100 score + coverage %. Strictly separates optional hardening (HSTS, CAA, DNSSEC) from confirmed failures, never guesses DKIM selectors, and only queries MX mail IPs on DNSBLs.',
+    mxt: 'Per-check pass/warning/error tables focused on email infrastructure. Mixes optional best-practice warnings alongside operational issues.',
+  },
+  {
+    category: 'Blacklist & Threat Coverage',
+    dc: 'Mail-server IP DNSBL checks (SpamCop, Barracuda, PSBL, UCEPROTECT-1) plus domain threat feeds (URLhaus, OpenPhish) with shared-provider context.',
+    mxt: 'Broad blacklist coverage: top 30 blacklists weekly on free tier, scaling to 100+ adaptive blacklist monitors on paid Delivery Center plans.',
+  },
+  {
+    category: 'Email Deliverability Suite',
+    dc: 'Fast on-demand diagnostics (SPF recursive 10-lookup & loop detection, DMARC syntax/policy, optional DKIM key verification, MTA-STS, TLS-RPT). No hosted RUA inbox or seed-list testing.',
+    mxt: 'Deep enterprise deliverability platform: hosted DMARC aggregate/forensic report ingestion, inbox placement testing (30–100 tests/mo), BIMI, and SPF flattening ($399/mo Plus).',
+  },
+  {
+    category: 'Exports & Client Handoff',
+    dc: 'Free 1-click printable PDF audit report, CSV spreadsheet, Markdown/Slack summary, and plain-English per-issue developer fix notes.',
+    mxt: 'Manual copy/paste on free lookups; scheduled dashboards and team reporting require Delivery Center.',
+  },
+  {
+    category: 'Speed & Interface',
+    dc: 'Ad-free Neo-Brutalist UI with dark/light modes and live NDJSON streaming so each domain renders as soon as it finishes.',
+    mxt: 'Ad-supported free web tools with page reloads between lookup categories.',
+  },
+];
+
+const dcPricingTiers = [
+  {
+    name: 'Free Scanner',
+    price: '$0',
+    cadence: '/ forever',
+    badge: 'LIVE NOW',
+    badgeClass: 'status-PASS',
+    limits: 'Up to 10 domains/scan · 30/hr · 60/day',
+    features: [
+      'All 6 protocol modules + 5-category score & coverage %',
+      'Mail-IP DNSBLs (SpamCop, Barracuda, PSBL, UCEPROTECT-1) & URLhaus/OpenPhish',
+      'Optional DKIM selector test, MTA-STS, TLS-RPT & HTTP security headers',
+      'Print-ready PDF audit, CSV export, Markdown/Slack & developer fix notes',
     ],
   },
   {
-    heading: 'Built for Honest Results Without False Alarms',
-    body: 'Many legacy scanners create panic with confusing warnings, like flagging a normal Shopify or Cloudflare website on an email spam list just because it shares a web server IP, or guessing DKIM keys and showing a red error. We only report issues you can actually verify and act on, and we clearly mark anything unavailable instead of guessing.',
-    bullets: [
-      'Checks your actual domain against active malware and phishing lists without false alarms on shared web hosting.',
-      'Flags real SPF 10-lookup failures, circular loops, expired SSL certificates, and redirect loops accurately.',
-      'Need automatic daily alerts instead of manual checks? Join our $9/month monitoring waitlist.',
+    name: 'Starter Monitoring',
+    price: '$9',
+    cadence: '/ month',
+    badge: 'EARLY ACCESS',
+    badgeClass: 'bg-white text-[#111111] dark:bg-[#191D27] dark:text-[#CBD5E1]',
+    limits: '25 monitored domains · daily automated checks',
+    features: [
+      '90-day Before-and-After Change Diff History (DNS, SPF/DMARC, SSL, redirects)',
+      'Daily Email, Slack & Webhook alerts on record drift or blacklist hits',
+      'Early SSL (30/14/7d) and domain renewal (60/30d) expiry warnings',
+    ],
+  },
+  {
+    name: 'Agency Plan',
+    price: '$29',
+    cadence: '/ month',
+    badge: 'EARLY ACCESS',
+    badgeClass: 'bg-white text-[#111111] dark:bg-[#191D27] dark:text-[#CBD5E1]',
+    limits: '150 monitored domains · client folders',
+    features: [
+      'Everything in Starter across 150 domains organized into Client Folders',
+      'Unbranded White-Label PDF Audit Reports with custom agency logo & contact',
+      'Shareable read-only client status links + 100-domain Prospect Audit Mode',
     ],
   },
 ];
 
-const tableRows: RfcTableRow[] = [
+const mxtPricingTiers = [
   {
-    code: 'Live Results per Website',
-    severity: 'PASS',
-    rfc: 'Faster Workflow',
-    meaning: 'Each website appears in your table the moment its 6 checks finish, so you never wait on a slow site.',
-    fix: 'Click any row right away to open its plain-English Action Plan or inspect full records.',
+    name: 'Free Plan',
+    price: '$0',
+    cadence: '/ month',
+    badge: 'PUBLIC TIER',
+    limits: '1 monitored domain · manual single-domain lookups',
+    features: [
+      'Access to individual SuperTool web lookups (ad-supported)',
+      'Weekly blacklist monitoring across top 30 blacklists for 1 domain',
+      'No inbox placement testing, no bulk CSV/PDF client audit reports',
+    ],
   },
   {
-    code: 'Plain-English Action Plan',
-    severity: 'PASS',
-    rfc: 'Easy to Understand',
-    meaning: 'Translates every warning and error into what is wrong, why it matters, and what to do next.',
-    fix: 'Use Copy Fix Guide to send exact instructions to your developer or hosting support team.',
+    name: 'Delivery Center',
+    price: '$129',
+    cadence: '/ month',
+    badge: 'PAID PLAN',
+    limits: 'Up to 5 domains · 500,000 emails/mo',
+    features: [
+      'Adaptive monitoring across 100+ blacklists',
+      '30 inbox placement tests/mo (Gmail, Yahoo, Outlook)',
+      'Hosted DMARC aggregate/forensic report processing & BIMI management',
+    ],
   },
   {
-    code: 'Honest DKIM Status',
-    severity: 'WARN',
-    rfc: 'No Guessing',
-    meaning: 'DKIM keys use a private name set by your email service, so public checks cannot guess them reliably.',
-    fix: 'Check your email provider settings or a received email header to confirm your active DKIM selector.',
-  },
-  {
-    code: 'No Shared-Host False Alarms',
-    severity: 'PASS',
-    rfc: 'Accurate Safety',
-    meaning: 'Checks your domain on real phishing and malware lists without unfairly flagging shared hosting or CDN IPs.',
-    fix: 'Avoids false blacklist warnings on Cloudflare, Shopify, Vercel, and standard shared hosts.',
+    name: 'Delivery Center Plus',
+    price: '$399',
+    cadence: '/ month',
+    badge: 'ENTERPRISE',
+    limits: 'Up to 5 domains · 5,000,000 emails/mo',
+    features: [
+      'Everything in Delivery Center with 100 inbox placement tests/mo',
+      'Automated SPF Flattening to stay under the 10-lookup limit',
+      'Advanced email spoofing & threat investigation tooling',
+    ],
   },
 ];
 
 const faqs: FaqEntry[] = [
   {
-    question: 'Is domainschecker.net completely free to use as an MXToolbox alternative?',
+    question: 'When should I choose domainschecker.net instead of MXToolbox?',
     answer:
-      'Yes. You can audit up to 10 domains per run for free across DNS/MX, mail-IP blacklists, SPF/DMARC, SSL, security headers, expiry, and redirects, with PDF Audit Report and CSV export included.',
+      'Choose domainschecker.net when you want fast, ad-free audits for 1 to 10 domains at once across DNS, mail blacklists, SPF/DMARC, SSL chains, security headers, expiry, and redirects — with transparent category scoring, plain-English fix guides, and free PDF/CSV exports. It is also built for agencies and IT teams who need affordable daily change-diff monitoring ($9/$29) across 25 to 150 domains rather than paying $129+/mo per 5 domains.',
   },
   {
-    question: 'How is domainschecker.net easier to use than MXToolbox?',
+    question: 'When is MXToolbox still the better choice?',
     answer:
-      'Instead of picking one check at a time from a dropdown menu for a single domain, you paste up to 10 domains once and get DNS, mail blacklists, email safety, SSL, security headers, expiry, and redirects together in one report with plain-English fixes.',
+      'Choose MXToolbox Delivery Center ($129–$399/mo) if you send high-volume marketing or transactional email (500K–5M+ messages/mo) and specifically need hosted DMARC RUA/RUF XML report parsing, seed-list inbox placement testing across Gmail/Outlook/Yahoo, 100+ blacklist monitoring, BIMI hosting, or automated SPF flattening.',
   },
   {
-    question: 'Does domainschecker.net offer daily automated monitoring and white-label PDFs?',
+    question: 'Does domainschecker.net require an account or have a 24-hour lockout?',
     answer:
-      'Yes. Starter ($9/mo) monitors 25 domains daily with 90-day Before-and-After Change Diff History, and Agency ($29/mo) monitors 150 domains with Client Folders, unbranded White-Label PDFs, and 100-domain Prospect Audit Mode.',
+      'No account is required. Free scans allow up to 10 domains per request with rolling limits of 30 domains per hour and 60 domains per day, including full PDF Audit, CSV, and Markdown/Slack exports.',
+  },
+  {
+    question: 'Why does domainschecker.net mark DKIM as "Not Tested" unless I provide a selector?',
+    answer:
+      'Public DNS does not publish a list of active DKIM selectors for a domain. Rather than guessing common names and showing a misleading failure, domainschecker.net marks DKIM as Not Tested by default and verifies your exact public key and bit length whenever you enter a selector.',
   },
 ];
+
+const coreTools = TOOL_ROUTES.filter((r) => r.path !== '/domain-monitoring');
 ---
 
 <BaseLayout
   activePath="/mxtoolbox-alternative"
-  title="Free MXToolbox Alternative (10 Domains/Run) | domainschecker.net"
-  description="Audit 10 client domains in seconds without MxToolbox's 24-hour lockout. Check DNS, mail blacklists, SPF/DMARC, SSL, and redirects with PDF & CSV."
+  title="domainschecker.net vs MXToolbox (2026 Feature & Pricing Comparison)"
+  description="Honest 2026 comparison of domainschecker.net vs MXToolbox: free scan quotas (10 domains/run vs 1), protocol coverage, exports, and monitoring pricing ($9/$29 vs $129/$399)."
   canonicalPath="/mxtoolbox-alternative"
-  appName="domainschecker.net Free MXToolbox Alternative"
+  schemaType="article"
+  articleMeta={{
+    headline: 'domainschecker.net vs MXToolbox: 2026 Feature, Limit & Pricing Comparison',
+    datePublished: '2026-12-07',
+    dateModified: '2026-12-08',
+    section: 'Tool Comparisons',
+  }}
   faqs={faqs}
   breadcrumbs={[
     { name: 'Home', path: '/' },
-    { name: 'MXToolbox Alternative', path: '/mxtoolbox-alternative' },
+    { name: 'Guides', path: '/guides' },
+    { name: 'vs MXToolbox', path: '/mxtoolbox-alternative' },
   ]}
 >
-  <section class="mb-5">
+  <!-- Breadcrumb & Comparison Hero (Clearly a Guide/Comparison Page — Not a Duplicate Scanner) -->
+  <section class="mb-8">
+    <nav aria-label="Breadcrumb" class="mb-3 font-mono text-xs text-[#52524E]">
+      <a href="/" class="hover:underline">Home</a>
+      <span class="mx-1.5">/</span>
+      <a href="/guides" class="hover:underline">Guides</a>
+      <span class="mx-1.5">/</span>
+      <span class="text-[#111111]">domainschecker.net vs MXToolbox</span>
+    </nav>
+
     <div class="flex flex-wrap items-center gap-2">
-      <span class="brutal-badge status-PASS">AD-FREE MXTOOLBOX ALTERNATIVE</span>
-      <span class="brutal-badge bg-white">UP TO 10 DOMAINS/RUN FREE</span>
+      <span class="brutal-badge status-PASS">TOOL COMPARISON</span>
+      <span class="brutal-badge bg-white text-[#52524E] dark:bg-[#13161D] dark:text-[#94A3B8]">
+        UPDATED DEC 2026
+      </span>
     </div>
-    <h1 class="mt-3 text-3xl leading-[1.08] sm:text-5xl">
-      A Faster, Clearer MXToolbox Alternative
-    </h1>
-    <p class="mt-2 max-w-3xl text-sm text-[#2A2A28] sm:text-base">
-      Stop checking client domains one dropdown at a time. Audit up to 10 domains per run for
-      blacklisted mail IPs, missing DMARC, expiring SSLs, and broken redirects, without
-      MxToolbox&apos;s 24-hour lockout.
-    </p>
+
+    <div class="mt-3 flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+      <div class="max-w-3xl">
+        <h1 class="text-3xl leading-[1.06] tracking-tight sm:text-5xl">
+          domainschecker.net vs MXToolbox
+        </h1>
+        <p class="mt-3 text-sm leading-relaxed text-[#2A2A28] sm:text-base">
+          An up-to-date, honest comparison of free diagnostic quotas, protocol depth, exports, and
+          monitoring pricing — including where domainschecker.net is faster and where MXToolbox
+          Delivery Center is still the right tool.
+        </p>
+      </div>
+
+      <div class="flex shrink-0 flex-wrap items-center gap-2.5">
+        <a href="/" class="brutal-btn brutal-btn-primary h-11 px-5 text-xs uppercase tracking-wide">
+          Run Free Health Check &rarr;
+        </a>
+        <a
+          href="/domain-monitoring"
+          class="brutal-btn brutal-btn-secondary h-11 px-4 text-xs uppercase tracking-wide"
+        >
+          View $9 / $29 Plans
+        </a>
+      </div>
+    </div>
   </section>
 
-  <!-- Live Scanner Above the Fold -->
-  <BulkScanner
-    client:load
-    defaultFocus="overview"
-    ctaLabel="RUN 6-IN-1 HEALTH CHECK"
-    sampleDomains={['cloudflare.com', 'stripe.com', 'github.com']}
-  />
+  <!-- Quick-Glance Metrics Strip -->
+  <section aria-label="Key comparison highlights" class="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+    {
+      quickStats.map((stat) => (
+        <div class="brutal-card flex flex-col justify-between p-4">
+          <div class="font-mono text-[11px] font-bold uppercase tracking-wider text-[#52524E]">
+            {stat.label}
+          </div>
 
-  <!-- Side-by-Side Comparison Table -->
+          <div class="mt-3 space-y-2.5">
+            <div class="border-l-4 border-l-[#B7F52A] bg-[#F7F6F2] px-3 py-2 dark:bg-[#191D27]">
+              <div class="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#52524E]">
+                domainschecker.net
+              </div>
+              <div class="mt-0.5 font-display text-lg font-bold leading-tight tabular-nums text-[#111111]">
+                {stat.dc}
+              </div>
+              <div class="mt-0.5 font-mono text-[11px] text-[#52524E]">{stat.dcSub}</div>
+            </div>
+
+            <div class="border-l-4 border-l-[#E5E5E0] bg-white px-3 py-2 dark:bg-[#13161D]">
+              <div class="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#52524E]">
+                MXToolbox
+              </div>
+              <div class="mt-0.5 font-display text-base font-bold leading-tight tabular-nums text-[#2A2A28]">
+                {stat.mxt}
+              </div>
+              <div class="mt-0.5 font-mono text-[11px] text-[#52524E]">{stat.mxtSub}</div>
+            </div>
+          </div>
+        </div>
+      ))
+    }
+  </section>
+
+  <!-- Side-by-Side Feature & Workflow Table -->
   <section class="mt-10" aria-label="Feature comparison with MXToolbox">
     <div class="brutal-card overflow-hidden">
       <div class="border-b-2 border-[#111111] bg-[#111111] px-6 py-4 text-white">
         <div class="font-mono text-[11px] uppercase tracking-widest text-[#B7F52A]">
-          SIDE-BY-SIDE COMPARISON
+          FEATURE &amp; WORKFLOW MATRIX
         </div>
         <h2 class="mt-1 text-xl text-white sm:text-2xl">
-          domainschecker.net vs MXToolbox
+          Side-by-Side Technical Comparison
         </h2>
       </div>
       <div class="overflow-x-auto">
         <table class="w-full border-collapse text-left text-sm">
           <thead>
             <tr class="border-b-2 border-[#111111] bg-[#F7F6F2] font-mono text-xs uppercase">
-              <th class="px-4 py-3 font-semibold">Feature</th>
-              <th class="border-x-2 border-[#111111] bg-[#B7F52A]/40 px-4 py-3 font-semibold">
+              <th class="w-[22%] px-4 py-3.5 font-semibold">Capability</th>
+              <th class="w-[39%] border-x-2 border-[#111111] bg-[#B7F52A]/20 px-4 py-3.5 font-semibold dark:bg-[#2EE59D]/10">
                 domainschecker.net
               </th>
-              <th class="px-4 py-3 font-semibold">MXToolbox</th>
+              <th class="w-[39%] px-4 py-3.5 font-semibold">MXToolbox</th>
             </tr>
           </thead>
           <tbody class="divide-y-2 divide-[#111111]/15">
             {
-              comparisonRows.map((row) => (
+              featureRows.map((row) => (
                 <tr class="bg-white align-top">
-                  <td class="px-4 py-3 font-display font-bold text-[#111111]">{row.feature}</td>
-                  <td class="border-x-2 border-[#111111] bg-[#B7F52A]/10 px-4 py-3 text-[#111111]">
+                  <td class="px-4 py-3.5 font-display text-sm font-bold text-[#111111]">
+                    {row.category}
+                  </td>
+                  <td class="border-x-2 border-[#111111] bg-[#B7F52A]/10 px-4 py-3.5 text-sm leading-relaxed text-[#111111] dark:bg-[#2EE59D]/5">
                     {row.dc}
                   </td>
-                  <td class="px-4 py-3 text-[#52524E]">{row.mxt}</td>
+                  <td class="px-4 py-3.5 text-sm leading-relaxed text-[#2A2A28]">
+                    {row.mxt}
+                  </td>
                 </tr>
               ))
             }
@@ -186,12 +321,260 @@ const faqs: FaqEntry[] = [
     </div>
   </section>
 
-  <StaticKnowledgeSection
-    activePath="/mxtoolbox-alternative"
-    sections={sections}
-    tableTitle="Why Users Switch to domainschecker.net"
-    tableIntro="Designed to save time for agencies and make website health clear for everyday site owners."
-    tableRows={tableRows}
-    faqs={faqs}
-  />
+  <!-- Side-by-Side Pricing Comparison -->
+  <section class="mt-10" aria-label="Pricing comparison">
+    <div class="mb-4 flex flex-wrap items-end justify-between gap-2">
+      <div>
+        <div class="font-mono text-xs font-semibold uppercase tracking-widest text-[#52524E]">
+          TRANSPARENT PRICING BREAKDOWN
+        </div>
+        <h2 class="mt-1 text-2xl sm:text-3xl">Free &amp; Paid Plans Compared</h2>
+      </div>
+      <a
+        href="/domain-monitoring"
+        class="font-mono text-xs font-semibold text-[#111111] underline decoration-[#111111]/40 decoration-2 underline-offset-4 hover:decoration-[#111111] dark:text-[#CBD5E1] dark:decoration-[#FF7A2F]/60 dark:hover:text-[#FF8E4D]"
+      >
+        Join $9 / $29 early access &rarr;
+      </a>
+    </div>
+
+    <div class="grid gap-6 lg:grid-cols-2">
+      <!-- domainschecker.net Pricing Column -->
+      <div class="brutal-card overflow-hidden">
+        <div class="flex items-center justify-between border-b-2 border-[#111111] bg-[#111111] px-5 py-3.5 text-white">
+          <span class="font-display text-lg font-bold">domainschecker.net</span>
+          <span class="font-mono text-[11px] uppercase tracking-wider text-[#B7F52A]">
+            BULK DIAGNOSTICS &amp; AGENCY DIFFS
+          </span>
+        </div>
+        <div class="divide-y-2 divide-[#111111]/15">
+          {
+            dcPricingTiers.map((tier) => (
+              <div class="p-5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <h3 class="text-lg font-bold text-[#111111]">{tier.name}</h3>
+                    <span class={`brutal-badge-compact ${tier.badgeClass}`}>{tier.badge}</span>
+                  </div>
+                  <div class="flex items-baseline gap-1 tabular-nums">
+                    <span class="font-display text-2xl font-bold text-[#111111]">{tier.price}</span>
+                    <span class="font-mono text-xs text-[#52524E]">{tier.cadence}</span>
+                  </div>
+                </div>
+                <div class="mt-1.5 font-mono text-xs font-semibold text-[#52524E]">
+                  {tier.limits}
+                </div>
+                <ul class="mt-3 space-y-1.5 text-xs leading-relaxed text-[#2A2A28] sm:text-sm">
+                  {tier.features.map((feat) => (
+                    <li class="flex items-start gap-2">
+                      <span class="mt-1.5 h-1.5 w-1.5 shrink-0 bg-[#111111] dark:bg-[#2EE59D]" />
+                      <span>{feat}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))
+          }
+        </div>
+      </div>
+
+      <!-- MXToolbox Pricing Column -->
+      <div class="brutal-card overflow-hidden">
+        <div class="flex items-center justify-between border-b-2 border-[#111111] bg-[#F7F6F2] px-5 py-3.5 dark:bg-[#191D27]">
+          <span class="font-display text-lg font-bold text-[#111111]">MXToolbox</span>
+          <span class="font-mono text-[11px] uppercase tracking-wider text-[#52524E]">
+            EMAIL DELIVERY CENTER
+          </span>
+        </div>
+        <div class="divide-y-2 divide-[#111111]/15">
+          {
+            mxtPricingTiers.map((tier) => (
+              <div class="p-5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <h3 class="text-lg font-bold text-[#111111]">{tier.name}</h3>
+                    <span class="brutal-badge-compact status-UNAVAILABLE">{tier.badge}</span>
+                  </div>
+                  <div class="flex items-baseline gap-1 tabular-nums">
+                    <span class="font-display text-2xl font-bold text-[#111111]">{tier.price}</span>
+                    <span class="font-mono text-xs text-[#52524E]">{tier.cadence}</span>
+                  </div>
+                </div>
+                <div class="mt-1.5 font-mono text-xs font-semibold text-[#52524E]">
+                  {tier.limits}
+                </div>
+                <ul class="mt-3 space-y-1.5 text-xs leading-relaxed text-[#2A2A28] sm:text-sm">
+                  {tier.features.map((feat) => (
+                    <li class="flex items-start gap-2">
+                      <span class="mt-1.5 h-1.5 w-1.5 shrink-0 bg-[#52524E]" />
+                      <span>{feat}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))
+          }
+        </div>
+      </div>
+    </div>
+
+    <p class="mt-3 font-mono text-[11px] text-[#52524E]">
+      Pricing reflects publicly listed plans as of December 2026. MXToolbox is a trademark of
+      MXToolbox, Inc.; verify current enterprise tiers directly on mxtoolbox.com.
+    </p>
+  </section>
+
+  <!-- Honest Decision Matrix: When to Choose Which -->
+  <section class="mt-10 grid gap-6 md:grid-cols-2" aria-label="When to choose each tool">
+    <article class="brutal-card border-l-[6px] border-l-[#B7F52A] p-6">
+      <div class="font-mono text-xs font-bold uppercase tracking-wider text-[#52524E]">
+        BEST FIT FOR DOMAIN HEALTH &amp; AGENCIES
+      </div>
+      <h2 class="mt-1.5 text-xl sm:text-2xl">Choose domainschecker.net if you need:</h2>
+      <ul class="mt-4 space-y-2.5 text-sm leading-relaxed text-[#2A2A28]">
+        <li class="flex items-start gap-2.5">
+          <span class="mt-1.5 h-2 w-2 shrink-0 bg-[#111111] dark:bg-[#2EE59D]" />
+          <span>
+            <strong class="text-[#111111]">Fast bulk audits (up to 10 domains/run)</strong> covering
+            DNS, mail blacklists, SPF/DMARC, SSL chains, security headers, expiry, and redirects in
+            one ad-free pass.
+          </span>
+        </li>
+        <li class="flex items-start gap-2.5">
+          <span class="mt-1.5 h-2 w-2 shrink-0 bg-[#111111] dark:bg-[#2EE59D]" />
+          <span>
+            <strong class="text-[#111111]">Client-ready reporting on the free tier</strong> — print
+            PDF audits, export CSVs, or copy plain-English developer fix notes without a signup wall.
+          </span>
+        </li>
+        <li class="flex items-start gap-2.5">
+          <span class="mt-1.5 h-2 w-2 shrink-0 bg-[#111111] dark:bg-[#2EE59D]" />
+          <span>
+            <strong class="text-[#111111]">Honest, low-noise diagnostics</strong> that separate
+            optional hardening from real failures and never fabricate DKIM results.
+          </span>
+        </li>
+        <li class="flex items-start gap-2.5">
+          <span class="mt-1.5 h-2 w-2 shrink-0 bg-[#111111] dark:bg-[#2EE59D]" />
+          <span>
+            <strong class="text-[#111111]">Affordable multi-domain monitoring</strong> ($9/mo for 25
+            domains or $29/mo for 150 domains + white-label PDFs) instead of $129/mo+ per 5 domains.
+          </span>
+        </li>
+      </ul>
+    </article>
+
+    <article class="brutal-card p-6">
+      <div class="font-mono text-xs font-bold uppercase tracking-wider text-[#52524E]">
+        BEST FIT FOR HIGH-VOLUME EMAIL OPS
+      </div>
+      <h2 class="mt-1.5 text-xl sm:text-2xl">Choose MXToolbox Delivery Center if you need:</h2>
+      <ul class="mt-4 space-y-2.5 text-sm leading-relaxed text-[#2A2A28]">
+        <li class="flex items-start gap-2.5">
+          <span class="mt-1.5 h-2 w-2 shrink-0 bg-[#52524E]" />
+          <span>
+            <strong class="text-[#111111]">Hosted DMARC XML report ingestion</strong> parsing
+            hundreds of thousands to millions of monthly email volumes.
+          </span>
+        </li>
+        <li class="flex items-start gap-2.5">
+          <span class="mt-1.5 h-2 w-2 shrink-0 bg-[#52524E]" />
+          <span>
+            <strong class="text-[#111111]">Seed-list inbox placement testing</strong> across Gmail,
+            Outlook, and Yahoo (30–100 tests/mo on paid tiers).
+          </span>
+        </li>
+        <li class="flex items-start gap-2.5">
+          <span class="mt-1.5 h-2 w-2 shrink-0 bg-[#52524E]" />
+          <span>
+            <strong class="text-[#111111]">Automated SPF Flattening &amp; BIMI hosting</strong>{' '}
+            bundled into a single enterprise email compliance platform ($399/mo Plus).
+          </span>
+        </li>
+        <li class="flex items-start gap-2.5">
+          <span class="mt-1.5 h-2 w-2 shrink-0 bg-[#52524E]" />
+          <span>
+            <strong class="text-[#111111]">100+ adaptive blacklist monitors</strong> for dedicated
+            high-volume sending IP pools.
+          </span>
+        </li>
+      </ul>
+    </article>
+  </section>
+
+  <!-- FAQ Section (Matches JSON-LD FAQPage) -->
+  <section class="brutal-card mt-10 p-6 sm:p-8" aria-label="Frequently asked questions">
+    <div class="font-mono text-xs font-semibold uppercase tracking-widest text-[#52524E]">
+      FREQUENTLY ASKED QUESTIONS
+    </div>
+    <h2 class="mt-1 text-2xl sm:text-3xl">Common Questions</h2>
+    <div class="mt-5 space-y-3">
+      {
+        faqs.map((faq, idx) => (
+          <details
+            class="brutal-faq border-2 border-[#111111] bg-[#F7F6F2] open:bg-white"
+            open={idx === 0}
+          >
+            <summary class="flex cursor-pointer items-center justify-between gap-4 px-4 py-3.5 font-display text-base font-bold text-[#111111]">
+              <span>{faq.question}</span>
+              <span
+                class="faq-plus flex h-6 w-6 shrink-0 items-center justify-center border-2 border-[#111111] bg-[#B7F52A] font-mono text-sm leading-none transition-transform"
+                aria-hidden="true"
+              >
+                +
+              </span>
+            </summary>
+            <div class="border-t-2 border-[#111111] px-4 py-3.5 text-sm leading-relaxed text-[#2A2A28]">
+              {faq.answer}
+            </div>
+          </details>
+        ))
+      }
+    </div>
+  </section>
+
+  <!-- Bottom Action Banner + Direct Tool Links -->
+  <section class="brutal-card-dark mt-10 p-6 sm:p-8">
+    <div class="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+      <div class="max-w-2xl">
+        <div class="font-mono text-xs font-semibold uppercase tracking-widest text-[#B7F52A]">
+          TEST IT YOURSELF — ZERO SIGNUP
+        </div>
+        <h2 class="mt-1.5 text-2xl text-white sm:text-3xl">
+          Audit up to 10 domains in seconds
+        </h2>
+        <p class="mt-1.5 text-sm leading-relaxed text-[#E5E5E0]/85">
+          Paste your domains into our free Domain Health Checker to inspect DNS, mail blacklists,
+          SPF/DMARC, SSL chains, security headers, expiry, and redirects in a single live run.
+        </p>
+      </div>
+      <div class="flex shrink-0 flex-wrap items-center gap-2.5">
+        <a href="/" class="brutal-btn brutal-btn-primary h-11 px-5 text-xs uppercase tracking-wide">
+          Open Domain Health Checker &rarr;
+        </a>
+        <a
+          href="/guides"
+          class="brutal-btn brutal-btn-dark h-11 px-4 text-xs uppercase tracking-wide"
+        >
+          All Guides
+        </a>
+      </div>
+    </div>
+
+    <div class="mt-6 flex flex-wrap items-center gap-2 border-t border-white/10 pt-5">
+      <span class="mr-1 font-mono text-[11px] uppercase tracking-wider text-[#94A3B8]">
+        Direct tools:
+      </span>
+      {
+        coreTools.map((tool) => (
+          <a
+            href={tool.path}
+            class="inline-flex h-7 items-center border border-white/20 px-2.5 font-mono text-xs text-[#E5E5E0] transition-colors hover:border-[#B7F52A] hover:text-[#B7F52A]"
+          >
+            {tool.shortLabel}
+          </a>
+        ))
+      }
+    </div>
+  </section>
 </BaseLayout>

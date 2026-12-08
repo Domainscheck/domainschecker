@@ -10,6 +10,7 @@ import { sanitizePublicErrorMessage } from '../utils/networkGuard.js';
 import { detectMailProvider, detectPrimaryMailProvider } from '../data/mxProviders.js';
 import type {
   CheckStatus,
+  DanglingCnameInfo,
   DnsCheckResult,
   DnsRecordDiagnostic,
   DnsRecordErrorClass,
@@ -20,8 +21,181 @@ import type {
 } from '../types/diagnostics.js';
 
 export const DNS_TIMEOUT_MS = 3_500;
-const MAX_PTR_IPS = 4;
+const MAX_PTR_IPS_PER_FAMILY = 4;
+const MAX_FCRDNS_HOSTS = 3;
 const MAX_MX_RESOLVE = 6;
+
+function expandIpv6ToFullHex(ip: string): string {
+  const clean = ip.toLowerCase().split('%')[0] ?? ip.toLowerCase();
+  const [leftRaw, rightRaw] = clean.split('::');
+  const left = leftRaw ? leftRaw.split(':').filter(Boolean) : [];
+  const right = rightRaw !== undefined ? rightRaw.split(':').filter(Boolean) : [];
+
+  const expandGroup = (groups: string[]): string[] => {
+    const out: string[] = [];
+    for (const g of groups) {
+      if (g.includes('.')) {
+        const octets = g.split('.').map((o) => Number.parseInt(o, 10));
+        if (octets.length === 4 && octets.every((n) => !Number.isNaN(n) && n >= 0 && n <= 255)) {
+          out.push(((octets[0]! << 8) | octets[1]!).toString(16).padStart(4, '0'));
+          out.push(((octets[2]! << 8) | octets[3]!).toString(16).padStart(4, '0'));
+          continue;
+        }
+      }
+      out.push(g.padStart(4, '0'));
+    }
+    return out;
+  };
+
+  const l = expandGroup(left);
+  const r = expandGroup(right);
+  const fillCount = Math.max(0, 8 - l.length - r.length);
+  const full = rightRaw !== undefined ? [...l, ...Array<string>(fillCount).fill('0000'), ...r] : l;
+  return full.join(':');
+}
+
+export function normalizeIpForCompare(ip: string): string {
+  const trimmed = ip.trim().toLowerCase();
+  const ver = net.isIP(trimmed);
+  if (ver === 6) return expandIpv6ToFullHex(trimmed);
+  return trimmed;
+}
+
+export type ForwardIpLookupFn = (hostname: string, family: 'IPv4' | 'IPv6') => Promise<string[]>;
+
+/**
+ * Verifies Forward-Confirmed Reverse DNS (FCrDNS) for an IP and its PTR hostname(s).
+ * Checks up to MAX_FCRDNS_HOSTS hostnames to see if forward resolution maps back to the original IP.
+ */
+export async function verifyFcrdns(
+  ip: string,
+  ptrHostnames: readonly string[],
+  forwardLookup: ForwardIpLookupFn
+): Promise<{
+  fcrdnsValid: boolean | null;
+  fcrdnsMatchedHost: string | null;
+  fcrdnsResolvedIps: string[];
+  hadTransientError: boolean;
+}> {
+  if (ptrHostnames.length === 0) {
+    return {
+      fcrdnsValid: null,
+      fcrdnsMatchedHost: null,
+      fcrdnsResolvedIps: [],
+      hadTransientError: false,
+    };
+  }
+
+  const family: 'IPv4' | 'IPv6' = net.isIP(ip) === 6 ? 'IPv6' : 'IPv4';
+  const normalizedTarget = normalizeIpForCompare(ip);
+  const resolvedSet = new Set<string>();
+  let hadTransientError = false;
+  let anyCompleted = false;
+
+  for (const host of ptrHostnames.slice(0, MAX_FCRDNS_HOSTS)) {
+    try {
+      const ips = await forwardLookup(host, family);
+      anyCompleted = true;
+      for (const candidate of ips) {
+        resolvedSet.add(candidate);
+        if (normalizeIpForCompare(candidate) === normalizedTarget) {
+          return {
+            fcrdnsValid: true,
+            fcrdnsMatchedHost: host,
+            fcrdnsResolvedIps: [...resolvedSet].slice(0, 8),
+            hadTransientError: false,
+          };
+        }
+      }
+    } catch (err) {
+      const cls = classifyDnsError(err);
+      if (cls === 'TIMEOUT' || cls === 'SERVFAIL' || cls === 'REFUSED') {
+        hadTransientError = true;
+      } else {
+        anyCompleted = true;
+      }
+    }
+  }
+
+  if (hadTransientError && !anyCompleted) {
+    return {
+      fcrdnsValid: null,
+      fcrdnsMatchedHost: null,
+      fcrdnsResolvedIps: [...resolvedSet].slice(0, 8),
+      hadTransientError: true,
+    };
+  }
+
+  return {
+    fcrdnsValid: false,
+    fcrdnsMatchedHost: null,
+    fcrdnsResolvedIps: [...resolvedSet].slice(0, 8),
+    hadTransientError,
+  };
+}
+
+/**
+ * Pure deterministic evaluator for dangling CNAME / subdomain takeover risk.
+ */
+export function evaluateDanglingCname(
+  cnameTargets: readonly string[],
+  targetResolved: boolean,
+  targetErrorClass: DnsRecordErrorClass
+): DanglingCnameInfo {
+  const primaryTarget = cnameTargets[0] ?? null;
+  if (!primaryTarget) {
+    return {
+      detected: false,
+      status: 'INFO',
+      cnameTarget: null,
+      notes: [],
+    };
+  }
+
+  if (targetResolved) {
+    return {
+      detected: false,
+      status: 'PASS',
+      cnameTarget: primaryTarget,
+      targetErrorClass: 'OK',
+      notes: [`CNAME target ${primaryTarget} resolves normally.`],
+    };
+  }
+
+  if (targetErrorClass === 'NXDOMAIN') {
+    return {
+      detected: true,
+      status: 'FAIL',
+      cnameTarget: primaryTarget,
+      targetErrorClass: 'NXDOMAIN',
+      notes: [
+        `Dangling CNAME detected: target ${primaryTarget} returned NXDOMAIN (high-severity subdomain takeover risk if hosted on an unclaimed third-party service).`,
+      ],
+    };
+  }
+
+  if (
+    targetErrorClass === 'TIMEOUT' ||
+    targetErrorClass === 'SERVFAIL' ||
+    targetErrorClass === 'REFUSED'
+  ) {
+    return {
+      detected: false,
+      status: 'UNAVAILABLE',
+      cnameTarget: primaryTarget,
+      targetErrorClass,
+      notes: [`CNAME target ${primaryTarget} could not be verified (${targetErrorClass}).`],
+    };
+  }
+
+  return {
+    detected: false,
+    status: 'WARN',
+    cnameTarget: primaryTarget,
+    targetErrorClass,
+    notes: [`CNAME target ${primaryTarget} returned no A/AAAA records (${targetErrorClass}).`],
+  };
+}
 
 export function evaluateMxReadiness(mx: readonly MxRecordInfo[]): MxReadinessInfo {
   const totalCount = mx.length;
@@ -154,6 +328,7 @@ export interface DnsSnapshotInput {
   soaErrorClass: DnsRecordErrorClass;
   soaErrorCode?: string;
   ptr: PtrRecordInfo[];
+  danglingCname?: DanglingCnameInfo;
   durationMs: number;
 }
 
@@ -303,6 +478,14 @@ export function evaluateDnsSnapshot(input: DnsSnapshotInput): DnsCheckResult {
       notes.push(`CNAME alias points to ${cname.join(', ')}.`);
     }
 
+    if (input.danglingCname?.detected) {
+      status = 'FAIL';
+      notes.push(...input.danglingCname.notes);
+    } else if (input.danglingCname?.status === 'WARN') {
+      if (status === 'PASS') status = 'WARN';
+      notes.push(...input.danglingCname.notes);
+    }
+
     if (nsRedundancyStatus === 'WARN') {
       if (status === 'PASS') status = 'WARN';
       notes.push(
@@ -319,9 +502,14 @@ export function evaluateDnsSnapshot(input: DnsSnapshotInput): DnsCheckResult {
       notes.push(...mxReadiness.notes);
     }
 
-    if (a.length > 0 && ptr.length > 0 && ptr.every((p) => p.hostnames.length === 0)) {
+    const fcrdnsFailures = ptr.filter((p) => p.fcrdnsValid === false);
+    if (fcrdnsFailures.length > 0) {
       notes.push(
-        'No reverse DNS (PTR) record found for resolved web A record IP(s) (optional for web servers; primarily important for outbound mail IPs).'
+        `FCrDNS mismatch on ${fcrdnsFailures.map((p) => p.ip).join(', ')}: PTR hostname does not resolve back to the IP (outbound mail rejection risk on Gmail and strict receivers).`
+      );
+    } else if (ptr.length > 0 && ptr.every((p) => p.hostnames.length === 0)) {
+      notes.push(
+        'No reverse DNS (PTR) record found for resolved A/AAAA IP(s) (optional for web servers; outbound mail rejection risk for dedicated mail servers).'
       );
     }
   }
@@ -346,6 +534,7 @@ export function evaluateDnsSnapshot(input: DnsSnapshotInput): DnsCheckResult {
     txt,
     soa,
     ptr,
+    ...(input.danglingCname ? { danglingCname: input.danglingCname } : {}),
     recordDiagnostics,
     notes,
     limitations,
@@ -396,8 +585,44 @@ export async function checkDns(
               ? [...mxRes.value].sort((x, y) => x.priority - y.priority).slice(0, 12)
               : [];
 
-          // Resolve MX mail hostnames AND PTR reverse lookups concurrently
-          const [mx, ptr] = await Promise.all([
+          const forwardLookup: ForwardIpLookupFn = async (host, family) =>
+            family === 'IPv6' ? resolver.resolve6(host) : resolver.resolve4(host);
+
+          const ptrTargets: Array<{ ip: string; ipFamily: 'IPv4' | 'IPv6' }> = [
+            ...a.slice(0, MAX_PTR_IPS_PER_FAMILY).map((ip) => ({ ip, ipFamily: 'IPv4' as const })),
+            ...aaaa
+              .slice(0, MAX_PTR_IPS_PER_FAMILY)
+              .map((ip) => ({ ip, ipFamily: 'IPv6' as const })),
+          ];
+
+          const checkCnameTarget = async (): Promise<DanglingCnameInfo | undefined> => {
+            if (cname.length === 0) return undefined;
+            const target = cname[0]!;
+            const [tv4, tv6, tcname] = await Promise.allSettled([
+              resolver.resolve4(target),
+              resolver.resolve6(target),
+              resolver.resolveCname(target),
+            ]);
+            const resolved =
+              (tv4.status === 'fulfilled' && tv4.value.length > 0) ||
+              (tv6.status === 'fulfilled' && tv6.value.length > 0) ||
+              (tcname.status === 'fulfilled' && tcname.value.length > 0);
+            if (resolved) {
+              return evaluateDanglingCname(cname, true, 'OK');
+            }
+            const classes = [
+              tv4.status === 'rejected' ? classifyDnsError(tv4.reason) : 'NODATA',
+              tv6.status === 'rejected' ? classifyDnsError(tv6.reason) : 'NODATA',
+              tcname.status === 'rejected' ? classifyDnsError(tcname.reason) : 'NODATA',
+            ];
+            const errCls: DnsRecordErrorClass = classes.includes('NXDOMAIN')
+              ? 'NXDOMAIN'
+              : classes.find(isTransientDnsError) ?? 'NODATA';
+            return evaluateDanglingCname(cname, false, errCls);
+          };
+
+          // Resolve MX mail hostnames, IPv4+IPv6 PTR/FCrDNS, and CNAME target concurrently
+          const [mx, ptr, danglingCname] = await Promise.all([
             Promise.all(
               mxRaw.map(async (rec, idx): Promise<MxRecordInfo> => {
                 const exchange = rec.exchange.toLowerCase().replace(/\.+$/, '');
@@ -468,33 +693,64 @@ export async function checkDns(
               })
             ),
             Promise.all(
-              a.slice(0, MAX_PTR_IPS).map(async (ip): Promise<PtrRecordInfo> => {
+              ptrTargets.map(async ({ ip, ipFamily }): Promise<PtrRecordInfo> => {
                 try {
-                  const hosts = await resolver.reverse(ip);
+                  const hosts = (await resolver.reverse(ip))
+                    .map((h) => h.toLowerCase().replace(/\.+$/, ''))
+                    .slice(0, 5);
+                  if (hosts.length === 0) {
+                    return {
+                      ip,
+                      ipFamily,
+                      hostnames: [],
+                      status: 'NOT_CONFIGURED',
+                      fcrdnsValid: null,
+                      error: 'No PTR record published for IP',
+                    };
+                  }
+
+                  const fcrdns = await verifyFcrdns(ip, hosts, forwardLookup);
+                  const ptrStatus: CheckStatus =
+                    fcrdns.fcrdnsValid === false ? 'WARN' : 'PASS';
                   return {
                     ip,
-                    hostnames: hosts.map((h) => h.toLowerCase().replace(/\.+$/, '')).slice(0, 5),
-                    status: hosts.length > 0 ? 'PASS' : 'NOT_CONFIGURED',
+                    ipFamily,
+                    hostnames: hosts,
+                    status: ptrStatus,
+                    fcrdnsValid: fcrdns.fcrdnsValid,
+                    fcrdnsMatchedHost: fcrdns.fcrdnsMatchedHost,
+                    fcrdnsResolvedIps: fcrdns.fcrdnsResolvedIps,
+                    ...(fcrdns.fcrdnsValid === false
+                      ? {
+                          error:
+                            'FCrDNS mismatch: PTR hostname does not resolve back to this IP (outbound mail rejection risk)',
+                        }
+                      : {}),
                   };
                 } catch (err) {
                   const errCls = classifyDnsError(err);
                   if (errCls === 'NXDOMAIN' || errCls === 'NODATA') {
                     return {
                       ip,
+                      ipFamily,
                       hostnames: [],
                       status: 'NOT_CONFIGURED',
+                      fcrdnsValid: null,
                       error: 'No PTR record published for IP',
                     };
                   }
                   return {
                     ip,
+                    ipFamily,
                     hostnames: [],
                     status: 'UNAVAILABLE',
+                    fcrdnsValid: null,
                     error: `Reverse lookup unavailable (${errCls})`,
                   };
                 }
               })
             ),
+            checkCnameTarget(),
           ]);
 
           const ns =
@@ -546,6 +802,7 @@ export async function checkDns(
             soaErrorClass: soaRes.status === 'fulfilled' ? 'OK' : classifyDnsError(soaRes.reason),
             soaErrorCode: soaRes.status === 'rejected' ? getDnsErrorCode(soaRes.reason) : undefined,
             ptr,
+            danglingCname,
             durationMs: Math.round(performance.now() - started),
           });
         } finally {

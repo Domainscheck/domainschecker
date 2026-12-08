@@ -161,6 +161,7 @@ export function evaluateSslInspection(input: SslEvaluationInput): SslCheckResult
       validFrom: null,
       validTo: null,
       daysRemaining: null,
+      renewalUrgency: null,
       protocol: null,
       supportedProtocols: input.supportedProtocols,
       cipherName: null,
@@ -194,10 +195,12 @@ export function evaluateSslInspection(input: SslEvaluationInput): SslCheckResult
   }
 
   const expiryDateStr = input.validTo ? input.validTo.slice(0, 10) : 'unknown date';
+  let renewalUrgency: SslCheckResult['renewalUrgency'] = 'ok';
 
   if (!input.authorized || input.identityErrorCode || (input.daysRemaining !== null && input.daysRemaining <= 0)) {
     status = 'FAIL';
     if (errorCode === 'CERT_HAS_EXPIRED' || (input.daysRemaining !== null && input.daysRemaining <= 0)) {
+      renewalUrgency = 'expired';
       notes.push(`TLS certificate expired on ${expiryDateStr} (${errorCode ?? 'CERT_HAS_EXPIRED'}).`);
     } else if (errorCode === 'ERR_TLS_CERT_ALTNAME_INVALID') {
       notes.push('TLS certificate hostname mismatch (domain is not listed in certificate SANs).');
@@ -207,10 +210,16 @@ export function evaluateSslInspection(input: SslEvaluationInput): SslCheckResult
   } else {
     if (input.daysRemaining !== null && input.daysRemaining <= 14) {
       status = 'WARN';
-      notes.push(`Certificate expires in ${input.daysRemaining} days (on ${expiryDateStr}) — renew soon.`);
+      renewalUrgency = 'critical';
+      notes.push(
+        `Urgent SSL renewal: certificate expires in ${input.daysRemaining} day${input.daysRemaining === 1 ? '' : 's'} (on ${expiryDateStr}). With shorter ~200-day cert lifetimes and Let's Encrypt expiry reminder emails retired, verify automated ACME renewal immediately.`
+      );
     } else if (input.daysRemaining !== null && input.daysRemaining <= 30) {
       status = 'WARN';
-      notes.push(`Certificate expires in ${input.daysRemaining} days (on ${expiryDateStr}).`);
+      renewalUrgency = 'warning';
+      notes.push(
+        `Certificate expires in ${input.daysRemaining} days (on ${expiryDateStr}). Confirm automated renewal is running (shorter cert lifetimes and no Let's Encrypt expiry reminder emails make manual tracking unreliable).`
+      );
     }
 
     if (input.protocol === 'TLSv1' || input.protocol === 'TLSv1.1') {
@@ -248,6 +257,7 @@ export function evaluateSslInspection(input: SslEvaluationInput): SslCheckResult
     validFrom: input.validFrom,
     validTo: input.validTo,
     daysRemaining: input.daysRemaining,
+    renewalUrgency,
     protocol: input.protocol,
     supportedProtocols: input.supportedProtocols,
     cipherName: input.cipherName,

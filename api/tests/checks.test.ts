@@ -70,8 +70,8 @@ describe('SPF Recursive DFS Resolver', () => {
 });
 
 describe('DMARC Parser', () => {
-  it('classifies missing as NOT_CONFIGURED, p=none as WARN, and p=reject as PASS', () => {
-    assert.equal(parseDmarcRecord([]).status, 'NOT_CONFIGURED');
+  it('classifies missing as FAIL, p=none as WARN, and p=reject as PASS', () => {
+    assert.equal(parseDmarcRecord([]).status, 'FAIL');
     assert.equal(parseDmarcRecord(['v=DMARC1; p=none; rua=mailto:d@e.com']).status, 'WARN');
     assert.equal(parseDmarcRecord(['v=DMARC1; p=reject; pct=100; rua=mailto:d@e.com']).status, 'PASS');
   });
