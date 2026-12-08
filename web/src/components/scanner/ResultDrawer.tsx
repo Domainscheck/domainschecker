@@ -326,7 +326,7 @@ export const ResultDrawer = memo(function ResultDrawer({
               <button
                 type="button"
                 onClick={handleCopyFullGuide}
-                className="hidden h-9 cursor-pointer items-center justify-center gap-1.5 border-2 border-[#B7F52A] bg-[#B7F52A] px-3 font-mono text-xs font-bold leading-none text-[#111111] transition-colors hover:bg-white sm:inline-flex"
+                className="hidden h-9 cursor-pointer items-center justify-center gap-1.5 border-2 border-[#B7F52A] bg-[#B7F52A] px-3 font-mono text-xs font-bold leading-none text-[#111111] transition-colors hover:bg-white dark:hover:border-[#FF914D] dark:hover:bg-[#FF914D] dark:hover:text-[#0B0C0F] sm:inline-flex"
               >
                 {copiedGuide ? (
                   <>
@@ -345,7 +345,7 @@ export const ResultDrawer = memo(function ResultDrawer({
                 type="button"
                 onClick={onClose}
                 aria-label="Close report"
-                className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center border-2 border-[#E5E5E0]/50 bg-black text-white transition-colors hover:border-[#B7F52A] hover:bg-[#B7F52A] hover:text-[#111111]"
+                className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center border-2 border-[#E5E5E0]/50 bg-black text-white transition-colors hover:border-[#B7F52A] hover:bg-[#B7F52A] hover:text-[#111111] dark:hover:text-[#0B0C0F]"
               >
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
@@ -465,7 +465,7 @@ export const ResultDrawer = memo(function ResultDrawer({
                     {actionPlan.warningCount}
                   </div>
                 </div>
-                <div className="border-2 border-[#111111] bg-[#B7F52A]/30 px-3 py-2.5">
+                <div className="border-2 border-[#111111] bg-[#B7F52A]/30 px-3 py-2.5 dark:bg-[#2EE59D]/15">
                   <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#52524E]">
                     Working Well
                   </div>
@@ -671,7 +671,7 @@ export const ResultDrawer = memo(function ResultDrawer({
                         onClick={() => setTechTab(tab.id)}
                         className={`inline-flex h-8 cursor-pointer items-center justify-center border-2 border-[#111111] px-2.5 font-mono text-[11px] font-semibold uppercase leading-none transition-colors ${
                           techTab === tab.id
-                            ? 'bg-[#111111] text-[#B7F52A]'
+                            ? 'bg-[#111111] text-[#B7F52A] dark:border-[#FF7A2F]'
                             : 'bg-[#F7F6F2] text-[#111111] hover:bg-[#B7F52A]/40'
                         }`}
                       >
@@ -1155,9 +1155,9 @@ export const ResultDrawer = memo(function ResultDrawer({
                                 <span
                                   className={`border border-[#111111] px-1.5 py-0.5 font-bold ${
                                     hop.statusCode >= 200 && hop.statusCode < 300
-                                      ? 'bg-[#B7F52A]'
+                                      ? 'bg-[#B7F52A] dark:bg-[#2EE59D] dark:text-[#061811]'
                                       : hop.statusCode >= 300 && hop.statusCode < 400
-                                        ? 'bg-[#FFD026]'
+                                        ? 'bg-[#FFD026] dark:bg-[#FBBF24] dark:text-[#111111]'
                                         : 'bg-[#FF4D4D] text-white'
                                   }`}
                                 >

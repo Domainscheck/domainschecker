@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --color-paper: #F7F6F2;
@@ -20,10 +21,44 @@
   --shadow-brutal-lg: 6px 6px 0px #111111;
 }
 
+:root {
+  color-scheme: light;
+  --dc-canvas: #F7F6F2;
+  --dc-surface: #FFFFFF;
+  --dc-inset: #F7F6F2;
+  --dc-deep: #111111;
+  --dc-ink: #111111;
+  --dc-body: #2A2A28;
+  --dc-subtle: #52524E;
+  --dc-border: #111111;
+  --dc-shadow: #111111;
+  --dc-accent: #B7F52A;
+  --dc-accent-hover: #C6F854;
+  --dc-accent-ink: #111111;
+  --dc-dot: rgba(17, 17, 17, 0.07);
+}
+
+html.dark {
+  color-scheme: dark;
+  --dc-canvas: #0B0C0F;
+  --dc-surface: #14161C;
+  --dc-inset: #1B1E26;
+  --dc-deep: #090A0D;
+  --dc-ink: #F3F4F6;
+  --dc-body: #D1D5DB;
+  --dc-subtle: #9CA3AF;
+  --dc-border: #2F3441;
+  --dc-shadow: #000000;
+  --dc-accent: #FF7A2F;
+  --dc-accent-hover: #FF914D;
+  --dc-accent-ink: #0B0C0F;
+  --dc-dot: rgba(255, 255, 255, 0.045);
+}
+
 @layer base {
   html {
-    background-color: var(--color-paper);
-    color: var(--color-ink);
+    background-color: var(--dc-canvas);
+    color: var(--dc-ink);
     font-family: var(--font-sans);
     scroll-behavior: smooth;
     scrollbar-gutter: stable;
@@ -31,8 +66,8 @@
   }
 
   body {
-    background-color: var(--color-paper);
-    background-image: radial-gradient(rgba(17, 17, 17, 0.07) 1px, transparent 0);
+    background-color: var(--dc-canvas);
+    background-image: radial-gradient(var(--dc-dot) 1px, transparent 0);
     background-size: 20px 20px;
     min-height: 100vh;
     overflow-x: hidden;
@@ -42,7 +77,7 @@
     font-family: var(--font-display);
     font-weight: 700;
     letter-spacing: -0.03em;
-    color: var(--color-ink);
+    color: var(--dc-ink);
   }
 
   code, pre, kbd, .font-mono {
@@ -53,16 +88,16 @@
 
 /* Reusable Neo-Brutalist Utility Primitives */
 .brutal-card {
-  background-color: var(--color-surface);
-  border: 2px solid var(--color-ink);
-  box-shadow: 4px 4px 0px var(--color-ink);
+  background-color: var(--dc-surface);
+  border: 2px solid var(--dc-border);
+  box-shadow: 4px 4px 0px var(--dc-shadow);
 }
 
 .brutal-card-dark {
-  background-color: var(--color-charcoal);
-  color: #F7F6F2;
-  border: 2px solid var(--color-ink);
-  box-shadow: 4px 4px 0px #111111;
+  background-color: var(--dc-deep);
+  color: #F3F4F6;
+  border: 2px solid var(--dc-border);
+  box-shadow: 4px 4px 0px var(--dc-shadow);
 }
 
 .brutal-btn {
@@ -74,20 +109,20 @@
   font-weight: 700;
   line-height: 1;
   white-space: nowrap;
-  border: 2px solid var(--color-ink);
-  box-shadow: 4px 4px 0px var(--color-ink);
-  transition: transform 80ms ease-out, box-shadow 80ms ease-out, background-color 140ms ease;
+  border: 2px solid var(--dc-border);
+  box-shadow: 4px 4px 0px var(--dc-shadow);
+  transition: transform 80ms ease-out, box-shadow 80ms ease-out, background-color 140ms ease, color 140ms ease, border-color 140ms ease;
   cursor: pointer;
 }
 
 .brutal-btn:hover:not(:disabled) {
   transform: translate(-1px, -1px);
-  box-shadow: 5px 5px 0px var(--color-ink);
+  box-shadow: 5px 5px 0px var(--dc-shadow);
 }
 
 .brutal-btn:active:not(:disabled) {
   transform: translate(2px, 2px);
-  box-shadow: 2px 2px 0px var(--color-ink);
+  box-shadow: 2px 2px 0px var(--dc-shadow);
 }
 
 .brutal-btn:disabled {
@@ -96,18 +131,45 @@
 }
 
 .brutal-btn-primary {
-  background-color: var(--color-lime);
-  color: var(--color-ink);
+  background-color: var(--dc-accent);
+  color: var(--dc-accent-ink);
+  border-color: var(--dc-border);
+}
+
+html.dark .brutal-btn-primary {
+  border-color: #FF9D66;
+}
+
+html.dark .brutal-btn-primary:hover:not(:disabled) {
+  background-color: var(--dc-accent-hover);
 }
 
 .brutal-btn-secondary {
-  background-color: var(--color-surface);
-  color: var(--color-ink);
+  background-color: var(--dc-surface);
+  color: var(--dc-ink);
+}
+
+html.dark .brutal-btn-secondary {
+  background-color: var(--dc-inset);
+}
+
+html.dark .brutal-btn-secondary:hover:not(:disabled) {
+  background-color: #252935;
 }
 
 .brutal-btn-dark {
-  background-color: var(--color-ink);
-  color: var(--color-lime);
+  background-color: var(--dc-deep);
+  color: var(--dc-accent);
+}
+
+html.dark .brutal-btn-dark {
+  background-color: #1F232E;
+  color: #FF914D;
+  border-color: #3A4050;
+}
+
+html.dark .brutal-btn-dark:hover:not(:disabled) {
+  background-color: #282D3B;
 }
 
 .brutal-badge {
@@ -122,8 +184,8 @@
   text-transform: uppercase;
   letter-spacing: 0.04em;
   padding: 0 0.5rem;
-  border: 2px solid var(--color-ink);
-  box-shadow: 2px 2px 0px var(--color-ink);
+  border: 2px solid var(--dc-border);
+  box-shadow: 2px 2px 0px var(--dc-shadow);
   line-height: 1;
   white-space: nowrap;
   vertical-align: middle;
@@ -141,11 +203,12 @@
   text-transform: uppercase;
   letter-spacing: 0.05em;
   padding: 0 0.4rem;
-  border: 1.5px solid var(--color-ink);
+  border: 1.5px solid var(--dc-border);
   line-height: 1;
   white-space: nowrap;
 }
 
+/* Semantic Status Tokens (Light Mode) */
 .status-PASS {
   background-color: #B7F52A;
   color: #111111;
@@ -169,6 +232,291 @@
 .status-INFO {
   background-color: #FFFFFF;
   color: #111111;
+}
+
+/* Semantic Status Tokens (Dark Mode — High Contrast & Distinct from Signal Orange) */
+html.dark .status-PASS {
+  background-color: #2EE59D;
+  color: #061811;
+  border-color: #0B0C0F;
+}
+
+html.dark .status-WARN {
+  background-color: #FBBF24;
+  color: #111111;
+  border-color: #0B0C0F;
+}
+
+html.dark .status-FAIL {
+  background-color: #F85149;
+  color: #FFFFFF;
+  border-color: #0B0C0F;
+}
+
+html.dark .status-UNAVAILABLE {
+  background-color: #272B36;
+  color: #CBD5E1;
+  border-color: #3D4354;
+}
+
+html.dark .status-INFO {
+  background-color: #1F232E;
+  color: #E5E7EB;
+  border-color: #3D4354;
+}
+
+/* ============================================================================
+   Site-Wide Dark Mode Palette Mapping (Obsidian Studio + Signal Orange)
+   Keeps all 17 static Astro pages, guides, tables, modals, and React islands
+   100% consistent without touching light mode pixels.
+   ============================================================================ */
+html.dark .bg-\[\#F7F6F2\]:not([class*="dark:bg-"]) {
+  background-color: #1B1E26;
+}
+
+html.dark header.bg-\[\#F7F6F2\] {
+  background-color: #0D0E12;
+}
+
+html.dark .bg-white:not([class*="dark:bg-"]) {
+  background-color: #14161C;
+}
+
+html.dark .bg-\[\#111111\]:not([class*="dark:bg-"]) {
+  background-color: #090A0D;
+}
+
+html.dark .bg-\[\#111111\]\/70 {
+  background-color: rgba(4, 5, 8, 0.82);
+}
+
+html.dark .bg-black:not([class*="dark:bg-"]) {
+  background-color: #0F1117;
+}
+
+/* Primary Brand Accent: Signal Orange in Dark Mode */
+html.dark .bg-\[\#B7F52A\]:not([class*="dark:bg-"]) {
+  background-color: #FF7A2F;
+  color: #0B0C0F;
+}
+
+html.dark .bg-\[\#B7F52A\]\/10:not([class*="dark:bg-"]),
+html.dark .bg-\[\#B7F52A\]\/15:not([class*="dark:bg-"]) {
+  background-color: rgba(255, 122, 47, 0.12);
+}
+
+html.dark .bg-\[\#B7F52A\]\/20:not([class*="dark:bg-"]) {
+  background-color: rgba(255, 122, 47, 0.16);
+}
+
+html.dark .bg-\[\#B7F52A\]\/30:not([class*="dark:bg-"]),
+html.dark .bg-\[\#B7F52A\]\/35:not([class*="dark:bg-"]),
+html.dark .bg-\[\#B7F52A\]\/40:not([class*="dark:bg-"]) {
+  background-color: rgba(255, 122, 47, 0.22);
+}
+
+html.dark .bg-\[\#FFD026\] {
+  background-color: #FBBF24;
+  color: #111111;
+}
+
+html.dark .bg-\[\#FFD026\]\/20 {
+  background-color: rgba(251, 191, 36, 0.14);
+}
+
+html.dark .bg-\[\#FF4D4D\] {
+  background-color: #F85149;
+  color: #FFFFFF;
+}
+
+html.dark .bg-\[\#FF4D4D\]\/10 {
+  background-color: rgba(248, 81, 73, 0.14);
+}
+
+/* Typography Contrast Mapping */
+html.dark .text-\[\#111111\]:not([class*="dark:text-"]) {
+  color: #F3F4F6;
+}
+
+html.dark .text-\[\#2A2A28\]:not([class*="dark:text-"]) {
+  color: #D1D5DB;
+}
+
+html.dark .text-\[\#52524E\]:not([class*="dark:text-"]) {
+  color: #9CA3AF;
+}
+
+html.dark .placeholder\:text-\[\#52524E\]::placeholder,
+html.dark .placeholder\:text-\[\#52524E\]\/80::placeholder {
+  color: #6B7280;
+}
+
+html.dark .text-\[\#B7F52A\] {
+  color: #FF8F4D;
+}
+
+html.dark .text-\[\#3F7A00\] {
+  color: #34D399;
+}
+
+html.dark .text-\[\#B91C1C\],
+html.dark .text-\[\#991B1B\],
+html.dark .text-\[\#D62828\] {
+  color: #FCA5A5;
+}
+
+html.dark .text-\[\#7A5600\],
+html.dark .text-\[\#6B4E00\],
+html.dark .text-\[\#B8860B\] {
+  color: #FCD34D;
+}
+
+/* Preserve Dark Ink on Bright Solid Accents & Badges in Dark Mode */
+html.dark .brutal-btn-primary,
+html.dark .brutal-btn-primary *,
+html.dark .bg-\[\#B7F52A\].text-\[\#111111\],
+html.dark .bg-\[\#B7F52A\] .text-\[\#111111\],
+html.dark .bg-\[\#FFD026\].text-\[\#111111\],
+html.dark .bg-\[\#FFD026\] .text-\[\#111111\],
+html.dark .status-PASS,
+html.dark .status-WARN {
+  color: #0B0C0F;
+}
+
+html.dark .bg-\[\#FF4D4D\],
+html.dark .bg-\[\#FF4D4D\] *,
+html.dark .status-FAIL {
+  color: #FFFFFF;
+}
+
+/* Borders, Dividers & Offset Shadows */
+html.dark .border-\[\#111111\]:not([class*="dark:border-"]) {
+  border-color: #2F3441;
+}
+
+html.dark .border-\[\#111111\]\/10,
+html.dark .border-\[\#111111\]\/15 {
+  border-color: rgba(255, 255, 255, 0.10);
+}
+
+html.dark .border-\[\#111111\]\/20,
+html.dark .border-\[\#111111\]\/25 {
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+html.dark .divide-\[\#111111\]\/15 > :not(:last-child) {
+  border-color: rgba(255, 255, 255, 0.09);
+}
+
+html.dark .border-\[\#B7F52A\] {
+  border-color: #FF7A2F;
+}
+
+html.dark .border-l-\[\#B7F52A\] {
+  border-left-color: #2EE59D;
+}
+
+html.dark .border-l-\[\#FFD026\] {
+  border-left-color: #FBBF24;
+}
+
+html.dark .border-l-\[\#FF4D4D\] {
+  border-left-color: #F85149;
+}
+
+html.dark .border-l-\[\#52524E\] {
+  border-left-color: #6B7280;
+}
+
+html.dark .border-l-\[\#E5E5E0\] {
+  border-left-color: #3D4354;
+}
+
+html.dark .border-\[\#D4A000\] {
+  border-color: rgba(251, 191, 36, 0.45);
+}
+
+html.dark .border-\[\#FF4D4D\] {
+  border-color: rgba(248, 81, 73, 0.55);
+}
+
+html.dark .shadow-\[2px_2px_0px_\#111111\] {
+  box-shadow: 2px 2px 0px #000000;
+}
+
+html.dark .shadow-\[3px_3px_0px_\#111111\] {
+  box-shadow: 3px 3px 0px #000000;
+}
+
+html.dark .shadow-\[4px_4px_0px_\#111111\] {
+  box-shadow: 4px 4px 0px #000000;
+}
+
+html.dark .shadow-\[6px_6px_0px_\#111111\] {
+  box-shadow: 6px 6px 0px #000000;
+}
+
+html.dark .shadow-\[3px_3px_0px_\#B7F52A\] {
+  box-shadow: 3px 3px 0px #FF7A2F;
+}
+
+/* Hover & Focus States in Dark Mode */
+html.dark .hover\:bg-\[\#B7F52A\]:not([class*="dark:hover:bg-"]):hover {
+  background-color: #FF7A2F;
+  color: #0B0C0F;
+}
+
+html.dark .hover\:bg-\[\#B7F52A\]\/12:not([class*="dark:hover:bg-"]):hover,
+html.dark .hover\:bg-\[\#B7F52A\]\/25:not([class*="dark:hover:bg-"]):hover {
+  background-color: rgba(255, 122, 47, 0.14);
+}
+
+html.dark .hover\:bg-\[\#B7F52A\]\/40:not([class*="dark:hover:bg-"]):hover {
+  background-color: rgba(255, 122, 47, 0.24);
+}
+
+html.dark .hover\:bg-\[\#FFD026\]\/20:not([class*="dark:hover:bg-"]):hover,
+html.dark .hover\:bg-\[\#FFD026\]\/35:not([class*="dark:hover:bg-"]):hover {
+  background-color: rgba(255, 122, 47, 0.18);
+}
+
+html.dark .hover\:bg-\[\#FF4D4D\]\/10:not([class*="dark:hover:bg-"]):hover,
+html.dark .hover\:bg-\[\#FF4D4D\]\/20:not([class*="dark:hover:bg-"]):hover {
+  background-color: rgba(248, 81, 73, 0.22);
+}
+
+html.dark .hover\:bg-\[\#F7F6F2\]:not([class*="dark:hover:bg-"]):hover,
+html.dark .hover\:bg-\[\#F7F6F2\]\/70:not([class*="dark:hover:bg-"]):hover,
+html.dark .hover\:bg-white:not([class*="dark:hover:bg-"]):hover {
+  background-color: #232733;
+}
+
+html.dark .hover\:text-\[\#111111\]:not([class*="dark:hover:text-"]):hover {
+  color: #FFFFFF;
+}
+
+html.dark .hover\:text-\[\#B7F52A\]:hover {
+  color: #FF914D;
+}
+
+html.dark .hover\:border-\[\#B7F52A\]:hover {
+  border-color: #FF7A2F;
+}
+
+html.dark .focus\:bg-white:focus {
+  background-color: #181B23;
+  border-color: #FF7A2F;
+}
+
+html.dark .focus\:border-\[\#B7F52A\]:focus {
+  border-color: #FF7A2F;
+}
+
+/* Native <select> options inside Dark Mode */
+html.dark select,
+html.dark option {
+  background-color: #14161C;
+  color: #F3F4F6;
 }
 
 .tabular-nums {

@@ -970,7 +970,7 @@ export default function BulkScanner({
       turnstileWidgetIdRef.current = window.turnstile.render(turnstileContainerRef.current, {
         sitekey: resolvedSiteKey,
         action: 'scan',
-        theme: 'light',
+        theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
         callback: (token: string) => setTurnstileToken(token),
         'expired-callback': () => setTurnstileToken(null),
         'error-callback': () => setTurnstileToken(null),
@@ -1560,7 +1560,7 @@ export default function BulkScanner({
             onClick={() => setStatusFilter('ALL')}
             className={`cursor-pointer border-2 border-[#111111] p-3.5 text-left transition-colors ${
               statusFilter === 'ALL'
-                ? 'bg-[#111111] text-white shadow-[3px_3px_0px_#B7F52A]'
+                ? 'bg-[#111111] text-white shadow-[3px_3px_0px_#B7F52A] dark:border-[#FF7A2F]'
                 : 'bg-white text-[#111111] hover:bg-[#F7F6F2]'
             }`}
           >
@@ -1605,8 +1605,8 @@ export default function BulkScanner({
             onClick={() => setStatusFilter('PASS')}
             className={`cursor-pointer border-2 border-[#111111] p-3.5 text-left transition-colors ${
               statusFilter === 'PASS'
-                ? 'bg-[#B7F52A] text-[#111111] shadow-[3px_3px_0px_#111111]'
-                : 'bg-white text-[#111111] hover:bg-[#B7F52A]/25'
+                ? 'bg-[#B7F52A] text-[#111111] shadow-[3px_3px_0px_#111111] dark:bg-[#2EE59D] dark:text-[#061811]'
+                : 'bg-white text-[#111111] hover:bg-[#B7F52A]/25 dark:hover:bg-[#2EE59D]/15'
             }`}
           >
             <div className="font-mono text-[10px] font-semibold uppercase tracking-wider opacity-80">
@@ -1632,7 +1632,7 @@ export default function BulkScanner({
                   onClick={() => setFocus(tab.id)}
                   className={`inline-flex h-9 cursor-pointer items-center justify-center border-2 border-[#111111] px-3 font-mono text-xs font-semibold leading-none transition-colors ${
                     focus === tab.id
-                      ? 'bg-[#111111] text-[#B7F52A]'
+                      ? 'bg-[#111111] text-[#B7F52A] dark:border-[#FF7A2F]'
                       : 'bg-white text-[#111111] hover:bg-[#B7F52A]/40'
                   }`}
                 >

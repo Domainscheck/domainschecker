@@ -229,6 +229,62 @@ const faqSchema =
 <meta name="twitter:image" content={ogImageUrl} />
 <meta name="twitter:image:alt" content="domainschecker.net logo and website health diagnostics overview" />
 
+<!-- Zero-FOUC Theme Initialization & Astro View Transition Sync -->
+<script is:inline>
+  (function () {
+    function resolveDark() {
+      try {
+        var saved = window.localStorage.getItem('dc-theme');
+        if (saved === 'dark') return true;
+        if (saved === 'light') return false;
+      } catch (e) {
+        // ignore storage restrictions
+      }
+      return Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    }
+
+    function applyTheme(doc, isDark) {
+      var root = doc.documentElement;
+      if (isDark) {
+        root.classList.add('dark');
+        root.style.colorScheme = 'dark';
+      } else {
+        root.classList.remove('dark');
+        root.style.colorScheme = 'light';
+      }
+      var meta = doc.querySelector('meta[name="theme-color"]');
+      if (meta) {
+        meta.setAttribute('content', isDark ? '#0B0C0F' : '#F7F6F2');
+      }
+    }
+
+    applyTheme(document, resolveDark());
+
+    if (!window.__dcThemeBound) {
+      window.__dcThemeBound = true;
+      document.addEventListener('astro:before-swap', function (ev) {
+        if (ev && ev.newDocument) {
+          applyTheme(ev.newDocument, resolveDark());
+        }
+      });
+      if (window.matchMedia) {
+        var mq = window.matchMedia('(prefers-color-scheme: dark)');
+        var onSystemChange = function () {
+          try {
+            if (!window.localStorage.getItem('dc-theme')) {
+              applyTheme(document, mq.matches);
+              window.dispatchEvent(new CustomEvent('dc-theme-change', { detail: { dark: mq.matches } }));
+            }
+          } catch (e) {
+            // ignore
+          }
+        };
+        if (mq.addEventListener) mq.addEventListener('change', onSystemChange);
+      }
+    }
+  })();
+</script>
+
 <!-- Runtime query-param noindex guard for static deployments (e.g., ?domains=...) -->
 <script is:inline>
   (function () {

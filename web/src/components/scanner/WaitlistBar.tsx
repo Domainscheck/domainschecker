@@ -94,7 +94,7 @@ export const WaitlistBar = memo(function WaitlistBar({
   return (
     <div
       id="pricing-waitlist"
-      className={`border-2 border-[#111111] bg-[#111111] text-[#F7F6F2] shadow-[4px_4px_0px_#111111] ${
+      className={`border-2 border-[#111111] bg-[#111111] text-[#F7F6F2] shadow-[4px_4px_0px_#111111] dark:border-[#FF7A2F]/55 ${
         compact ? 'p-4 sm:p-5' : 'p-5 sm:p-6'
       }`}
     >

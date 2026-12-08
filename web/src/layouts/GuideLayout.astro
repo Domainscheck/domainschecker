@@ -105,7 +105,7 @@ const relatedGuides = GUIDES.filter((g) => g.slug !== guide.slug);
         {
           keyTakeaways.map((point) => (
             <li class="flex items-start gap-2.5">
-              <span class="mt-2 inline-block h-2 w-2 shrink-0 bg-[#111111]" />
+              <span class="mt-2 inline-block h-2 w-2 shrink-0 bg-[#111111] dark:bg-[#FF7A2F]" />
               <span>{point}</span>
             </li>
           ))
@@ -123,7 +123,7 @@ const relatedGuides = GUIDES.filter((g) => g.slug !== guide.slug);
           height="420"
           loading="eager"
           decoding="async"
-          class="h-auto w-full border-2 border-[#111111] bg-white"
+          class="h-auto w-full border-2 border-[#111111] bg-white dark:brightness-95"
         />
       </div>
       <figcaption class="border-t-2 border-[#111111] bg-white px-4 py-3 font-mono text-xs text-[#52524E]">
