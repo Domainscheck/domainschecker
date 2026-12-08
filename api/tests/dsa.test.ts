@@ -142,6 +142,33 @@ describe('Single-Pass Domain Sanitizer', () => {
     assert.equal(sanitizeDomain('localhost').ok, false);
     assert.equal(sanitizeDomain('printer.local').ok, false);
     assert.equal(sanitizeDomain('-bad-.com').ok, false);
+
+    // Bare integers like "1." must NOT be misclassified as IPv4 addresses via WHATWG domainToASCII
+    const bareNum = sanitizeDomain('1.');
+    assert.equal(bareNum.ok, false);
+    assert.match(bareNum.reason ?? '', /TLD/i);
+  });
+
+  it('strips numbered and bulleted list prefixes cleanly without counting markers as domains', () => {
+    const pasted = [
+      '1. googleapis.com',
+      '2. google.com',
+      '3) facebook.com',
+      '- instagram.com',
+      '* cloudflare.com',
+      '• github.com',
+    ].join('\n');
+
+    const batch = sanitizeDomainBatch(pasted);
+    assert.deepEqual(batch.valid, [
+      'googleapis.com',
+      'google.com',
+      'facebook.com',
+      'instagram.com',
+      'cloudflare.com',
+      'github.com',
+    ]);
+    assert.equal(batch.invalid.length, 0);
   });
 
   it('deduplicates and hard-caps batch at 10 domains', () => {

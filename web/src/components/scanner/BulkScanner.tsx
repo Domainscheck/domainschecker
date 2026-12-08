@@ -124,12 +124,39 @@ function statusUrgencyRank(status: CheckStatus): number {
   }
 }
 
+function stripLineListPrefix(line: string): string {
+  return line
+    .trim()
+    .replace(/^(?:[-*•▪◦‣]\s*(?:\[[ xX]\]\s*)?|\d{1,4}[.):-]\s+)/, '')
+    .trim();
+}
+
+function normalizeTokenForCount(raw: string): string | null {
+  let s = raw.trim().replace(/^[<"'`(\[]+|[>"'`)\]]+$/g, '').trim();
+  const schemeIdx = s.indexOf('://');
+  if (schemeIdx !== -1) s = s.slice(schemeIdx + 3);
+  else if (s.toLowerCase().startsWith('mailto:')) s = s.slice(7);
+  const atIdx = s.lastIndexOf('@');
+  if (atIdx !== -1) s = s.slice(atIdx + 1);
+  s = s.split(/[/?#]/)[0] ?? '';
+  const colonIdx = s.indexOf(':');
+  if (colonIdx !== -1) s = s.slice(0, colonIdx);
+  s = s.replace(/\.+$/, '').toLowerCase();
+  if (!s || /^\d+$/.test(s)) return null;
+  return s;
+}
+
 function countInputDomains(raw: string): number {
-  const tokens = raw
-    .split(/[\s,;]+/)
-    .map((t) => t.trim())
-    .filter(Boolean);
-  return new Set(tokens.map((t) => t.toLowerCase())).size;
+  const unique = new Set<string>();
+  for (const rawLine of raw.split(/\r?\n/)) {
+    const cleanedLine = stripLineListPrefix(rawLine);
+    if (!cleanedLine) continue;
+    for (const part of cleanedLine.split(/[\s,;]+/)) {
+      const normalized = normalizeTokenForCount(part);
+      if (normalized) unique.add(normalized);
+    }
+  }
+  return unique.size;
 }
 
 function readPersistedState(): PersistedScanState | null {
@@ -1472,8 +1499,8 @@ export default function BulkScanner({
           </div>
 
           <div className="font-mono text-[11px] text-[#52524E]">
-            Up to {MAX_FREE_DOMAINS} domains per scan (one per line or comma-separated). Need 25 to
-            150+ monitored domains or unbranded PDF reports?{' '}
+            Up to {MAX_FREE_DOMAINS} domains per scan (30/hr &amp; 60/day free; numbered or bulleted
+            lists auto-cleaned). Need 25 to 150+ monitored domains or unbranded PDF reports?{' '}
             <a
               href="/domain-monitoring"
               className="font-bold text-[#111111] underline decoration-2 underline-offset-4 hover:bg-[#B7F52A]"

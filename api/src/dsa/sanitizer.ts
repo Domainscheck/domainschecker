@@ -123,6 +123,11 @@ export function sanitizeDomain(rawInput: string): SingleSanitizeResult {
     return { ok: false, reason: 'No hostname found' };
   }
 
+  // Reject bare numeric strings (e.g. "1", "42") before domainToASCII converts them to 0.0.0.x IPv4 literals
+  if (/^\d+$/.test(candidate)) {
+    return { ok: false, reason: 'Domain must include a public TLD (e.g. example.com)' };
+  }
+
   // Convert Unicode/IDN to ASCII Punycode
   const ascii = domainToASCII(candidate).toLowerCase();
   if (!ascii) {
@@ -162,9 +167,21 @@ export function sanitizeDomain(rawInput: string): SingleSanitizeResult {
 }
 
 /**
+ * Strips common copy-pasted list prefixes from the start of a line:
+ * numbered lists ("1. ", "2) ", "10: ", "3 - "), bullets ("- ", "* ", "• "),
+ * and markdown checkboxes ("- [ ] ", "- [x] ").
+ */
+function stripLineListPrefix(line: string): string {
+  return line
+    .trim()
+    .replace(/^(?:[-*•▪◦‣]\s*(?:\[[ xX]\]\s*)?|\d{1,4}[.):-]\s+)/, '')
+    .trim();
+}
+
+/**
  * Single-pass O(N) batch sanitizer:
- * Tokenizes raw text or string array, normalizes & validates each item,
- * deduplicates via Set, and hard-caps at maxDomains (default 10).
+ * Strips numbered/bulleted list prefixes per line, tokenizes raw text or string array,
+ * normalizes & validates each item, deduplicates via Set, and hard-caps at maxDomains (default 10).
  */
 export function sanitizeDomainBatch(
   input: string | readonly string[],
@@ -173,25 +190,29 @@ export function sanitizeDomainBatch(
   const tokens: string[] = [];
 
   if (typeof input === 'string') {
-    // Single pass token scan separating on newlines, commas, semicolons, tabs, spaces
-    let start = -1;
-    for (let i = 0; i <= input.length; i++) {
-      const ch = i < input.length ? input.charCodeAt(i) : 32;
-      const isSep = ch === 10 || ch === 13 || ch === 44 || ch === 59 || ch === 9 || ch === 32;
-      if (isSep) {
-        if (start !== -1) {
-          tokens.push(input.slice(start, i));
-          start = -1;
+    for (const rawLine of input.split(/\r?\n/)) {
+      const cleanedLine = stripLineListPrefix(rawLine);
+      if (!cleanedLine) continue;
+
+      let start = -1;
+      for (let i = 0; i <= cleanedLine.length; i++) {
+        const ch = i < cleanedLine.length ? cleanedLine.charCodeAt(i) : 32;
+        const isSep = ch === 44 || ch === 59 || ch === 9 || ch === 32; // ',', ';', '\t', ' '
+        if (isSep) {
+          if (start !== -1) {
+            tokens.push(cleanedLine.slice(start, i));
+            start = -1;
+          }
+        } else if (start === -1) {
+          start = i;
         }
-      } else if (start === -1) {
-        start = i;
       }
     }
   } else {
     for (const entry of input) {
       if (typeof entry !== 'string') continue;
-      const trimmed = entry.trim();
-      if (trimmed) tokens.push(trimmed);
+      const cleaned = stripLineListPrefix(entry);
+      if (cleaned) tokens.push(cleaned);
     }
   }
 
