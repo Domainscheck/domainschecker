@@ -2,7 +2,12 @@ import type { CheckStatus, DomainDiagnosticResult } from '../../types/diagnostic
 
 export type TechnicalTab = 'dns' | 'email' | 'ssl' | 'security' | 'rdap' | 'redirect' | 'json';
 
-export type ActionUrgency = 'Action needed' | 'Recommended' | 'Optional' | 'No action needed';
+export type ActionUrgency =
+  | 'Action needed'
+  | 'Recommended'
+  | 'Optional'
+  | 'Not tested'
+  | 'No action needed';
 
 export interface ActionItem {
   id: string;
@@ -14,6 +19,7 @@ export interface ActionItem {
   impact: string;
   fix: string;
   technicalDetails: string[];
+  limitations?: string[];
   tab: TechnicalTab;
 }
 
@@ -24,17 +30,19 @@ export interface DomainActionPlan {
   criticalItems: ActionItem[];
   warningItems: ActionItem[];
   optionalItems: ActionItem[];
+  notTestedItems: ActionItem[];
   passedItems: ActionItem[];
   unavailableItems: ActionItem[];
   criticalCount: number;
   warningCount: number;
   optionalCount: number;
+  notTestedCount: number;
   passedCount: number;
   unavailableCount: number;
 }
 
 export const HONEST_SCOPE_NOTE =
-  'This report checks your domain foundation: website reachability, HTTPS connection, email delivery settings, safety reputation, and domain renewal. It does not audit page content, design, site speed, or Google AdSense eligibility.';
+  'This report inspects public external signals: DNS records, public-facing HTTPS/TLS, HTTP redirects, email authentication records, public threat feeds, MX mail IP reputation, and public RDAP/WHOIS. It does not audit origin servers behind a CDN, private server software, CMS plugins, page content, or guarantee a website is free of compromise.';
 
 function formatDaysReadable(days: number): string {
   if (days >= 365) {
@@ -46,134 +54,155 @@ function formatDaysReadable(days: number): string {
 
 export function buildDomainActionPlan(result: DomainDiagnosticResult): DomainActionPlan {
   const items: ActionItem[] = [];
+  const mailRep = result.security.mailReputation ?? result.security.dnsbl;
+  const domainAvail = result.dns.domainAvailability ?? result.dns.status;
+  const hasActiveMail = !(result.dns.mxReadiness?.isNullMx) && result.dns.mx.length > 0;
 
-  // 1. Website Connection (DNS & Mail Routing)
-  if (result.dns.status === 'FAIL') {
+  // 1. Domain DNS & Mail Routing
+  if (domainAvail === 'FAIL') {
     items.push({
       id: 'dns-missing',
-      category: 'Website Connection',
+      category: 'Domain Configuration',
       severity: 'FAIL',
       actionNeeded: 'Action needed',
-      title: 'Your domain is not connected to a working web server',
+      title: 'Domain does not resolve in public DNS (NXDOMAIN / no records)',
       description:
-        'Browsers use domain records (DNS) like a phonebook to find where your website lives. Right now, no active records were returned for this domain.',
+        'Public recursive resolvers returned no active DNS records (A, AAAA, CNAME, MX, NS, SOA, or TXT) for this domain.',
       impact:
-        'Visitors cannot open your website at all, and any business emails sent to your domain address will fail to arrive.',
-      fix: 'Sign in to the company where you bought your domain (your registrar), confirm the domain is active and paid, and verify it points to your web host nameservers.',
+        'Visitors cannot reach the website and external mail servers cannot locate the domain.',
+      fix: 'Sign in to your domain registrar, confirm the domain is active and not suspended, and verify its authoritative nameservers are delegated to your DNS host.',
       technicalDetails: [
-        result.dns.notes[0] ?? 'No A, AAAA, MX, NS, or SOA records returned',
+        result.dns.notes[0] ?? 'No DNS records returned',
+        ...(result.dns.resolversUsed ? [`Resolvers: ${result.dns.resolversUsed.join(', ')}`] : []),
       ],
       tab: 'dns',
     });
-  } else if (result.dns.status === 'UNAVAILABLE') {
+  } else if (domainAvail === 'UNAVAILABLE') {
     items.push({
       id: 'dns-unavailable',
-      category: 'Website Connection',
+      category: 'Availability & Operations',
       severity: 'UNAVAILABLE',
       actionNeeded: 'Recommended',
-      title: 'Your domain servers did not respond in time',
+      title: 'Authoritative DNS did not respond in time (timeout or SERVFAIL)',
       description:
-        'The servers responsible for looking up your domain address took too long to answer our check.',
+        'Public DNS resolvers timed out or returned SERVFAIL while querying this domain. A timeout does not prove records are missing.',
       impact:
-        'If your DNS host is having an outage, visitors may see slow page loads or temporary connection errors.',
-      fix: 'Run this check again in a few minutes. If the problem continues, contact your domain registrar or web host support.',
-      technicalDetails: [result.dns.notes[0] ?? 'DNS lookup timed out'],
+        'If your authoritative DNS host is experiencing an outage or broken DNSSEC delegation, visitors may fail to resolve your site.',
+      fix: 'Re-run the check shortly. If SERVFAIL persists, check DNSSEC delegation and authoritative nameserver status with your DNS provider.',
+      technicalDetails: [result.dns.notes[0] ?? 'DNS lookup timed out or returned SERVFAIL'],
       tab: 'dns',
     });
   } else {
-    if (result.dns.a.length === 0 && result.dns.aaaa.length === 0) {
+    if (
+      result.dns.a.length === 0 &&
+      result.dns.aaaa.length === 0 &&
+      (result.dns.cname?.length ?? 0) === 0
+    ) {
       items.push({
         id: 'dns-no-web-ip',
-        category: 'Website Connection',
+        category: 'Domain Configuration',
         severity: 'WARN',
         actionNeeded: 'Recommended',
-        title: 'Your main address without "www" is not pointing to a web server',
+        title: 'No web address record (A, AAAA, or CNAME) found on this hostname',
         description:
-          'Your root domain does not publish a web server address (A or AAAA record), even if your "www" version works.',
+          'DNS records exist for this domain, but no A, AAAA, or CNAME record points the root hostname to a web server.',
         impact:
-          'People who type your website address without "www" in front may see an error page instead of your site.',
-        fix: 'Open your DNS settings at your registrar or web host and add an A record pointing your root domain (@) to your web hosting server IP address.',
+          'Visitors opening this hostname directly in a browser may fail to connect unless your site is hosted solely on a subdomain such as www.',
+        fix: 'Obtain the web server IP address or CNAME/ALIAS target from your hosting or CDN provider and publish it in your DNS zone.',
         technicalDetails: [
-          `Nameservers: ${result.dns.ns.join(', ') || 'None'}`,
-          'Missing apex A and AAAA records',
+          `Nameservers (${result.dns.ns.length}): ${result.dns.ns.join(', ') || 'Inherited / none'}`,
         ],
         tab: 'dns',
       });
     }
-    if (result.dns.ns.length > 0 && result.dns.ns.length < 2) {
+
+    if (result.dns.nsRedundancyStatus === 'WARN' || result.dns.ns.length === 1) {
       items.push({
         id: 'dns-single-ns',
-        category: 'Website Connection',
+        category: 'Domain Configuration',
         severity: 'WARN',
         actionNeeded: 'Recommended',
-        title: 'Your domain has only one DNS server with no backup',
+        title: 'Only one authoritative nameserver detected (no DNS redundancy)',
         description:
-          'Most domains list at least two DNS nameservers so a second server takes over automatically if one goes down.',
+          'DNS is currently resolving, but only 1 NS record was returned. RFC 2182 recommends at least two independent nameservers.',
         impact:
-          'If that single server goes offline for maintenance or an outage, your website and email will stop working until it comes back.',
-        fix: 'Sign in to your domain registrar and add the secondary nameserver provided by your web host or DNS provider.',
-        technicalDetails: [`Active NS (${result.dns.ns.length}): ${result.dns.ns.join(', ')}`],
-        tab: 'dns',
-      });
-    }
-    if (result.dns.mxReadiness && result.dns.mxReadiness.status === 'FAIL') {
-      items.push({
-        id: 'dns-mx-unresolvable',
-        category: 'Email Delivery',
-        severity: 'FAIL',
-        actionNeeded: 'Action needed',
-        title: 'Your email inbox routing points to a server that cannot be found',
-        description: `Your domain lists mail servers (${result.dns.mxReadiness.unresolvableHosts.join(', ')}) that do not resolve to a live address.`,
-        impact:
-          'Customer inquiries, order replies, and password resets sent to your domain email addresses will bounce back undelivered.',
-        fix: 'Open your DNS settings and replace your MX records with the exact mail server addresses provided by your email provider (such as Google Workspace, Microsoft 365, or Zoho).',
-        technicalDetails: result.dns.mxReadiness.notes,
-        tab: 'dns',
-      });
-    } else if (
-      result.dns.mxReadiness &&
-      result.dns.mxReadiness.status === 'WARN' &&
-      result.dns.mxReadiness.unresolvableHosts.length > 0
-    ) {
-      items.push({
-        id: 'dns-mx-partial',
-        category: 'Email Delivery',
-        severity: 'WARN',
-        actionNeeded: 'Recommended',
-        title: 'One of your backup email servers cannot be found',
-        description: `A secondary mail server listed in your DNS settings (${result.dns.mxReadiness.unresolvableHosts.join(', ')}) does not resolve.`,
-        impact:
-          'Your main inbox still works, but backup delivery could stall if your primary email server is briefly busy.',
-        fix: 'Open your DNS settings and remove any old or misspelled backup MX entries.',
-        technicalDetails: result.dns.mxReadiness.notes,
+          'If that single nameserver goes offline, DNS resolution for your website and email will stop until it recovers.',
+        fix: 'Ask your DNS hosting provider for their secondary nameserver hostname and add it at your domain registrar.',
+        technicalDetails: [`Active NS (1): ${result.dns.ns.join(', ')}`],
         tab: 'dns',
       });
     }
 
-    if (result.dns.status === 'PASS') {
+    if (result.dns.mxReadiness?.status === 'FAIL') {
+      items.push({
+        id: 'dns-mx-unresolvable',
+        category: 'Email Authentication',
+        severity: 'FAIL',
+        actionNeeded: 'Action needed',
+        title: 'Published MX mail host(s) failed to resolve',
+        description: `Your domain advertises MX record(s) (${result.dns.mxReadiness.unresolvableHosts.join(', ')}) that did not resolve to any IP address or used an invalid bare IP target.`,
+        impact:
+          'Incoming email addressed to this domain will fail to route and bounce back to senders.',
+        fix: 'Obtain the exact MX hostnames from your email provider documentation and replace the unresolvable MX entries in your DNS zone.',
+        technicalDetails: result.dns.mxReadiness.notes,
+        tab: 'dns',
+      });
+    } else if (
+      result.dns.mxReadiness?.status === 'WARN' &&
+      result.dns.mxReadiness.unresolvableHosts.length > 0
+    ) {
+      items.push({
+        id: 'dns-mx-partial',
+        category: 'Email Authentication',
+        severity: 'WARN',
+        actionNeeded: 'Recommended',
+        title: `Partial MX resolution (${result.dns.mxReadiness.resolvableCount}/${result.dns.mxReadiness.testedCount ?? result.dns.mx.length} hosts resolved)`,
+        description: `At least one MX host resolved, but backup or secondary host(s) (${result.dns.mxReadiness.unresolvableHosts.join(', ')}) did not resolve.`,
+        impact:
+          'Primary email routing may work, but failover delivery can stall if a primary mail host is temporarily unreachable.',
+        fix: 'Verify your MX list against your email provider settings and remove outdated or misspelled MX records.',
+        technicalDetails: result.dns.mxReadiness.notes,
+        tab: 'dns',
+      });
+    } else if (result.dns.mxReadiness?.isNullMx) {
+      items.push({
+        id: 'dns-null-mx',
+        category: 'Email Authentication',
+        severity: 'INFO',
+        actionNeeded: 'No action needed',
+        title: 'Null MX (0 .) published — domain intentionally declines email',
+        description:
+          'Per RFC 7505, a single "0 ." MX record explicitly tells sending servers this domain does not accept incoming mail.',
+        impact: 'Prevents misdirected bounce queues for non-email domains.',
+        fix: 'No action needed unless you plan to receive email on this domain.',
+        technicalDetails: ['MX: [0] . (RFC 7505 Null MX)'],
+        tab: 'dns',
+      });
+    }
+
+    if (domainAvail === 'PASS' && result.dns.status === 'PASS') {
       items.push({
         id: 'dns-pass',
-        category: 'Website Connection',
+        category: 'Domain Configuration',
         severity: 'PASS',
         actionNeeded: 'No action needed',
         title: result.dns.mailProvider
-          ? `Website connection and ${result.dns.mailProvider} email routing are working`
-          : 'Website connection and backup DNS servers are working properly',
+          ? `DNS resolution and ${result.dns.mailProvider} MX routing verified`
+          : 'DNS resolution and nameserver redundancy verified',
         description:
-          'Your domain points cleanly to a live web server and has backup nameservers active.',
-        impact: 'Visitors can reliably reach your website address.',
+          'Public resolvers returned valid records for this domain with redundant nameservers.',
+        impact: 'Visitors can resolve this domain reliably across DNS caches.',
         fix: 'No action needed.',
         technicalDetails: [
-          result.dns.a.length > 0 ? `IPv4 (A): ${result.dns.a.join(', ')}` : 'IPv6 active',
+          `IPv4 (A): ${result.dns.a.join(', ') || 'None'} | IPv6 (AAAA): ${result.dns.aaaa.length > 0 ? `${result.dns.aaaa.length} record(s)` : 'Not configured'}`,
           `Nameservers (${result.dns.ns.length}): ${result.dns.ns.slice(0, 3).join(', ')}`,
-          ...(result.dns.mailProvider ? [`Mail provider: ${result.dns.mailProvider}`] : []),
         ],
         tab: 'dns',
       });
     }
   }
 
-  // 2. HTTPS Security Lock (SSL / TLS Certificate)
+  // 2. SSL / TLS Connection Security (strictly distinguishing connection/DNS/SSRF errors from cert failures!)
   if (result.ssl.status === 'FAIL') {
     const code = result.ssl.errorCode ?? '';
     if (
@@ -182,18 +211,18 @@ export function buildDomainActionPlan(result: DomainDiagnosticResult): DomainAct
     ) {
       items.push({
         id: 'ssl-expired',
-        category: 'HTTPS Connection',
+        category: 'Connection Security',
         severity: 'FAIL',
         actionNeeded: 'Action needed',
-        title: 'Your website HTTPS security certificate has expired',
+        title: `HTTPS certificate expired${result.ssl.validTo ? ` on ${result.ssl.validTo.slice(0, 10)}` : ''}`,
         description:
-          'The digital certificate that enables the secure HTTPS connection for your website is past its expiration date.',
+          'The public-facing TLS certificate presented on port 443 is past its validity end date.',
         impact:
-          'Chrome, Safari, and Edge show a full-screen "Your connection is not private" warning, causing most visitors to leave immediately.',
-        fix: 'Log in to your web hosting panel or CDN dashboard today, renew your SSL certificate, and turn on automatic renewal so it does not expire again.',
+          'Browsers block access with a full-screen certificate expiry warning.',
+        fix: 'Renew the SSL/TLS certificate via your hosting provider, CDN dashboard, or ACME client (e.g., Let\'s Encrypt) and verify automatic renewal is active.',
         technicalDetails: [
           `Error: ${code || 'CERT_HAS_EXPIRED'}`,
-          ...(result.ssl.validTo ? [`Expired on: ${result.ssl.validTo.slice(0, 10)}`] : []),
+          ...(result.ssl.validTo ? [`Expired: ${result.ssl.validTo.slice(0, 10)}`] : []),
           ...(result.ssl.issuer ? [`Issuer: ${result.ssl.issuer}`] : []),
         ],
         tab: 'ssl',
@@ -201,130 +230,128 @@ export function buildDomainActionPlan(result: DomainDiagnosticResult): DomainAct
     } else if (code === 'ERR_TLS_CERT_ALTNAME_INVALID') {
       items.push({
         id: 'ssl-mismatch',
-        category: 'HTTPS Connection',
+        category: 'Connection Security',
         severity: 'FAIL',
         actionNeeded: 'Action needed',
-        title: 'Your HTTPS certificate is issued for a different domain name',
+        title: 'HTTPS certificate does not match this hostname',
         description:
-          'Your web server is presenting a security certificate that does not list this exact website address.',
+          'The certificate presented on port 443 does not include this exact domain name in its Subject Alternative Names (SANs).',
         impact:
-          'Visitors see a browser warning saying the connection is not private and may assume the website is unsafe.',
-        fix: 'Open your hosting or CDN SSL settings and reissue the certificate so it covers both your main domain and your "www" address.',
+          'Browsers reject the connection with a hostname mismatch warning.',
+        fix: 'Reissue the TLS certificate through your host or CDN so its SAN list covers this hostname (and any www/subdomain variants you serve).',
         technicalDetails: [
           `Error: ${code}`,
-          ...(result.ssl.subject ? [`Certificate subject: ${result.ssl.subject}`] : []),
-          ...(result.ssl.sans.length > 0
-            ? [`Covered domains: ${result.ssl.sans.slice(0, 5).join(', ')}`]
-            : []),
+          ...(result.ssl.sans.length > 0 ? [`SANs: ${result.ssl.sans.slice(0, 5).join(', ')}`] : []),
         ],
         tab: 'ssl',
       });
-    } else if (
-      code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' ||
-      code === 'DEPTH_ZERO_SELF_SIGNED_CERT'
-    ) {
+    } else if (result.ssl.protocol === 'TLSv1' || result.ssl.protocol === 'TLSv1.1') {
       items.push({
-        id: 'ssl-chain',
-        category: 'HTTPS Connection',
+        id: 'ssl-deprecated-tls',
+        category: 'Connection Security',
         severity: 'FAIL',
         actionNeeded: 'Action needed',
-        title: 'Your HTTPS certificate is self-signed or missing part of its trust chain',
+        title: `Deprecated TLS protocol negotiated (${result.ssl.protocol})`,
         description:
-          'Browsers need a complete certificate chain from a recognized certificate authority to verify your website automatically.',
-        impact:
-          'Mobile browsers, checkout tools, and many desktop browsers may reject connections or show a security warning.',
-        fix: "Install a free trusted SSL certificate (such as Let's Encrypt) through your web host and ask your host to include the full intermediate certificate chain.",
-        technicalDetails: [
-          `Error: ${code}`,
-          `Chain length: ${result.ssl.chainLength}`,
-          ...(result.ssl.issuer ? [`Issuer: ${result.ssl.issuer}`] : []),
-        ],
-        tab: 'ssl',
-      });
-    } else if (code === 'ECONNREFUSED') {
-      items.push({
-        id: 'ssl-refused',
-        category: 'HTTPS Connection',
-        severity: 'FAIL',
-        actionNeeded: 'Action needed',
-        title: 'Your website is not accepting secure HTTPS connections',
-        description:
-          'Your web server refused a secure HTTPS connection on the standard web security port (443).',
-        impact:
-          'Visitors cannot load your site securely and modern browsers mark plain HTTP pages as "Not Secure."',
-        fix: 'Sign in to your web hosting panel, enable SSL / HTTPS for your domain, and verify your hosting firewall allows HTTPS traffic.',
-        technicalDetails: ['Error: ECONNREFUSED on port 443'],
+          `The server negotiated ${result.ssl.protocol}, which is deprecated by RFC 8996 and rejected by modern browsers.`,
+        impact: 'Users on modern browsers may be blocked or exposed to known cryptographic weaknesses.',
+        fix: 'Enable TLS 1.2 and TLS 1.3 and disable TLS 1.0/1.1 in your web server or CDN TLS settings.',
+        technicalDetails: [`Negotiated protocol: ${result.ssl.protocol}`],
         tab: 'ssl',
       });
     } else {
       items.push({
-        id: 'ssl-fail-generic',
-        category: 'HTTPS Connection',
+        id: 'ssl-chain',
+        category: 'Connection Security',
         severity: 'FAIL',
         actionNeeded: 'Action needed',
-        title: 'Your website HTTPS certificate could not be verified',
+        title: 'HTTPS certificate trust chain could not be verified',
         description:
-          'Browsers could not complete a trusted encrypted connection to your website.',
+          result.ssl.notes[0] ?? 'The TLS certificate is self-signed, untrusted, or missing intermediate CA certificates.',
         impact:
-          'Visitors may encounter a browser security warning or fail to load your website.',
-        fix: 'Open your web hosting or CDN SSL settings, check whether your certificate is active, and reissue it if needed.',
+          'Browsers, mobile clients, and API consumers may fail TLS verification.',
+        fix: 'Install a certificate issued by a publicly trusted CA and configure your server to send the full intermediate certificate chain.',
         technicalDetails: [
-          `Error: ${code || 'SSL_VERIFICATION_FAILED'}`,
-          ...(result.ssl.notes[0] ? [result.ssl.notes[0]] : []),
+          `Error: ${code || 'INVALID_CERT'}`,
+          `Chain length: ${result.ssl.chainLength}`,
+          ...(result.ssl.issuer ? [`Issuer: ${result.ssl.issuer}`] : []),
         ],
         tab: 'ssl',
       });
     }
   } else if (result.ssl.status === 'WARN') {
     items.push({
-      id: 'ssl-expiring',
-      category: 'HTTPS Connection',
+      id: 'ssl-warn',
+      category: 'Connection Security',
       severity: 'WARN',
       actionNeeded: 'Recommended',
       title:
-        result.ssl.daysRemaining !== null
-          ? `Your HTTPS security certificate expires in ${formatDaysReadable(result.ssl.daysRemaining)}`
-          : 'Your HTTPS security certificate is approaching renewal',
+        result.ssl.daysRemaining !== null && result.ssl.daysRemaining <= 30
+          ? `HTTPS certificate expires in ${formatDaysReadable(result.ssl.daysRemaining)}${result.ssl.validTo ? ` (${result.ssl.validTo.slice(0, 10)})` : ''}`
+          : 'TLS configuration has a recommended improvement',
       description:
-        'Your website loads securely today, but the certificate expiration date is less than 30 days away.',
+        result.ssl.notes[0] ?? 'Your TLS connection works today, but a certificate or protocol setting warrants review.',
       impact:
-        'If automatic renewal does not run before the deadline, browsers will start blocking visitors with a security warning.',
-      fix: 'Check your hosting or CDN SSL dashboard to confirm auto-renewal is enabled (many hosts like Cloudflare and Let\'s Encrypt renew automatically 15 to 30 days early).',
+        'If a certificate expires before renewing, browsers will block visitors with a security warning.',
+      fix: 'Check your host or CDN SSL panel to confirm automatic renewal is active (many providers renew 15-30 days before expiry). Do not disable CDN proxying solely to inspect origin certificates.',
       technicalDetails: [
-        ...(result.ssl.validTo ? [`Expires on: ${result.ssl.validTo.slice(0, 10)}`] : []),
-        ...(result.ssl.issuer ? [`Issuer: ${result.ssl.issuer}`] : []),
+        ...(result.ssl.validTo ? [`Expires: ${result.ssl.validTo.slice(0, 10)}`] : []),
+        ...(result.ssl.protocol ? [`Protocol: ${result.ssl.protocol}`] : []),
+        ...(result.ssl.edgeProvider ? [`Edge: ${result.ssl.edgeProvider}`] : []),
       ],
       tab: 'ssl',
     });
   } else if (result.ssl.status === 'UNAVAILABLE') {
+    const connState = result.ssl.connectionState;
     items.push({
       id: 'ssl-unavailable',
-      category: 'HTTPS Connection',
+      category: 'Connection Security',
       severity: 'UNAVAILABLE',
-      actionNeeded: 'Recommended',
-      title: 'Could not reach your website over HTTPS during this check',
+      actionNeeded: connState === 'blocked_private_ip' ? 'Optional' : 'Recommended',
+      title:
+        connState === 'dns_failed'
+          ? 'SSL check skipped because DNS did not resolve'
+          : connState === 'blocked_private_ip'
+            ? 'SSL check blocked by scanner private-IP safety restriction'
+            : connState === 'connection_refused'
+              ? 'Port 443 refused connection (not an invalid certificate)'
+              : 'Could not complete TLS handshake on port 443',
       description:
-        'Your server did not respond in time when we tried to inspect your HTTPS certificate.',
+        result.ssl.notes[0] ?? 'A TLS handshake could not be completed, so certificate validity could not be determined.',
       impact:
-        'If your site is offline or blocking secure requests, visitors will not be able to reach it.',
-      fix: 'Open your website with https:// in a browser to confirm it loads normally, then run this check again.',
-      technicalDetails: [`Status: ${result.ssl.errorCode ?? 'Timed out'}`],
+        connState === 'blocked_private_ip'
+          ? 'The scanner refuses connections to private/reserved IP ranges for SSRF safety.'
+          : connState === 'dns_failed'
+            ? 'Certificate checks require working DNS resolution first.'
+            : 'If HTTPS is not enabled or port 443 is firewalled, visitors cannot connect securely.',
+      fix:
+        connState === 'dns_failed'
+          ? 'Resolve the DNS configuration issue first, then re-run the SSL check.'
+          : connState === 'blocked_private_ip'
+            ? 'This scanner only tests publicly routable IP addresses.'
+            : connState === 'connection_refused'
+              ? 'Verify HTTPS is enabled on port 443 in your hosting or CDN panel and that firewalls allow inbound TCP/443.'
+              : 'Confirm https:// opens in a standard browser and re-run the check.',
+      technicalDetails: [
+        `Connection state: ${connState ?? 'unavailable'}`,
+        `Code: ${result.ssl.errorCode ?? 'UNAVAILABLE'}`,
+      ],
       tab: 'ssl',
     });
   } else {
     items.push({
       id: 'ssl-pass',
-      category: 'HTTPS Connection',
+      category: 'Connection Security',
       severity: 'PASS',
       actionNeeded: 'No action needed',
       title:
         result.ssl.daysRemaining !== null
-          ? `HTTPS security lock is active (${formatDaysReadable(result.ssl.daysRemaining)} remaining)`
-          : 'HTTPS security lock is valid and trusted',
-      description:
-        'Your website uses a valid SSL certificate that encrypts traffic between visitors and your server so browsers do not show security warnings.',
-      impact:
-        'Visitors get an encrypted connection without browser errors. Note that SSL protects data in transit and does not replace keeping website plugins and passwords secure.',
+          ? `Valid ${result.ssl.protocol ?? 'TLS'} certificate (${formatDaysReadable(result.ssl.daysRemaining)} remaining${result.ssl.validTo ? `, until ${result.ssl.validTo.slice(0, 10)}` : ''})`
+          : 'Valid and trusted HTTPS certificate',
+      description: result.ssl.edgeProvider
+        ? `Public-facing certificate verified on ${result.ssl.edgeProvider}. Origin TLS behind the edge proxy is not independently tested.`
+        : 'Public-facing TLS certificate chain, hostname match, and protocol passed verification.',
+      impact: 'Traffic between visitors and the public-facing HTTPS endpoint is encrypted.',
       fix: 'No action needed.',
       technicalDetails: [
         ...(result.ssl.protocol ? [`Protocol: ${result.ssl.protocol}`] : []),
@@ -335,125 +362,94 @@ export function buildDomainActionPlan(result: DomainDiagnosticResult): DomainAct
     });
   }
 
-  // 3. Email Trust & Delivery (SPF & DMARC)
+  // 3. Email Authentication (SPF, DMARC, DKIM, MTA-STS, TLS-RPT)
   if (result.emailAuth.spf.status === 'FAIL') {
-    if (!result.emailAuth.spf.record) {
-      items.push({
-        id: 'spf-missing',
-        category: 'Email Delivery',
-        severity: 'FAIL',
-        actionNeeded: 'Action needed',
-        title: 'Your domain is missing an email sender verification setting (SPF)',
-        description:
-          'An SPF setting tells inbox providers which email services are officially allowed to send messages using your domain name. Right now, none is published.',
-        impact:
-          'If you send business emails, receipts, or newsletters from this domain, Gmail, Outlook, and Yahoo are more likely to place them in Spam, and scammers can more easily impersonate your address.',
-        fix: 'Open your DNS settings at your registrar or DNS host and add the single SPF TXT record provided by your email service (for example, Google Workspace, Microsoft 365, or your web host). If you never send email from this domain, publish "v=spf1 -all" to block impersonation.',
-        technicalDetails: ['Missing v=spf1 TXT record at root domain'],
-        tab: 'email',
-      });
-    } else if (result.emailAuth.spf.loopDetected) {
-      items.push({
-        id: 'spf-loop',
-        category: 'Email Delivery',
-        severity: 'FAIL',
-        actionNeeded: 'Action needed',
-        title: 'Your email sender rule (SPF) has a circular loop',
-        description:
-          'One of the included email services inside your SPF record points back to an earlier domain in the same chain.',
-        impact:
-          'Inbox providers automatically fail looped SPF rules, which can cause legitimate emails from your domain to land in spam or bounce.',
-        fix: 'Edit your SPF TXT record in your DNS settings and remove the repeated include or redirect reference causing the loop.',
-        technicalDetails: [
-          `Loop path: ${result.emailAuth.spf.loopPath?.join(' -> ') ?? 'Circular reference'}`,
-          `Current SPF: ${result.emailAuth.spf.record}`,
-        ],
-        tab: 'email',
-      });
-    } else if (result.emailAuth.spf.lookupCount > result.emailAuth.spf.maxLookups) {
-      items.push({
-        id: 'spf-limit',
-        category: 'Email Delivery',
-        severity: 'FAIL',
-        actionNeeded: 'Action needed',
-        title: `Your email sender rule (SPF) has too many linked services (${result.emailAuth.spf.lookupCount} of 10 allowed)`,
-        description:
-          'Email standards allow at most 10 DNS lookups inside an SPF record, and your domain currently exceeds that limit.',
-        impact:
-          'Receiving mail servers treat over-limit SPF rules as broken, increasing the chance that customer emails and invoices land in spam.',
-        fix: 'Open your DNS settings, edit your SPF TXT record, and remove old newsletter, CRM, or helpdesk tools you no longer use.',
-        technicalDetails: [
-          `SPF lookups: ${result.emailAuth.spf.lookupCount}/${result.emailAuth.spf.maxLookups}`,
-          `Current SPF: ${result.emailAuth.spf.record}`,
-        ],
-        tab: 'email',
-      });
-    } else {
-      items.push({
-        id: 'spf-fail',
-        category: 'Email Delivery',
-        severity: 'FAIL',
-        actionNeeded: 'Action needed',
-        title: 'Your email sender setting (SPF) has a formatting error',
-        description:
-          result.emailAuth.spf.notes[0] ??
-          'Your SPF TXT record contains a syntax error or duplicate entry.',
-        impact:
-          'Inbox providers may ignore the rule and treat legitimate emails from your business with lower trust.',
-        fix: 'In your DNS settings, make sure you have only one TXT record starting with "v=spf1" and end it with "~all" or "-all" (never "+all").',
-        technicalDetails: [
-          ...(result.emailAuth.spf.notes.length > 0 ? result.emailAuth.spf.notes : []),
-          `Current SPF: ${result.emailAuth.spf.record}`,
-        ],
-        tab: 'email',
-      });
-    }
+    const spf = result.emailAuth.spf;
+    const isPlusAll = spf.allQualifier === '+all' && spf.syntaxValid !== false;
+    items.push({
+      id: 'spf-fail',
+      category: 'Email Authentication',
+      severity: 'FAIL',
+      actionNeeded: 'Action needed',
+      title: spf.loopDetected
+        ? 'SPF record contains a circular include/redirect loop'
+        : spf.lookupCount > spf.maxLookups
+          ? `SPF exceeds RFC 7208 mandatory limit (${spf.lookupCount} of 10 DNS lookups)`
+          : isPlusAll
+            ? 'SPF uses dangerously permissive +all (syntactically valid, allows any sender)'
+            : 'SPF record has a syntax or duplicate-record PermError',
+      description:
+        spf.notes[0] ?? 'Receiving mail servers will return an SPF PermError or treat the policy as unsafe.',
+      impact:
+        isPlusAll
+          ? 'Any server on the Internet is authorized to pass SPF while spoofing your domain.'
+          : 'Legitimate outbound email may fail SPF authentication and be routed to spam.',
+      fix: 'Inventory every legitimate service that sends email for your domain with your email provider(s) first, then maintain a single valid v=spf1 TXT record within 10 DNS lookups ending in ~all or -all.',
+      technicalDetails: [
+        `Lookups: ${spf.lookupCount}/${spf.maxLookups}${spf.voidLookupCount !== undefined ? ` | Void: ${spf.voidLookupCount}/2` : ''}`,
+        ...(spf.record ? [`Record: ${spf.record}`] : []),
+      ],
+      tab: 'email',
+    });
   } else if (result.emailAuth.spf.status === 'WARN') {
-    const nearLimit = result.emailAuth.spf.lookupCount >= 8;
+    const spf = result.emailAuth.spf;
+    const nearLimit = spf.lookupCount >= 8;
     items.push({
       id: 'spf-warn',
-      category: 'Email Delivery',
+      category: 'Email Authentication',
       severity: 'WARN',
       actionNeeded: 'Recommended',
       title: nearLimit
-        ? `Your email sender setting (SPF) is close to the 10-service limit (${result.emailAuth.spf.lookupCount}/10)`
-        : 'Your email sender setting (SPF) does not clearly flag unapproved senders',
-      description: nearLimit
-        ? 'You are using almost all 10 allowed DNS lookups in your SPF email record.'
-        : 'Your SPF record uses a neutral or missing ending rule.',
+        ? `SPF preventative warning: ${spf.lookupCount}/10 DNS lookups used`
+        : spf.voidLookupCount && spf.voidLookupCount > 2
+          ? `SPF triggered ${spf.voidLookupCount} void DNS lookups (RFC 7208 recommends <= 2)`
+          : 'SPF record uses neutral (?all) or omits an explicit all mechanism',
+      description:
+        spf.notes[0] ?? 'Your SPF record is evaluated, but has a recommended configuration improvement.',
       impact: nearLimit
-        ? 'Adding one more email tool (like a newsletter or support app) could push you past the limit and cause email delivery issues.'
-        : 'Unapproved senders are not clearly flagged, making your domain slightly easier to spoof.',
-      fix: nearLimit
-        ? 'Review your SPF TXT record in DNS settings and remove any old email tools you no longer use.'
-        : 'Update the end of your SPF TXT record to "~all" or "-all" in your DNS settings.',
+        ? 'Compliant today, but adding another include: could exceed the hard 10-lookup RFC 7208 limit.'
+        : 'Weakens SPF signal or wastes void DNS lookups during evaluation.',
+      fix: 'Confirm which sending services are still actively used before removing unused includes or updating the qualifier to ~all / -all.',
       technicalDetails: [
-        `SPF lookups: ${result.emailAuth.spf.lookupCount}/${result.emailAuth.spf.maxLookups}`,
-        ...(result.emailAuth.spf.record ? [`Current SPF: ${result.emailAuth.spf.record}`] : []),
+        `Lookups: ${spf.lookupCount}/${spf.maxLookups}`,
+        ...(spf.record ? [`Record: ${spf.record}`] : []),
       ],
+      tab: 'email',
+    });
+  } else if (result.emailAuth.spf.status === 'NOT_CONFIGURED') {
+    items.push({
+      id: 'spf-not-configured',
+      category: 'Email Authentication',
+      severity: 'NOT_CONFIGURED',
+      actionNeeded: hasActiveMail ? 'Recommended' : 'Optional',
+      title: 'SPF record is not configured',
+      description:
+        'No v=spf1 TXT record was published. This does not mean the domain is invalid, but inbox providers have no published sender list.',
+      impact: hasActiveMail
+        ? 'Because this domain publishes MX records, missing SPF can reduce inbox deliverability and make spoofing easier.'
+        : 'For domains that never send email, publishing "v=spf1 -all" optionally signals that no server is authorized to send mail.',
+      fix: hasActiveMail
+        ? 'Obtain the exact SPF include value from each email provider you send through (do not copy generic records blindly) and publish one combined v=spf1 TXT record.'
+        : 'If this domain never sends email, you may optionally publish "v=spf1 -all".',
+      technicalDetails: ['No v=spf1 TXT record found at root domain'],
       tab: 'email',
     });
   }
 
   if (result.emailAuth.dmarc.status === 'FAIL') {
-    const isMissing = result.emailAuth.dmarc.policy === 'missing';
     items.push({
       id: 'dmarc-fail',
-      category: 'Email Delivery',
+      category: 'Email Authentication',
       severity: 'FAIL',
       actionNeeded: 'Action needed',
-      title: isMissing
-        ? 'Your domain is missing an anti-spoofing email policy (DMARC)'
-        : 'Your anti-spoofing email policy (DMARC) has a formatting error',
-      description: isMissing
-        ? 'A DMARC policy tells Gmail, Outlook, and Yahoo what to do if someone sends a fake email pretending to be your business.'
-        : 'Your _dmarc TXT record is duplicated or formatted incorrectly.',
-      impact:
-        'Without DMARC, scammers can more easily impersonate your domain name, and bulk or automated emails you send are more likely to be filtered into spam.',
-      fix: 'Open your DNS settings and add a single TXT record with host "_dmarc" and value "v=DMARC1; p=quarantine; rua=mailto:you@yourdomain.com" (start with p=none for a week if you want to monitor first).',
+      title: 'DMARC record has a syntax error or duplicate TXT records',
+      description:
+        result.emailAuth.dmarc.notes[0] ?? 'The published _dmarc TXT record failed RFC syntax validation.',
+      impact: 'Receiving mail servers ignore invalid or duplicated DMARC records.',
+      fix: 'Ensure exactly one TXT record exists at _dmarc starting with "v=DMARC1;" and containing a valid p= policy (start with p=none if you have not yet verified alignment).',
       technicalDetails: [
-        `Host: _dmarc.${result.domain}`,
-        result.emailAuth.dmarc.record ?? 'No v=DMARC1 record found',
+        `Host: ${result.emailAuth.dmarc.discoveredAt ?? `_dmarc.${result.domain}`}`,
+        result.emailAuth.dmarc.record ?? 'Invalid DMARC record',
       ],
       tab: 'email',
     });
@@ -461,366 +457,441 @@ export function buildDomainActionPlan(result: DomainDiagnosticResult): DomainAct
     const isNone = result.emailAuth.dmarc.policy === 'none';
     items.push({
       id: 'dmarc-warn',
-      category: 'Email Delivery',
+      category: 'Email Authentication',
       severity: 'WARN',
       actionNeeded: 'Recommended',
       title: isNone
-        ? 'Your email protection (DMARC) is in monitor-only mode'
-        : 'Your email protection (DMARC) only checks part of your email',
+        ? 'DMARC is in valid monitoring mode (p=none)'
+        : result.emailAuth.dmarc.pct !== null && result.emailAuth.dmarc.pct < 100
+          ? `DMARC partial enforcement (p=${result.emailAuth.dmarc.policy}, pct=${result.emailAuth.dmarc.pct}%)`
+          : 'DMARC record has a reporting URI warning',
       description: isNone
-        ? 'You already have a DMARC record, which is great, but it is currently set to observe ("p=none") instead of blocking fake emails.'
-        : `Your DMARC rule currently applies to only ${result.emailAuth.dmarc.pct ?? 0}% of messages.`,
+        ? 'Your DMARC record is valid and collecting visibility reports, not broken. In monitoring mode (p=none), failing messages are still delivered normally.'
+        : result.emailAuth.dmarc.notes[0] ?? 'DMARC enforcement is currently partial.',
       impact:
-        'Your normal emails still deliver fine, but scammers pretending to email from your domain are not automatically sent to spam yet.',
-      fix: 'Once you confirm your regular email tools pass SPF and DKIM, update your "_dmarc" TXT record from "p=none" to "p=quarantine" or "p=reject" at 100%.',
+        'Monitoring mode is the safe starting stage, but it does not instruct receivers to quarantine or reject spoofed mail yet.',
+      fix: 'Review aggregate DMARC reports (rua=) to confirm every legitimate email source passes aligned SPF and DKIM BEFORE moving gradually to p=quarantine and later p=reject.',
       technicalDetails: [
-        `Host: _dmarc.${result.domain}`,
+        `Discovered at: ${result.emailAuth.dmarc.discoveredAt ?? `_dmarc.${result.domain}`}`,
         result.emailAuth.dmarc.record ?? `p=${result.emailAuth.dmarc.policy}`,
       ],
       tab: 'email',
     });
+  } else if (result.emailAuth.dmarc.status === 'NOT_CONFIGURED') {
+    items.push({
+      id: 'dmarc-not-configured',
+      category: 'Email Authentication',
+      severity: 'NOT_CONFIGURED',
+      actionNeeded: hasActiveMail ? 'Recommended' : 'Optional',
+      title: 'DMARC record is not configured',
+      description:
+        'No v=DMARC1 record was found at _dmarc (or the organizational domain).',
+      impact:
+        'Without DMARC, inbox providers have no domain-level policy or reporting address for authentication failures.',
+      fix: 'Start safely by publishing a monitoring record at _dmarc (for example: "v=DMARC1; p=none; rua=mailto:dmarc@yourdomain.com"), then verify legitimate sender alignment from reports before enforcing p=quarantine or p=reject.',
+      technicalDetails: [`Queried: _dmarc.${result.domain}`],
+      tab: 'email',
+    });
   }
 
-  if (result.emailAuth.status === 'PASS') {
+  // DKIM
+  if (result.emailAuth.dkim.status === 'NOT_TESTED') {
     items.push({
-      id: 'email-pass',
-      category: 'Email Delivery',
+      id: 'dkim-not-tested',
+      category: 'Email Authentication',
+      severity: 'NOT_TESTED',
+      actionNeeded: 'Not tested',
+      title: 'DKIM was not tested (selector not provided)',
+      description:
+        'DKIM selectors are provider- and domain-specific and cannot be discovered via DNS alone. This does not mean DKIM is missing.',
+      impact: 'DKIM public key validity and key size were excluded from scoring.',
+      fix: 'Find your selector in your email provider admin panel (or the "s=" tag in an outbound email DKIM-Signature header) and enter it in the optional DKIM Selector field to test.',
+      technicalDetails: ['Status: NOT_TESTED (no selector supplied)'],
+      tab: 'email',
+    });
+  } else if (result.emailAuth.dkim.status === 'FAIL' || result.emailAuth.dkim.status === 'WARN') {
+    items.push({
+      id: 'dkim-issue',
+      category: 'Email Authentication',
+      severity: result.emailAuth.dkim.status,
+      actionNeeded: result.emailAuth.dkim.status === 'FAIL' ? 'Action needed' : 'Recommended',
+      title: result.emailAuth.dkim.revoked
+        ? `DKIM key for selector "${result.emailAuth.dkim.selector}" is revoked (empty p=)`
+        : result.emailAuth.dkim.note,
+      description:
+        result.emailAuth.dkim.notes?.[0] ?? result.emailAuth.dkim.note,
+      impact: 'Messages signed with an invalid, revoked, or weak DKIM key may fail verification.',
+      fix: 'Check your email provider DKIM settings for the active selector and publish the current 2048-bit RSA or Ed25519 public key in DNS.',
+      technicalDetails: [
+        ...(result.emailAuth.dkim.queryDomain ? [`Host: ${result.emailAuth.dkim.queryDomain}`] : []),
+        ...(result.emailAuth.dkim.keyBits ? [`Key size: ${result.emailAuth.dkim.keyBits}-bit`] : []),
+      ],
+      tab: 'email',
+    });
+  } else if (result.emailAuth.dkim.status === 'PASS') {
+    items.push({
+      id: 'dkim-pass',
+      category: 'Email Authentication',
       severity: 'PASS',
       actionNeeded: 'No action needed',
-      title: 'Email sender verification and anti-spoofing rules (SPF & DMARC) are active',
-      description:
-        'Your domain tells inbox providers which email services are approved and instructs them to filter or block spoofed messages.',
-      impact:
-        'Your business emails have stronger inbox trust and your domain is harder for scammers to impersonate.',
+      title: result.emailAuth.dkim.note,
+      description: 'Published DKIM public key parsed and validated successfully.',
+      impact: 'Receiving mail servers can verify DKIM signatures made with this selector.',
       fix: 'No action needed.',
       technicalDetails: [
-        `SPF: ${result.emailAuth.spf.lookupCount}/${result.emailAuth.spf.maxLookups} lookups (${result.emailAuth.spf.allQualifier})`,
-        `DMARC: p=${result.emailAuth.dmarc.policy}`,
+        ...(result.emailAuth.dkim.queryDomain ? [`Host: ${result.emailAuth.dkim.queryDomain}`] : []),
+        ...(result.emailAuth.dkim.cnameTarget ? [`CNAME: ${result.emailAuth.dkim.cnameTarget}`] : []),
       ],
       tab: 'email',
     });
   }
 
-  // 4. Web Address Redirects (HTTP -> HTTPS)
-  if (result.redirect.status === 'FAIL') {
-    if (result.redirect.loopDetected) {
+  // MTA-STS inconsistency
+  if (result.emailAuth.mtaSts?.status === 'FAIL') {
+    items.push({
+      id: 'mta-sts-fail',
+      category: 'Email Authentication',
+      severity: 'FAIL',
+      actionNeeded: 'Action needed',
+      title: 'MTA-STS DNS record and HTTPS policy are inconsistent or invalid',
+      description:
+        result.emailAuth.mtaSts.notes[0] ?? 'MTA-STS DNS record was found without a valid HTTPS policy file.',
+      impact: 'Sending mail servers cannot validate your MTA-STS policy until both DNS and HTTPS policy files match RFC 8461.',
+      fix: `Publish a valid text policy at ${result.emailAuth.mtaSts.policyUrl ?? `https://mta-sts.${result.domain}/.well-known/mta-sts.txt`} (with version: STSv1, mode, mx, max_age) or remove the incomplete _mta-sts TXT record.`,
+      technicalDetails: [
+        `DNS TXT: ${result.emailAuth.mtaSts.record ?? 'missing'}`,
+        `HTTPS Policy: ${result.emailAuth.mtaSts.policyPresent ? 'present (invalid)' : 'unreachable/missing'}`,
+      ],
+      tab: 'email',
+    });
+  }
+
+  if (result.emailAuth.spf.status === 'PASS' && result.emailAuth.dmarc.status === 'PASS') {
+    items.push({
+      id: 'email-pass',
+      category: 'Email Authentication',
+      severity: 'PASS',
+      actionNeeded: 'No action needed',
+      title: `SPF (${result.emailAuth.spf.lookupCount}/10) and DMARC (p=${result.emailAuth.dmarc.policy}) configured`,
+      description:
+        'SPF lookup budget and DMARC enforcement policy passed syntax and limit checks. Continue monitoring aggregate reports to keep legitimate senders aligned.',
+      impact: 'Improves sender authentication signal and reduces domain spoofing risk.',
+      fix: 'No action needed.',
+      technicalDetails: [
+        `SPF: ${result.emailAuth.spf.lookupCount}/${result.emailAuth.spf.maxLookups} (${result.emailAuth.spf.allQualifier})`,
+        `DMARC: p=${result.emailAuth.dmarc.policy}${result.emailAuth.dmarc.pct !== null ? ` (pct=${result.emailAuth.dmarc.pct}%)` : ''}`,
+      ],
+      tab: 'email',
+    });
+  }
+
+  // 4. Redirect Configuration vs Final Site Availability (STRICTLY SEPARATED!)
+  const rc = result.redirect.redirectConfig;
+  const avail = result.redirect.siteAvailability;
+
+  if (rc) {
+    if (rc.status === 'FAIL') {
       items.push({
-        id: 'redirect-loop',
-        category: 'Web Address Redirects',
+        id: 'redirect-config-fail',
+        category: 'Connection Security',
         severity: 'FAIL',
         actionNeeded: 'Action needed',
-        title: 'Your website is stuck in an infinite redirect loop',
-        description:
-          'When someone tries to open your website, it keeps forwarding their browser back and forth between the same addresses.',
-        impact:
-          'Visitors see a "Too Many Redirects" error screen and cannot view your website at all.',
-        fix: 'Check for conflicting HTTPS or "www" redirect rules between your web host, WordPress URL settings, and CDN (for example, set Cloudflare SSL mode to Full Strict).',
+        title: rc.httpsDowngrade
+          ? 'HTTPS downgrade redirect detected (HTTPS redirected to plain HTTP)'
+          : rc.loopDetected
+            ? 'Infinite HTTP redirect loop detected'
+            : 'Excessive redirect chain exceeded 5 redirects',
+        description: rc.notes[0] ?? 'HTTP redirect rules failed to resolve cleanly.',
+        impact: 'Browsers abort loops/excessive chains or drop visitors onto unencrypted HTTP.',
+        fix: 'Review redirect rules across your web server, CMS site URL, and CDN (e.g., if using Cloudflare, confirm SSL mode is Full (Strict) rather than Flexible — do not disable CDN proxying).',
         technicalDetails: result.redirect.hops.map(
-          (h, i) =>
-            `Step ${i + 1}: HTTP ${h.statusCode} ${h.url}${h.location ? ` -> ${h.location}` : ''}`
+          (h, i) => `Hop ${i + 1}: HTTP ${h.statusCode} ${h.url}${h.location ? ` -> ${h.location}` : ''}`
         ),
         tab: 'redirect',
       });
-    } else if (result.redirect.maxHopsExceeded) {
+    } else if (rc.status === 'WARN') {
       items.push({
-        id: 'redirect-hops',
-        category: 'Web Address Redirects',
-        severity: 'FAIL',
-        actionNeeded: 'Action needed',
-        title: 'Your website bounces through too many redirects before loading',
+        id: 'redirect-config-warn',
+        category: 'Connection Security',
+        severity: 'WARN',
+        actionNeeded: 'Recommended',
+        title: !rc.upgradesToHttps
+          ? 'Plain HTTP does not automatically redirect to HTTPS'
+          : `Redirect chain uses ${rc.redirectCount} redirects (consolidate to 1)`,
         description:
-          'Your domain redirected more than 5 times in a row without reaching a final working page.',
-        impact:
-          'Browsers stop following long redirect chains and show visitors an error page instead of your website.',
-        fix: 'Simplify your hosting or CDN redirect rules so plain http:// goes straight to your final https:// homepage in one permanent (301) step.',
-        technicalDetails: result.redirect.hops.map(
-          (h, i) =>
-            `Step ${i + 1}: HTTP ${h.statusCode} ${h.url}${h.location ? ` -> ${h.location}` : ''}`
-        ),
-        tab: 'redirect',
-      });
-    } else {
-      items.push({
-        id: 'redirect-error',
-        category: 'Web Address Redirects',
-        severity: 'FAIL',
-        actionNeeded: 'Action needed',
-        title: `Your homepage returned a server error (HTTP ${result.redirect.finalStatusCode ?? '5xx'})`,
-        description:
-          'When our check requested your homepage, your web server responded with an internal error instead of a normal page.',
-        impact:
-          'Visitors trying to open your website may see a broken error page instead of your content.',
-        fix: 'Sign in to your hosting dashboard and check recent plugin or theme updates, server error logs, or hosting account status.',
+          rc.notes[0] ?? 'HTTP redirect configuration has a recommended optimization.',
+        impact: !rc.upgradesToHttps
+          ? 'Visitors typing your domain without https:// stay on unencrypted HTTP.'
+          : 'Multiple redirect hops add latency before first byte.',
+        fix: 'Configure a single permanent 301 or 308 redirect from http:// directly to your canonical https:// URL.',
         technicalDetails: [
-          `Final URL: ${result.redirect.finalUrl ?? result.redirect.startUrl}`,
-          `Status: HTTP ${result.redirect.finalStatusCode ?? 'Error'}`,
+          `Redirects: ${rc.redirectCount} | Codes: ${rc.statusCodesUsed.join(', ') || 'none'}`,
+        ],
+        tab: 'redirect',
+      });
+    } else if (rc.status === 'PASS') {
+      items.push({
+        id: 'redirect-config-pass',
+        category: 'Connection Security',
+        severity: 'PASS',
+        actionNeeded: 'No action needed',
+        title: `HTTP cleanly upgrades to HTTPS (${rc.redirectCount} redirect${rc.redirectCount === 1 ? '' : 's'})`,
+        description:
+          'Plain http:// requests redirect cleanly to https:// without loops or downgrades.',
+        impact: 'Visitors automatically land on the encrypted HTTPS address.',
+        fix: 'No action needed.',
+        technicalDetails: [
+          `HTTPS enforcement: PASS | Final URL: ${result.redirect.finalUrl ?? 'HTTPS'}`,
         ],
         tab: 'redirect',
       });
     }
-  } else if (result.redirect.status === 'WARN') {
-    if (!result.redirect.upgradesToHttps) {
+  }
+
+  if (avail && avail.status !== 'UNAVAILABLE' && !(rc && rc.loopDetected)) {
+    if (avail.status === 'FAIL') {
       items.push({
-        id: 'redirect-no-https',
-        category: 'Web Address Redirects',
-        severity: 'WARN',
-        actionNeeded: 'Recommended',
-        title: 'Visitors typing http:// are not automatically moved to secure https://',
-        description:
-          'If someone types your website without "https://" in front, your server leaves them on the unencrypted http:// version.',
-        impact:
-          'Visitors may see a "Not Secure" label in their browser address bar even if you already have a valid SSL certificate installed.',
-        fix: 'Turn on "Force HTTPS" (or "Always Use HTTPS") in your web hosting panel or CDN dashboard.',
+        id: 'site-avail-fail',
+        category: 'Availability & Operations',
+        severity: 'FAIL',
+        actionNeeded: 'Action needed',
+        title: `Final homepage returned server error HTTP ${avail.finalStatusCode ?? '5xx'}`,
+        description: avail.notes[0] ?? 'The destination web server returned a 5xx error.',
+        impact: 'Visitors reaching the root URL receive an error page.',
+        fix: 'Inspect your web server/application logs and hosting status for the root URL.',
         technicalDetails: [
-          `Start: ${result.redirect.startUrl}`,
-          `Final URL: ${result.redirect.finalUrl ?? 'HTTP'} (HTTP ${result.redirect.finalStatusCode ?? 'N/A'})`,
+          `Final URL: ${avail.finalUrl ?? result.redirect.startUrl}`,
+          `HTTP status: ${avail.finalStatusCode ?? 'Error'}`,
         ],
         tab: 'redirect',
       });
-    } else if (
-      result.redirect.finalStatusCode !== null &&
-      result.redirect.finalStatusCode >= 400
-    ) {
-      const code = result.redirect.finalStatusCode;
+    } else if (avail.status === 'WARN') {
+      const code = avail.finalStatusCode;
       items.push({
-        id: 'redirect-4xx',
-        category: 'Web Address Redirects',
+        id: 'site-avail-warn',
+        category: 'Availability & Operations',
         severity: 'WARN',
         actionNeeded: 'Recommended',
         title:
           code === 403
-            ? 'Your website blocked automated checks (HTTP 403)'
-            : `Your homepage returned an HTTP ${code} response`,
+            ? 'Final HTTPS URL returned HTTP 403 (possible WAF/bot block)'
+            : `Final destination returned HTTP ${code ?? '4xx'}`,
         description:
           code === 403
-            ? 'Your site upgraded to HTTPS, but a firewall or security plugin returned HTTP 403 (Forbidden) to our automated request.'
-            : `After redirecting to HTTPS, your server returned status HTTP ${code} instead of a normal 200 OK page.`,
+            ? 'HTTPS redirection succeeded, but the destination returned HTTP 403 to our automated request.'
+            : `HTTPS redirection completed, but the final URL returned HTTP ${code}.`,
         impact:
           code === 403
-            ? 'Human visitors in normal browsers can usually still view your site, though overly strict firewalls can sometimes block uptime monitors or social link previews.'
-            : 'Visitors or search engine crawlers following your root address may see a missing or blocked page.',
+            ? 'Normal browsers may still load the page fine, though strict WAF rules can block uptime checks or link previews.'
+            : 'Visitors or crawlers requesting the root URL receive a 4xx error response.',
         fix:
           code === 403
-            ? 'Open your homepage in a private browser window to confirm it loads normally. If it does, no urgent change is required unless link previews or monitors are also blocked.'
-            : 'Open your homepage in a browser and verify your root URL points to a live page returning HTTP 200.',
+            ? 'Open the URL in a standard browser to verify human visitors can access it normally.'
+            : 'Verify the root URL route is configured to serve an HTTP 200 page on your web server.',
         technicalDetails: [
-          `Steps: ${result.redirect.hopCount}`,
-          `Final URL: ${result.redirect.finalUrl ?? 'N/A'} (HTTP ${code})`,
-        ],
-        tab: 'redirect',
-      });
-    } else {
-      items.push({
-        id: 'redirect-warn',
-        category: 'Web Address Redirects',
-        severity: 'WARN',
-        actionNeeded: 'Recommended',
-        title: 'Your website uses extra redirect steps before loading',
-        description:
-          result.redirect.notes[0] ??
-          'Visitors are forwarded multiple times before reaching your final homepage address.',
-        impact:
-          'Extra redirect hops add small delays on slower mobile connections, though your site still loads.',
-        fix: 'Update your hosting or CDN redirect rule so http:// forwards directly to your final https:// address in a single permanent (301) step.',
-        technicalDetails: [
-          `Steps: ${result.redirect.hopCount}`,
-          `Final URL: ${result.redirect.finalUrl ?? 'N/A'} (HTTP ${result.redirect.finalStatusCode ?? 'N/A'})`,
+          `HTTPS Enforcement: ${rc?.httpsEnforcement ?? 'PASS'}`,
+          `Final URL: ${avail.finalUrl ?? 'n/a'} (HTTP ${code})`,
         ],
         tab: 'redirect',
       });
     }
-  } else if (result.redirect.status === 'PASS') {
+  }
+
+  // 5. DNSSEC broken validation (critical!) vs unsigned (optional!)
+  if (result.security.dnssec.validationState === 'signed_invalid') {
     items.push({
-      id: 'redirect-pass',
-      category: 'Web Address Redirects',
-      severity: 'PASS',
-      actionNeeded: 'No action needed',
-      title: 'Visitors are smoothly forwarded to your secure HTTPS address',
+      id: 'dnssec-invalid',
+      category: 'Domain Configuration',
+      severity: 'FAIL',
+      actionNeeded: 'Action needed',
+      title: 'DNSSEC is enabled but cryptographic validation failed',
       description:
-        'Typing plain http:// automatically takes visitors to your live https:// homepage without loops or errors.',
-      impact: 'Visitors land on the secure version of your site quickly and cleanly.',
-      fix: 'No action needed.',
+        result.security.dnssec.notes?.[0] ?? 'Parent DS record and child DNSKEY/RRSIG failed validation.',
+      impact:
+        'Validating DNS resolvers (Cloudflare, Google Public DNS, ISP resolvers) return SERVFAIL and fail to resolve your domain.',
+      fix: 'Check your DNS host and domain registrar immediately to align the DS record with the active child DNSKEY, or coordinate carefully with your DNS provider to repair signing.',
       technicalDetails: [
-        `${result.redirect.hopCount} ${result.redirect.hopCount === 1 ? 'hop' : 'hops'} -> ${result.redirect.finalUrl ?? 'HTTPS'} (HTTP ${result.redirect.finalStatusCode ?? 200})`,
+        `State: ${result.security.dnssec.validationState}`,
+        `DS: ${result.security.dnssec.records.length} | DNSKEY: ${result.security.dnssec.dnskeyCount ?? 0}`,
       ],
-      tab: 'redirect',
+      tab: 'security',
     });
   }
 
-  // 5. Safety Reputation & Optional Hardening
-  if (result.security.dnsbl && result.security.dnsbl.hits.length > 0) {
-    const isCritical = result.security.dnsbl.status === 'FAIL';
-    const isUceOnly =
-      !isCritical &&
-      result.security.dnsbl.hits.every((h) => h.list === 'dnsbl-1.uceprotect.net');
-
+  // 6. Security Intelligence: Threat Feeds & Mail Server Reputation (strictly separated!)
+  if (result.security.threatIntel.listed) {
     items.push({
-      id: 'security-dnsbl',
-      category: 'Safety & Reputation',
+      id: 'security-threat',
+      category: 'Security Intelligence',
+      severity: 'FAIL',
+      actionNeeded: 'Action needed',
+      title: 'Domain matched public malware or phishing feed',
+      description:
+        result.security.threatIntel.note ?? 'Public threat intelligence feed reported an indicator matching this domain.',
+      impact:
+        'Browsers, endpoint security tools, and email filters may warn visitors away or block links.',
+      fix: 'Inspect the matched indicator in technical details, audit website files and admin accounts for compromise, remediate any malicious content, and request review from the reporting feed.',
+      technicalDetails:
+        result.security.threatIntel.matches?.map(
+          (m) => `${m.feed} (${m.matchType}): ${m.matchedIndicator}`
+        ) ?? [`Sources: ${result.security.threatIntel.sources.join(', ')}`],
+      tab: 'security',
+    });
+  } else if (result.security.threatIntel.status === 'PASS') {
+    items.push({
+      id: 'security-threat-pass',
+      category: 'Security Intelligence',
+      severity: 'PASS',
+      actionNeeded: 'No action needed',
+      title: 'No matches on checked public threat feeds (URLhaus / OpenPhish)',
+      description:
+        'This domain was not listed in the checked URLhaus and OpenPhish feeds at the last refresh. This is a passive check and not a guarantee that the site is free of malware or vulnerabilities.',
+      impact: 'No active public blocklist warning from the checked feeds.',
+      fix: 'No action needed.',
+      technicalDetails: [
+        `Feeds: ${result.security.threatIntel.feedsChecked?.join(', ') || 'URLhaus, OpenPhish'}`,
+        ...(result.security.threatIntel.feedLastUpdated
+          ? [`Feed refreshed: ${result.security.threatIntel.feedLastUpdated.slice(0, 16)}Z`]
+          : []),
+      ],
+      tab: 'security',
+    });
+  }
+
+  if (mailRep && mailRep.hits.length > 0) {
+    const isCritical = mailRep.status === 'FAIL';
+    const isShared = Boolean(mailRep.sharedMailProvider);
+    items.push({
+      id: 'mail-reputation-hit',
+      category: 'Security Intelligence',
       severity: isCritical ? 'FAIL' : 'WARN',
       actionNeeded: isCritical ? 'Action needed' : 'Recommended',
-      title: isUceOnly
-        ? 'Your email server IP appears on a secondary spam list (UCEPROTECT)'
-        : 'Your email server IP is listed on a major spam blacklist',
+      title: isShared
+        ? `Shared ${mailRep.sharedMailProvider} mail IP listed on DNSBL`
+        : mailRep.hits.every((h) => h.list === 'dnsbl-1.uceprotect.net')
+          ? 'Mail server IP appears on UCEPROTECT Level 1 (single-IP list)'
+          : 'Mail server IP is listed on a public email blocklist',
       description:
-        isUceOnly
-          ? 'One secondary spam database currently flags the server IP used by your mail host.'
-          : 'A widely used anti-spam database currently flags the mail server IP linked to your domain.',
-      impact: isUceOnly
-        ? 'Major providers like Gmail and Outlook generally do not block mail on UCEPROTECT alone, though some strict corporate mail filters may flag messages.'
-        : 'Emails sent from your domain (such as quotes, receipts, or replies) are very likely to be blocked or routed straight to Spam.',
-      fix: isUceOnly
-        ? 'Check your email account for unusual sent messages; UCEPROTECT Level 1 clears automatically after 7 days with no new spam reports. Never pay third-party delisting fees.'
-        : 'Contact your email or web hosting provider right away, stop any compromised email accounts, and ask them to request delisting from the affected spam list.',
-      technicalDetails: result.security.dnsbl.hits.map(
-        (h) => `${h.ip} listed on ${h.list} (code ${h.code})`
+        isShared
+          ? `An MX IP belonging to shared ${mailRep.sharedMailProvider} infrastructure appeared on a public DNSBL. This reflects mail server reputation only (not website compromise) and may be caused by another tenant on the shared pool.`
+          : 'A public email DNSBL returned a listing code for a resolved MX IP. This affects mail reputation, not website security.',
+      impact:
+        'Some strict receiving mail filters may score or defer mail from listed IPs depending on whether your outbound mail shares the same IP.',
+      fix: isShared
+        ? `Monitor outbound email bounce logs; contact ${mailRep.sharedMailProvider} support if delivery issues occur.`
+        : 'Audit outbound mail logs for unauthorized sending, secure compromised accounts, and follow the specific blacklist provider delisting process (never pay third-party delisting fees).',
+      technicalDetails: mailRep.hits.map(
+        (h) => `${h.ip} -> ${h.providerLabel ?? h.list} (${h.code}): ${h.codeMeaning ?? 'listed'}`
       ),
       tab: 'security',
     });
   }
 
-  if (result.security.threatIntel.listed) {
-    items.push({
-      id: 'security-threat',
-      category: 'Safety & Reputation',
-      severity: 'FAIL',
-      actionNeeded: 'Action needed',
-      title: 'Your domain appears on a public malware or phishing warning list',
-      description:
-        'Public security feeds currently report suspicious malware or phishing URLs linked to this domain.',
-      impact:
-        'Web browsers, antivirus tools, and email filters may warn visitors away or block access to your website.',
-      fix: 'Scan your website files, plugins, and admin accounts immediately for unauthorized changes, remove any infected files, change all passwords, and request review/delisting.',
-      technicalDetails: [`Flagged by: ${result.security.threatIntel.sources.join(', ')}`],
-      tab: 'security',
-    });
-  } else if (result.security.status === 'PASS') {
-    items.push({
-      id: 'security-pass',
-      category: 'Safety & Reputation',
-      severity: 'PASS',
-      actionNeeded: 'No action needed',
-      title: 'Not flagged on checked malware, phishing, or email spam blocklists',
-      description:
-        'Your domain and mail server IPs came back clean on our public threat feeds and email blocklists.',
-      impact:
-        'No active blocklist warnings were detected. Note that public list checks cannot inspect private server files or WordPress plugins.',
-      fix: 'No action needed.',
-      technicalDetails: [
-        'Malware/phishing feeds: Clean',
-        ...(result.security.dnsbl ? [`Mail DNSBL: ${result.security.dnsbl.note}`] : []),
-      ],
-      tab: 'security',
-    });
+  // Optional Hardening (Calm, non-alarmist, NEVER marked as failures)
+  const optionalNotConfigured: string[] = [];
+  if (result.security.hsts.status === 'NOT_CONFIGURED') optionalNotConfigured.push('HSTS');
+  if (result.security.httpHeaders?.missing.length) {
+    optionalNotConfigured.push(...result.security.httpHeaders.missing);
   }
+  if (result.security.httpHeaders?.optionalMissing?.length) {
+    optionalNotConfigured.push(...result.security.httpHeaders.optionalMissing);
+  }
+  if (result.security.dnssec.validationState === 'unsigned') optionalNotConfigured.push('DNSSEC');
+  if (result.security.caa.status === 'NOT_CONFIGURED') optionalNotConfigured.push('CAA');
+  if (result.emailAuth.mtaSts?.status === 'NOT_CONFIGURED') optionalNotConfigured.push('MTA-STS');
+  if (result.emailAuth.tlsRpt?.status === 'NOT_CONFIGURED') optionalNotConfigured.push('TLS-RPT');
 
-  // Optional Security Enhancements (NEVER turn a healthy site yellow or cause false panic)
-  const missingOptional: string[] = [];
-  if (!result.security.hsts.present && result.security.hsts.status !== 'UNAVAILABLE') {
-    missingOptional.push('HSTS');
-  }
-  if (result.security.httpHeaders && result.security.httpHeaders.missing.length > 0) {
-    missingOptional.push(...result.security.httpHeaders.missing);
-  }
-  if (!result.security.dnssec.hasDsRecord && result.security.dnssec.status !== 'UNAVAILABLE') {
-    missingOptional.push('DNSSEC');
-  }
-  if (result.security.caa.records.length === 0 && result.security.caa.status !== 'UNAVAILABLE') {
-    missingOptional.push('CAA');
-  }
-
-  if (missingOptional.length > 0 && result.security.status !== 'UNAVAILABLE') {
+  if (optionalNotConfigured.length > 0) {
     items.push({
-      id: 'security-optional-hardening',
+      id: 'optional-hardening',
       category: 'Optional Hardening',
-      severity: 'INFO',
+      severity: 'NOT_CONFIGURED',
       actionNeeded: 'Optional',
-      title:
-        missingOptional.length === 1
-          ? `Optional extra security setting not enabled (${missingOptional[0]})`
-          : `${missingOptional.length} optional security enhancements available`,
+      title: `${optionalNotConfigured.length} optional hardening control${optionalNotConfigured.length === 1 ? '' : 's'} not configured`,
       description:
-        'Your site is not broken or unsafe without these, and many major websites leave some of them off. They are extra browser headers or DNS locks that harden high-security sites.',
+        'These optional security controls are not enabled. Skipping them does not mean your domain or website is broken or insecure, and they do not penalize your score as failures.',
       impact:
-        'Enabling them adds extra defense against advanced attacks like clickjacking or DNS tampering, but skipping them does not prevent visitors or search engines from using your site.',
-      fix: `If you work with a developer or use a CDN like Cloudflare, you can optionally enable ${missingOptional.join(', ')} in your security header or DNS settings.`,
-      technicalDetails: [`Not enabled: ${missingOptional.join(', ')}`],
+        'Enabling selected controls adds defense-in-depth (browser header protections, CA restrictions, DNS signing, or SMTP TLS policies).',
+      fix: `Optional: review ${optionalNotConfigured.join(', ')} with your developer or DNS/CDN provider. Only enable DNSSEC if both your DNS host and registrar support automated key rollovers.`,
+      technicalDetails: [`Not configured: ${optionalNotConfigured.join(', ')}`],
       tab: 'security',
     });
   }
 
-  // 6. Domain Renewal (RDAP / WHOIS)
-  if (result.rdap.status === 'FAIL') {
+  // 7. Domain Registration Expiry (Operational risk — separated from security!)
+  const expiryStatus = result.rdap.expiryStatus ?? result.rdap.status;
+  if (expiryStatus === 'FAIL') {
     items.push({
       id: 'rdap-expired',
-      category: 'Domain Renewal',
+      category: 'Availability & Operations',
       severity: 'FAIL',
       actionNeeded: 'Action needed',
-      title: 'Your domain name registration has expired',
+      title: `Domain registration expired${result.rdap.expiresAt ? ` on ${result.rdap.expiresAt.slice(0, 10)}` : ''}`,
       description:
-        'The public domain registry reports that this domain name is past its renewal date.',
+        'Public registry data reports that this domain name is past its expiration date.',
       impact:
-        'Your website and email can stop working completely, and if left unrenewed too long, someone else can register your domain name.',
-      fix: 'Sign in to your domain registrar immediately to renew your domain and update your payment method.',
+        'Operational outage risk: an expired domain can stop resolving and eventually enter redemption or release.',
+      fix: 'Sign in to your domain registrar immediately to renew the domain registration.',
       technicalDetails: [
-        ...(result.rdap.expiresAt ? [`Expired on: ${result.rdap.expiresAt.slice(0, 10)}`] : ['Domain expired']),
+        ...(result.rdap.expiresAt ? [`Expired: ${result.rdap.expiresAt.slice(0, 10)}`] : []),
         ...(result.rdap.registrar ? [`Registrar: ${result.rdap.registrar}`] : []),
       ],
       tab: 'rdap',
     });
-  } else if (result.rdap.status === 'WARN') {
+  } else if (expiryStatus === 'WARN') {
     items.push({
       id: 'rdap-expiring',
-      category: 'Domain Renewal',
+      category: 'Availability & Operations',
       severity: 'WARN',
       actionNeeded: 'Recommended',
       title:
         result.rdap.daysUntilExpiry !== null
-          ? `Your domain registration expires in ${formatDaysReadable(result.rdap.daysUntilExpiry)}`
-          : 'Your domain registration is due for renewal soon',
+          ? `Domain registration expires in ${formatDaysReadable(result.rdap.daysUntilExpiry)}${result.rdap.expiresAt ? ` (${result.rdap.expiresAt.slice(0, 10)})` : ''}`
+          : 'Domain registration renewal approaching',
       description:
-        'Your domain name renewal deadline is coming up within the next 30 days.',
-      impact:
-        'If automatic billing fails because of an expired card, your entire website and email will stop working.',
-      fix: 'Log in to your domain registrar today, confirm auto-renew is turned on, and make sure your saved billing card is up to date.',
+        'Operational renewal warning (this does not mean your website is insecure). Public RDAP does not expose whether registrar auto-renew billing is enabled.',
+      impact: 'If registration lapses, both website and email services will go offline.',
+      fix: 'Sign in to your domain registrar to verify renewal status and confirm your billing method is up to date.',
       technicalDetails: [
-        ...(result.rdap.expiresAt ? [`Expires on: ${result.rdap.expiresAt.slice(0, 10)}`] : []),
+        ...(result.rdap.expiresAt ? [`Expires: ${result.rdap.expiresAt.slice(0, 10)} (${result.rdap.daysUntilExpiry}d)`] : []),
         ...(result.rdap.registrar ? [`Registrar: ${result.rdap.registrar}`] : []),
       ],
       tab: 'rdap',
     });
-  } else if (result.rdap.status === 'UNAVAILABLE') {
+  } else if (expiryStatus === 'UNAVAILABLE') {
     items.push({
       id: 'rdap-unavailable',
-      category: 'Domain Renewal',
+      category: 'Availability & Operations',
       severity: 'UNAVAILABLE',
       actionNeeded: 'Optional',
-      title: 'Domain renewal date is kept private by this registry',
+      title: 'Domain expiration date not published by registry',
       description:
-        'Some country and specialty domain registries hide expiration dates from public lookup tools for privacy.',
-      impact:
-        'Nothing is wrong with your website, but our tool cannot check your renewal date automatically.',
-      fix: 'Sign in directly to your domain registrar once a year to confirm auto-renew is active.',
-      technicalDetails: ['Registry did not return public expiration metadata'],
+        'Public RDAP/WHOIS did not publish an expiration date for this domain (common on certain ccTLDs or redacted registries). Excluded from scoring.',
+      impact: 'Automated expiry tracking is not possible from public lookup alone.',
+      fix: 'Verify your domain renewal date directly inside your domain registrar account.',
+      technicalDetails: [
+        `Source: ${result.rdap.source}`,
+        ...(result.rdap.registrar ? [`Registrar: ${result.rdap.registrar}`] : ['Registrar: unavailable']),
+      ],
       tab: 'rdap',
     });
-  } else if (result.rdap.status === 'PASS') {
+  } else if (expiryStatus === 'PASS') {
     items.push({
       id: 'rdap-pass',
-      category: 'Domain Renewal',
+      category: 'Availability & Operations',
       severity: 'PASS',
       actionNeeded: 'No action needed',
       title:
         result.rdap.daysUntilExpiry !== null
-          ? `Domain registration is safe for ${formatDaysReadable(result.rdap.daysUntilExpiry)}`
-          : 'Domain registration is active',
+          ? `Domain registration active until ${result.rdap.expiresAt?.slice(0, 10) ?? 'recorded date'} (${formatDaysReadable(result.rdap.daysUntilExpiry)} remaining)`
+          : 'Domain registration verified',
       description:
-        'Your domain name is actively registered and well ahead of its renewal deadline.',
-      impact: 'No immediate risk of accidental expiration.',
+        'Public registry data shows the registration is active well ahead of expiration. Verify auto-renew settings directly at your registrar.',
+      impact: 'No immediate expiration risk.',
       fix: 'No action needed.',
       technicalDetails: [
         ...(result.rdap.registrar ? [`Registrar: ${result.rdap.registrar}`] : []),
-        ...(result.rdap.expiresAt ? [`Expires on: ${result.rdap.expiresAt.slice(0, 10)}`] : []),
+        ...(result.rdap.expiresAt ? [`Expires: ${result.rdap.expiresAt.slice(0, 10)}`] : []),
       ],
       tab: 'rdap',
     });
@@ -828,34 +899,44 @@ export function buildDomainActionPlan(result: DomainDiagnosticResult): DomainAct
 
   const criticalItems = items.filter((i) => i.severity === 'FAIL');
   const warningItems = items.filter((i) => i.severity === 'WARN');
-  const optionalItems = items.filter((i) => i.severity === 'INFO');
+  const optionalItems = items.filter((i) => i.severity === 'INFO' || i.severity === 'NOT_CONFIGURED');
+  const notTestedItems = items.filter((i) => i.severity === 'NOT_TESTED');
   const passedItems = items.filter((i) => i.severity === 'PASS');
   const unavailableItems = items.filter((i) => i.severity === 'UNAVAILABLE');
 
-  let headline = 'Your website foundation looks healthy';
-  let summary =
-    'All core checks passed. Your site connects reliably, uses a valid HTTPS lock, protects your email, and is clear of checked blocklists.';
+  const coveragePct = result.scoring?.coverage.percentage;
+  const inconclusive = result.scoring?.inconclusive ?? false;
 
-  if (criticalItems.length > 0) {
+  let headline = 'All tested diagnostic criteria passed';
+  let summary =
+    coveragePct !== undefined
+      ? `Completed ${result.scoring!.coverage.tested} of ${result.scoring!.coverage.total} checks (${coveragePct}% coverage). Review category scores below for full details.`
+      : 'All primary checks passed across DNS, HTTPS, email authentication, and public threat feeds.';
+
+  if (result.overallStatus === 'UNAVAILABLE') {
+    headline = 'Diagnostic scan could not complete';
+    summary =
+      'Too few checks returned reliable answers to assess this domain. Confirm the hostname and re-run the check.';
+  } else if (criticalItems.length > 0) {
     headline =
       criticalItems.length === 1
-        ? '1 important issue needs your attention'
-        : `${criticalItems.length} important issues need your attention`;
+        ? '1 confirmed failure requires attention'
+        : `${criticalItems.length} confirmed failures require attention`;
     summary =
       warningItems.length > 0
-        ? `Start with the ${criticalItems.length === 1 ? 'issue' : 'issues'} marked Action needed below, then review ${warningItems.length} recommended ${warningItems.length === 1 ? 'improvement' : 'improvements'}.`
-        : 'Start with the issue(s) marked Action needed below to prevent website errors, browser warnings, or missed emails.';
+        ? `Address the ${criticalItems.length} confirmed failure${criticalItems.length === 1 ? '' : 's'} first, then review ${warningItems.length} recommended improvement${warningItems.length === 1 ? '' : 's'}.`
+        : 'Review the confirmed failure(s) below with supporting technical evidence.';
   } else if (warningItems.length > 0) {
     headline =
       warningItems.length === 1
-        ? 'Your website is working, with 1 recommended improvement'
-        : `Your website is working, with ${warningItems.length} recommended improvements`;
+        ? 'Core checks passed with 1 recommended improvement'
+        : `Core checks passed with ${warningItems.length} recommended improvements`;
     summary =
-      'Nothing critical is broken right now. Reviewing the recommended items below will make your site and email setup more reliable.';
-  } else if (result.overallStatus === 'UNAVAILABLE') {
-    headline = 'We could not finish checking this website';
+      'No critical failures were confirmed. Reviewing the warnings below will improve reliability or configuration strength.';
+  } else if (inconclusive || unavailableItems.length > 0) {
+    headline = 'Tested checks passed (partial coverage)';
     summary =
-      'The website or its domain servers did not respond in time. Double-check the address spelling and run the check again.';
+      `${unavailableItems.length} check${unavailableItems.length === 1 ? ' was' : 's were'} unavailable and excluded from scoring. Partial scans are not awarded an unconditional PASS.`;
   }
 
   return {
@@ -865,11 +946,13 @@ export function buildDomainActionPlan(result: DomainDiagnosticResult): DomainAct
     criticalItems,
     warningItems,
     optionalItems,
+    notTestedItems,
     passedItems,
     unavailableItems,
     criticalCount: criticalItems.length,
     warningCount: warningItems.length,
     optionalCount: optionalItems.length,
+    notTestedCount: notTestedItems.length,
     passedCount: passedItems.length,
     unavailableCount: unavailableItems.length,
   };
@@ -877,17 +960,17 @@ export function buildDomainActionPlan(result: DomainDiagnosticResult): DomainAct
 
 export function buildIssueDeveloperNote(domain: string, item: ActionItem): string {
   const lines: string[] = [
-    `Website Health Item: ${domain}`,
-    `Priority: ${item.actionNeeded} (${item.category})`,
+    `Domain Diagnostic Item: ${domain}`,
+    `Priority: ${item.actionNeeded} (${item.category}) | Status: ${item.severity}`,
     `Summary: ${item.title}`,
     '',
     `What we found: ${item.description}`,
     `Why it matters: ${item.impact}`,
-    `What to do next: ${item.fix}`,
+    `Recommended action: ${item.fix}`,
   ];
 
   if (item.technicalDetails.length > 0) {
-    lines.push('', 'Technical details:');
+    lines.push('', 'Technical evidence:');
     for (const detail of item.technicalDetails) {
       lines.push(`- ${detail}`);
     }
@@ -900,39 +983,49 @@ export function buildIssueDeveloperNote(domain: string, item: ActionItem): strin
 export function buildFixGuideText(result: DomainDiagnosticResult): string {
   const plan = buildDomainActionPlan(result);
   const actionable = [...plan.criticalItems, ...plan.warningItems];
+  const coverageStr = result.scoring
+    ? ` | Coverage: ${result.scoring.coverage.tested}/${result.scoring.coverage.total} (${result.scoring.coverage.percentage}%)`
+    : '';
 
   const lines: string[] = [
-    `Website Health Report: ${result.domain}`,
-    `Health Score: ${result.score}/100 (${plan.criticalCount} action needed, ${plan.warningCount} recommended, ${plan.passedCount} working well)`,
-    `Verdict: ${plan.headline}. ${plan.summary}`,
+    `Domain Diagnostic Report: ${result.domain}`,
+    `Overall Status: ${result.overallStatus} | Score: ${result.scoring?.overallScore ?? result.score}/100${coverageStr}`,
+    `Summary: ${plan.headline}. ${plan.summary}`,
     '',
   ];
 
+  if (result.scoring) {
+    lines.push('Category Scores:');
+    for (const cat of Object.values(result.scoring.categories)) {
+      lines.push(
+        `- ${cat.label}: ${cat.score !== null ? `${cat.score}/100` : 'N/A'} [${cat.status}] (${cat.coverage.tested}/${cat.coverage.total} tested)`
+      );
+    }
+    lines.push('');
+  }
+
   if (actionable.length === 0) {
-    lines.push('No urgent issues or warnings found.');
+    lines.push('No confirmed failures or warnings found.');
   } else {
-    lines.push('What Needs Attention:');
+    lines.push('Findings Requiring Review:');
     actionable.forEach((item, index) => {
-      lines.push(`${index + 1}. [${item.actionNeeded.toUpperCase()}] ${item.category}: ${item.title}`);
-      lines.push(`   What we found: ${item.description}`);
+      lines.push(`${index + 1}. [${item.severity}] ${item.category}: ${item.title}`);
+      lines.push(`   Evidence: ${item.technicalDetails.join(' | ') || item.description}`);
       lines.push(`   Why it matters: ${item.impact}`);
-      lines.push(`   What to do next: ${item.fix}`);
-      if (item.technicalDetails.length > 0) {
-        lines.push(`   Technical details: ${item.technicalDetails.join(' | ')}`);
-      }
+      lines.push(`   Recommended action: ${item.fix}`);
       lines.push('');
     });
   }
 
   if (plan.passedItems.length > 0) {
-    lines.push('What Is Working Well:');
+    lines.push('Passed Checks:');
     plan.passedItems.forEach((item) => {
       lines.push(`- ${item.category}: ${item.title}`);
     });
     lines.push('');
   }
 
-  lines.push(`Scope: ${plan.scopeNote}`);
+  lines.push(`Scope & Limitations: ${plan.scopeNote}`);
   lines.push('Checked with domainschecker.net');
   return lines.join('\n');
 }

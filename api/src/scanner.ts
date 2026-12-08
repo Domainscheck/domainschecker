@@ -1,18 +1,34 @@
-import { checkDns } from './checks/dns.js';
-import { checkEmailAuth } from './checks/emailAuth.js';
-import { checkSsl } from './checks/ssl.js';
-import { checkSecurity } from './checks/security.js';
-import { checkRdap } from './checks/rdap.js';
-import { checkRedirect } from './checks/redirect.js';
+import { checkDns, DNS_TIMEOUT_MS } from './checks/dns.js';
+import { checkEmailAuth, EMAIL_AUTH_TIMEOUT_MS } from './checks/emailAuth.js';
+import { checkSsl, SSL_TIMEOUT_MS } from './checks/ssl.js';
+import { checkSecurity, SECURITY_TIMEOUT_MS } from './checks/security.js';
+import { checkRdap, RDAP_TIMEOUT_MS } from './checks/rdap.js';
+import { checkRedirect, REDIRECT_TIMEOUT_MS } from './checks/redirect.js';
 import { LruCache } from './dsa/lruCache.js';
 import {
   GlobalDomainSemaphore,
   MAX_GLOBAL_CONCURRENT_DOMAINS,
 } from './middleware/rateLimiter.js';
-import type { CheckStatus, DomainDiagnosticResult } from './types/diagnostics.js';
+import {
+  buildDiagnosticFindings,
+  computeOverallAndScore,
+  evaluateDomainScoring,
+} from './scoring.js';
+import type { DomainDiagnosticResult } from './types/diagnostics.js';
+
+export { computeOverallAndScore, evaluateDomainScoring, buildDiagnosticFindings };
 
 export const CACHE_MAX_DOMAINS = 5_000;
 export const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
+
+export const MODULE_TIMEOUT_BUDGETS = {
+  dns: DNS_TIMEOUT_MS,
+  emailAuth: EMAIL_AUTH_TIMEOUT_MS,
+  ssl: SSL_TIMEOUT_MS,
+  security: SECURITY_TIMEOUT_MS,
+  rdap: RDAP_TIMEOUT_MS,
+  redirect: REDIRECT_TIMEOUT_MS,
+} as const;
 
 export const domainCache = new LruCache<string, DomainDiagnosticResult>({
   maxCapacity: CACHE_MAX_DOMAINS,
@@ -53,64 +69,15 @@ export class Singleflight<T> {
 
 export const domainSingleflight = new Singleflight<DomainDiagnosticResult>();
 
-/**
- * Deterministic overall status + health score invariant:
- * - PASS        => 0 FAIL, 0 WARN, 0 UNAVAILABLE, score === 100
- * - WARN        => 0 FAIL, at least 1 WARN or UNAVAILABLE, score in [1, 95] (never 100)
- * - FAIL        => at least 1 FAIL, score capped <= 69
- * - UNAVAILABLE => all modules UNAVAILABLE, score === 0
- */
-export function computeOverallAndScore(statuses: readonly CheckStatus[]): {
-  overallStatus: CheckStatus;
-  score: number;
-} {
-  let failCount = 0;
-  let warnCount = 0;
-  let passCount = 0;
-  let unavailableCount = 0;
-
-  for (const s of statuses) {
-    if (s === 'FAIL') failCount++;
-    else if (s === 'WARN') warnCount++;
-    else if (s === 'PASS') passCount++;
-    else if (s === 'UNAVAILABLE') unavailableCount++;
-  }
-
-  const total = passCount + warnCount + failCount + unavailableCount;
-  if (total === 0 || unavailableCount === total) {
-    return { overallStatus: 'UNAVAILABLE', score: 0 };
-  }
-
-  const rawScore = Math.round(
-    (passCount * 100 + unavailableCount * 70 + warnCount * 60) / total
-  );
-
-  if (failCount > 0) {
-    return {
-      overallStatus: 'FAIL',
-      score: Math.min(69, rawScore),
-    };
-  }
-
-  if (warnCount > 0 || unavailableCount > 0) {
-    return {
-      overallStatus: 'WARN',
-      score: Math.min(95, rawScore),
-    };
-  }
-
-  return {
-    overallStatus: 'PASS',
-    score: 100,
-  };
-}
-
 export async function runDomainDiagnostics(
   domain: string,
-  options?: { bypassCache?: boolean }
+  options?: { bypassCache?: boolean; dkimSelector?: string }
 ): Promise<DomainDiagnosticResult> {
+  const selector = options?.dkimSelector?.trim().toLowerCase() || undefined;
+  const cacheKey = selector ? `${domain}|dkim:${selector}` : domain;
+
   if (!options?.bypassCache) {
-    const cached = domainCache.get(domain);
+    const cached = domainCache.get(cacheKey);
     if (cached) {
       return {
         ...cached,
@@ -119,10 +86,9 @@ export async function runDomainDiagnostics(
     }
   }
 
-  const { value, shared } = await domainSingleflight.do(domain, async () => {
-    // Re-check cache once inside singleflight in case an earlier flight just populated it
+  const { value, shared } = await domainSingleflight.do(cacheKey, async () => {
     if (!options?.bypassCache) {
-      const recheck = domainCache.get(domain);
+      const recheck = domainCache.get(cacheKey);
       if (recheck) {
         return {
           ...recheck,
@@ -133,41 +99,64 @@ export async function runDomainDiagnostics(
 
     return await globalDomainSemaphore.run(async () => {
       const started = performance.now();
+      const checkedAt = new Date().toISOString();
 
       const [dns, emailAuth, ssl, security, rdap, redirect] = await Promise.all([
-        checkDns(domain),
-        checkEmailAuth(domain),
-        checkSsl(domain),
-        checkSecurity(domain),
-        checkRdap(domain),
-        checkRedirect(domain),
+        checkDns(domain, MODULE_TIMEOUT_BUDGETS.dns),
+        checkEmailAuth(domain, {
+          dkimSelector: selector,
+          timeoutMs: MODULE_TIMEOUT_BUDGETS.emailAuth,
+        }),
+        checkSsl(domain, MODULE_TIMEOUT_BUDGETS.ssl),
+        checkSecurity(domain, MODULE_TIMEOUT_BUDGETS.security),
+        checkRdap(domain, MODULE_TIMEOUT_BUDGETS.rdap),
+        checkRedirect(domain, MODULE_TIMEOUT_BUDGETS.redirect),
       ]);
 
-      const { overallStatus, score } = computeOverallAndScore([
-        dns.status,
-        emailAuth.status,
-        ssl.status,
-        security.status,
-        rdap.status,
-        redirect.status,
-      ]);
+      // Keep security.mtaSts synchronized with full DNS + HTTPS MTA-STS evaluation from emailAuth
+      const syncedSecurity = {
+        ...security,
+        mtaSts: {
+          status: emailAuth.mtaSts.status,
+          present: emailAuth.mtaSts.present,
+          record: emailAuth.mtaSts.record,
+          mode: emailAuth.mtaSts.mode,
+          policyPresent: emailAuth.mtaSts.policyPresent,
+        },
+      };
 
-      const result: DomainDiagnosticResult = {
+      const bundle = {
         domain,
-        checkedAt: new Date().toISOString(),
-        cached: false,
-        durationMs: Math.round(performance.now() - started),
-        overallStatus,
-        score,
+        checkedAt,
         dns,
         emailAuth,
         ssl,
-        security,
+        security: syncedSecurity,
         rdap,
         redirect,
       };
 
-      domainCache.set(domain, result);
+      const scoring = evaluateDomainScoring(bundle);
+      const findings = buildDiagnosticFindings(bundle);
+
+      const result: DomainDiagnosticResult = {
+        domain,
+        checkedAt,
+        cached: false,
+        durationMs: Math.round(performance.now() - started),
+        overallStatus: scoring.overallStatus,
+        score: scoring.overallScore ?? 0,
+        scoring,
+        findings,
+        dns,
+        emailAuth,
+        ssl,
+        security: syncedSecurity,
+        rdap,
+        redirect,
+      };
+
+      domainCache.set(cacheKey, result);
       return result;
     });
   });

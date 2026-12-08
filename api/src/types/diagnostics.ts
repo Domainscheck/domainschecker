@@ -1,4 +1,90 @@
-export type CheckStatus = 'PASS' | 'WARN' | 'FAIL' | 'UNAVAILABLE' | 'INFO';
+export type CheckStatus =
+  | 'PASS'
+  | 'WARN'
+  | 'FAIL'
+  | 'INFO'
+  | 'UNAVAILABLE'
+  | 'NOT_CONFIGURED'
+  | 'NOT_TESTED';
+
+export type FindingSeverity = 'critical' | 'high' | 'medium' | 'low' | 'info';
+
+export type CategoryKey =
+  | 'domainConfiguration'
+  | 'emailAuthentication'
+  | 'connectionSecurity'
+  | 'availabilityAndOperations'
+  | 'securityIntelligence';
+
+export interface DiagnosticFinding {
+  id: string;
+  checkName: string;
+  category: CategoryKey;
+  status: CheckStatus;
+  severity: FindingSeverity;
+  shortExplanation: string;
+  technicalEvidence: string[];
+  whyItMatters: string;
+  recommendedAction: string;
+  actionType: 'necessary' | 'optional' | 'none';
+  testedAt: string;
+  limitations: string[];
+}
+
+export interface CoverageSummary {
+  tested: number;
+  total: number;
+  unavailable: number;
+  notTested: number;
+  notConfigured: number;
+  percentage: number;
+}
+
+export interface ScoreDeduction {
+  category: CategoryKey;
+  checkName: string;
+  status: CheckStatus;
+  pointsDeducted: number;
+  reason: string;
+}
+
+export interface CategoryScore {
+  key: CategoryKey;
+  label: string;
+  status: CheckStatus;
+  score: number | null;
+  weight: number;
+  coverage: CoverageSummary;
+  deductions: ScoreDeduction[];
+  summary: string;
+}
+
+export interface ScoringSummary {
+  methodology: string;
+  overallStatus: CheckStatus;
+  overallScore: number | null;
+  coverage: CoverageSummary;
+  categories: Record<CategoryKey, CategoryScore>;
+  deductions: ScoreDeduction[];
+  inconclusive: boolean;
+}
+
+export type DnsRecordErrorClass =
+  | 'OK'
+  | 'NXDOMAIN'
+  | 'NODATA'
+  | 'SERVFAIL'
+  | 'TIMEOUT'
+  | 'REFUSED'
+  | 'UNKNOWN';
+
+export interface DnsRecordDiagnostic {
+  type: 'A' | 'AAAA' | 'CNAME' | 'MX' | 'NS' | 'TXT' | 'SOA';
+  status: CheckStatus;
+  errorClass: DnsRecordErrorClass;
+  count: number;
+  errorCode?: string;
+}
 
 export interface MxRecordInfo {
   exchange: string;
@@ -6,11 +92,15 @@ export interface MxRecordInfo {
   provider: string | null;
   resolvedIps: string[];
   resolvable: boolean;
+  tested: boolean;
+  errorClass?: DnsRecordErrorClass;
 }
 
 export interface MxReadinessInfo {
   status: CheckStatus;
   resolvableCount: number;
+  testedCount: number;
+  totalCount: number;
   unresolvableHosts: string[];
   isNullMx: boolean;
   notes: string[];
@@ -36,8 +126,18 @@ export interface SoaRecordInfo {
 export interface DnsCheckResult {
   status: CheckStatus;
   durationMs: number;
+  timedOut?: boolean;
+  timeoutMs?: number;
+  observedAt: string;
+  resolversUsed: string[];
+  domainAvailability: CheckStatus;
+  emailAvailability: CheckStatus;
+  ipv4Status: CheckStatus;
+  ipv6Status: CheckStatus;
+  nsRedundancyStatus: CheckStatus;
   a: string[];
   aaaa: string[];
+  cname: string[];
   mx: MxRecordInfo[];
   mxReadiness: MxReadinessInfo;
   mailProvider: string | null;
@@ -45,7 +145,9 @@ export interface DnsCheckResult {
   txt: string[];
   soa: SoaRecordInfo | null;
   ptr: PtrRecordInfo[];
+  recordDiagnostics: DnsRecordDiagnostic[];
   notes: string[];
+  limitations: string[];
   error?: string;
 }
 
@@ -54,43 +156,100 @@ export interface SpfHop {
   record: string | null;
   mechanisms: string[];
   depth: number;
+  voidLookup?: boolean;
   error?: string;
 }
 
 export interface SpfResult {
   status: CheckStatus;
   record: string | null;
+  syntaxValid: boolean;
+  invalidMechanisms: string[];
   lookupCount: number;
   maxLookups: number;
+  voidLookupCount: number;
+  maxVoidLookups: number;
   allQualifier: '-all' | '~all' | '?all' | '+all' | 'none';
+  hasRedirect: boolean;
   loopDetected: boolean;
   loopPath?: string[];
   chain: SpfHop[];
   notes: string[];
+  limitations: string[];
 }
 
 export interface DmarcResult {
   status: CheckStatus;
   record: string | null;
+  discoveredAt: string | null;
+  inheritedFromOrgDomain: boolean;
+  syntaxValid: boolean;
   policy: 'reject' | 'quarantine' | 'none' | 'missing' | 'invalid';
   subdomainPolicy: string | null;
   pct: number | null;
+  adkim: 'r' | 's' | null;
+  aspf: 'r' | 's' | null;
   rua: string[];
   ruf: string[];
+  invalidReportingUris: string[];
+  externalReportingDomains: string[];
   notes: string[];
+  limitations: string[];
 }
 
 export interface DkimResult {
-  status: 'INFO';
+  status: CheckStatus;
+  tested: boolean;
+  selector: string | null;
+  queryDomain: string | null;
+  cnameTarget: string | null;
+  record: string | null;
+  keyType: string | null;
+  keyBits: number | null;
+  revoked: boolean;
+  publicKeyValid: boolean | null;
   note: string;
+  notes: string[];
+  limitations: string[];
+}
+
+export interface MtaStsResult {
+  status: CheckStatus;
+  present: boolean;
+  dnsPresent: boolean;
+  policyPresent: boolean;
+  record: string | null;
+  policyId: string | null;
+  policyUrl: string | null;
+  policyVersion: string | null;
+  mode: 'enforce' | 'testing' | 'none' | 'invalid' | null;
+  mxPatterns: string[];
+  maxAge: number | null;
+  consistent: boolean;
+  notes: string[];
+  limitations: string[];
+}
+
+export interface TlsRptResult {
+  status: CheckStatus;
+  present: boolean;
+  record: string | null;
+  version: string | null;
+  rua: string[];
+  invalidUris: string[];
+  notes: string[];
 }
 
 export interface EmailAuthCheckResult {
   status: CheckStatus;
   durationMs: number;
+  timedOut?: boolean;
+  timeoutMs?: number;
   spf: SpfResult;
   dmarc: DmarcResult;
   dkim: DkimResult;
+  mtaSts: MtaStsResult;
+  tlsRpt: TlsRptResult;
   error?: string;
 }
 
@@ -102,19 +261,39 @@ export interface CertChainNode {
   fingerprint256: string;
 }
 
+export type SslConnectionState =
+  | 'connected'
+  | 'dns_failed'
+  | 'blocked_private_ip'
+  | 'connection_refused'
+  | 'handshake_failed'
+  | 'timeout';
+
+export interface SslProtocolSupport {
+  tls13: 'supported' | 'unsupported' | 'untested';
+  tls12: 'supported' | 'unsupported' | 'untested';
+  tls11: 'supported' | 'unsupported' | 'untested';
+  tls10: 'supported' | 'unsupported' | 'untested';
+}
+
 export interface SslCheckResult {
   status: CheckStatus;
   durationMs: number;
+  timedOut?: boolean;
+  timeoutMs?: number;
+  connectionState: SslConnectionState;
   valid: boolean;
   authorized: boolean;
   authorizationError: string | null;
   errorCode: string | null;
   subject: string | null;
   issuer: string | null;
+  edgeProvider: string | null;
   validFrom: string | null;
   validTo: string | null;
   daysRemaining: number | null;
   protocol: string | null;
+  supportedProtocols: SslProtocolSupport;
   cipherName: string | null;
   cipherStandardName: string | null;
   cipherVersion: string | null;
@@ -124,14 +303,19 @@ export interface SslCheckResult {
   chainLength: number;
   chain: CertChainNode[];
   notes: string[];
+  limitations: string[];
   error?: string;
 }
 
 export interface DnsblHit {
   ip: string;
   list: string;
+  providerLabel: string;
   code: string;
+  codeMeaning: string;
   severity: 'FAIL' | 'WARN';
+  sharedInfrastructure: boolean;
+  mailProvider: string | null;
 }
 
 export interface DnsblResult {
@@ -139,57 +323,129 @@ export interface DnsblResult {
   checkedIps: string[];
   listsChecked: string[];
   hits: DnsblHit[];
+  lookupErrors: Array<{ ip: string; list: string; code: string }>;
+  sharedMailProvider: string | null;
   note: string;
+  limitations: string[];
 }
 
 export interface HttpSecurityHeadersResult {
   status: CheckStatus;
-  csp: { present: boolean; value: string | null };
-  xFrameOptions: { present: boolean; value: string | null };
+  httpsConfirmed: boolean;
+  csp: {
+    present: boolean;
+    value: string | null;
+    strength: 'strong' | 'moderate' | 'weak' | 'missing';
+    hasFrameAncestors: boolean;
+    weaknesses: string[];
+  };
+  xFrameOptions: {
+    present: boolean;
+    value: string | null;
+    satisfiedByCsp: boolean;
+  };
   xContentTypeOptions: { present: boolean; value: string | null };
+  referrerPolicy: { present: boolean; value: string | null; safe: boolean };
+  permissionsPolicy: { present: boolean; value: string | null };
   missing: string[];
+  optionalMissing: string[];
+  notes: string[];
+}
+
+export type DnssecValidationState =
+  | 'signed_validated'
+  | 'unsigned'
+  | 'signed_invalid'
+  | 'indeterminate';
+
+export interface DnssecResult {
+  status: CheckStatus;
+  validationState: DnssecValidationState;
+  hasDsRecord: boolean;
+  hasDnskeyRecord: boolean;
+  hasRrsigRecord: boolean;
+  adFlag: boolean | null;
+  dsMatchesDnskey: boolean | null;
+  rrsigExpired: boolean | null;
+  records: string[];
+  dnskeyCount: number;
+  notes: string[];
+  limitations: string[];
+}
+
+export interface CaaResult {
+  status: CheckStatus;
+  syntaxValid: boolean;
+  records: string[];
+  issuingCas: string[];
+  wildcardCas: string[];
+  hasWildcardRestriction: boolean;
+  invalidRecords: string[];
+  notes: string[];
+}
+
+export interface ThreatIntelMatch {
+  feed: string;
+  matchType: 'exact_host' | 'exact_url' | 'parent_domain';
+  matchedIndicator: string;
+  confirmedBySource: boolean;
+  feedLastUpdated: string | null;
+  checkedAt: string;
+}
+
+export interface ThreatIntelResult {
+  status: CheckStatus;
+  listed: boolean;
+  sources: string[];
+  matches: ThreatIntelMatch[];
+  feedsChecked: string[];
+  feedLastUpdated: string | null;
+  feedAgeMinutes: number | null;
+  checkedAt: string;
+  note?: string;
+  limitations: string[];
 }
 
 export interface SecurityCheckResult {
   status: CheckStatus;
   durationMs: number;
-  dnssec: {
-    status: CheckStatus;
-    hasDsRecord: boolean;
-    records: string[];
-  };
-  caa: {
-    status: CheckStatus;
-    records: string[];
-  };
+  timedOut?: boolean;
+  timeoutMs?: number;
+  dnssec: DnssecResult;
+  caa: CaaResult;
   hsts: {
     status: CheckStatus;
+    httpsConfirmed: boolean;
     present: boolean;
     header: string | null;
     maxAge: number | null;
     includeSubDomains: boolean;
     preload: boolean;
+    notes: string[];
   };
   httpHeaders: HttpSecurityHeadersResult;
   mtaSts: {
     status: CheckStatus;
     present: boolean;
     record: string | null;
+    mode?: MtaStsResult['mode'];
+    policyPresent?: boolean;
   };
   dnsbl: DnsblResult;
-  threatIntel: {
-    status: CheckStatus;
-    listed: boolean;
-    sources: string[];
-    note?: string;
-  };
+  mailReputation: DnsblResult;
+  threatIntel: ThreatIntelResult;
   notes: string[];
+  limitations: string[];
   error?: string;
 }
 
 export interface RdapCheckResult {
   status: CheckStatus;
+  expiryStatus: CheckStatus;
+  registrationStatus: CheckStatus;
   durationMs: number;
+  timedOut?: boolean;
+  timeoutMs?: number;
   source: 'RDAP' | 'WHOIS' | 'NONE';
   createdAt: string | null;
   expiresAt: string | null;
@@ -199,6 +455,7 @@ export interface RdapCheckResult {
   registrar: string | null;
   eppStatus: string[];
   notes: string[];
+  limitations: string[];
   error?: string;
 }
 
@@ -207,20 +464,50 @@ export interface RedirectHop {
   statusCode: number;
   location: string | null;
   durationMs: number;
+  redirectType?: 'permanent' | 'temporary' | 'other' | 'final';
+}
+
+export interface RedirectConfigResult {
+  status: CheckStatus;
+  httpsEnforcement: CheckStatus;
+  upgradesToHttps: boolean;
+  httpsDowngrade: boolean;
+  crossDomainRedirect: boolean;
+  wwwConsistency: 'canonical_www' | 'canonical_apex' | 'mixed' | 'unchanged';
+  redirectCount: number;
+  loopDetected: boolean;
+  maxHopsExceeded: boolean;
+  statusCodesUsed: number[];
+  notes: string[];
+}
+
+export interface SiteAvailabilityResult {
+  status: CheckStatus;
+  reachable: boolean;
+  finalUrl: string | null;
+  finalStatusCode: number | null;
+  notes: string[];
 }
 
 export interface RedirectCheckResult {
   status: CheckStatus;
   durationMs: number;
+  timedOut?: boolean;
+  timeoutMs?: number;
   startUrl: string;
   finalUrl: string | null;
   finalStatusCode: number | null;
   hopCount: number;
   hops: RedirectHop[];
   upgradesToHttps: boolean;
+  httpsDowngrade: boolean;
+  crossDomainRedirect: boolean;
   loopDetected: boolean;
   maxHopsExceeded: boolean;
+  redirectConfig: RedirectConfigResult;
+  siteAvailability: SiteAvailabilityResult;
   notes: string[];
+  limitations: string[];
   error?: string;
 }
 
@@ -231,6 +518,8 @@ export interface DomainDiagnosticResult {
   durationMs: number;
   overallStatus: CheckStatus;
   score: number;
+  scoring: ScoringSummary;
+  findings: DiagnosticFinding[];
   dns: DnsCheckResult;
   emailAuth: EmailAuthCheckResult;
   ssl: SslCheckResult;

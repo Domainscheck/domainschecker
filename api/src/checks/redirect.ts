@@ -1,10 +1,20 @@
-import { request } from 'undici';
-import { withTimeout } from '../dsa/workerPool.js';
+import { TimeoutError, withTimeout } from '../dsa/workerPool.js';
 import { resolvePublicIp } from '../utils/dnsResolver.js';
-import { isPrivateOrReservedIp } from '../utils/networkGuard.js';
-import type { CheckStatus, RedirectCheckResult, RedirectHop } from '../types/diagnostics.js';
+import {
+  isPrivateOrReservedIp,
+  pinnedRequest,
+  sanitizePublicErrorMessage,
+} from '../utils/networkGuard.js';
+import { normalizeRdapTarget } from './rdap.js';
+import type {
+  CheckStatus,
+  RedirectCheckResult,
+  RedirectConfigResult,
+  RedirectHop,
+  SiteAvailabilityResult,
+} from '../types/diagnostics.js';
 
-const MODULE_TIMEOUT_MS = 4_000;
+export const REDIRECT_TIMEOUT_MS = 5_500;
 export const MAX_REDIRECT_HOPS = 5;
 
 export interface SingleHopResponse {
@@ -16,6 +26,13 @@ export interface SingleHopResponse {
 export type HopFetcherFn = (url: string, signal: AbortSignal) => Promise<SingleHopResponse>;
 
 const REDIRECT_STATUS_CODES = new Set<number>([301, 302, 303, 307, 308]);
+
+function classifyRedirectCode(statusCode: number): RedirectHop['redirectType'] {
+  if (statusCode === 301 || statusCode === 308) return 'permanent';
+  if (statusCode === 302 || statusCode === 307 || statusCode === 303) return 'temporary';
+  if (statusCode >= 300 && statusCode < 400) return 'other';
+  return 'final';
+}
 
 function normalizeUrlForCycleCheck(raw: string): string {
   try {
@@ -35,7 +52,8 @@ function normalizeUrlForCycleCheck(raw: string): string {
 
 /**
  * Iterative Redirect Chain Tracer with O(H) Set-based cycle detection.
- * Starts at http://{domain}/ with redirect: "manual" and max 5 hops.
+ * Strictly separates Redirect Configuration (HTTPS enforcement, loops, hops, codes)
+ * from Final Website Availability (HTTP 200 vs 404/403/5xx).
  */
 export async function traceRedirectChain(
   domain: string,
@@ -44,13 +62,20 @@ export async function traceRedirectChain(
   maxHops = MAX_REDIRECT_HOPS
 ): Promise<Omit<RedirectCheckResult, 'durationMs'>> {
   const startUrl = `http://${domain}/`;
+  const startApex = normalizeRdapTarget(domain);
   const visited = new Set<string>();
   const hops: RedirectHop[] = [];
-  const notes: string[] = [];
+  const redirectNotes: string[] = [];
+  const availabilityNotes: string[] = [];
 
   let currentUrl = startUrl;
   let loopDetected = false;
   let maxHopsExceeded = false;
+  let httpsDowngrade = false;
+  let crossDomainRedirect = false;
+  let sawHttps = false;
+  let sawWww = false;
+  let sawNonWww = false;
   let finalUrl: string | null = null;
   let finalStatusCode: number | null = null;
 
@@ -58,11 +83,22 @@ export async function traceRedirectChain(
     const normalizedCurrent = normalizeUrlForCycleCheck(currentUrl);
     if (visited.has(normalizedCurrent)) {
       loopDetected = true;
-      notes.push(`Redirect loop detected returning to ${normalizedCurrent}`);
+      redirectNotes.push(`Redirect loop detected returning to ${normalizedCurrent}.`);
       finalUrl = currentUrl;
       break;
     }
     visited.add(normalizedCurrent);
+
+    let parsedCurrent: URL | null = null;
+    try {
+      parsedCurrent = new URL(currentUrl);
+      if (parsedCurrent.protocol === 'https:') sawHttps = true;
+      const hostLower = parsedCurrent.hostname.toLowerCase();
+      if (hostLower.startsWith('www.')) sawWww = true;
+      else if (hostLower === domain.toLowerCase()) sawNonWww = true;
+    } catch {
+      // ignore
+    }
 
     const response = await fetcher(currentUrl, signal);
     hops.push({
@@ -70,6 +106,7 @@ export async function traceRedirectChain(
       statusCode: response.statusCode,
       location: response.location,
       durationMs: response.durationMs,
+      redirectType: classifyRedirectCode(response.statusCode),
     });
 
     finalUrl = currentUrl;
@@ -77,28 +114,51 @@ export async function traceRedirectChain(
 
     if (REDIRECT_STATUS_CODES.has(response.statusCode) && response.location) {
       let nextUrl: string;
+      let parsedNext: URL;
       try {
-        nextUrl = new URL(response.location, currentUrl).toString();
+        parsedNext = new URL(response.location, currentUrl);
+        nextUrl = parsedNext.toString();
       } catch {
-        notes.push(`Malformed Location header: ${response.location}`);
+        redirectNotes.push(`Malformed Location header: ${response.location}`);
         break;
+      }
+
+      // Detect HTTPS -> HTTP downgrade
+      if (parsedCurrent?.protocol === 'https:' && parsedNext.protocol === 'http:') {
+        httpsDowngrade = true;
+        redirectNotes.push(`HTTPS downgrade detected: ${currentUrl} -> ${nextUrl}`);
+      }
+
+      // Detect cross-domain redirect (outside same organizational domain)
+      const nextApex = normalizeRdapTarget(parsedNext.hostname.toLowerCase());
+      if (nextApex !== startApex) {
+        crossDomainRedirect = true;
+        redirectNotes.push(`Cross-domain redirect from ${domain} to ${parsedNext.hostname.toLowerCase()}.`);
       }
 
       if (step === maxHops) {
         maxHopsExceeded = true;
-        notes.push(`Redirect chain exceeded maximum of ${maxHops} hops`);
+        redirectNotes.push(`Redirect chain exceeded maximum of ${maxHops} redirects.`);
         break;
       }
 
       const normalizedNext = normalizeUrlForCycleCheck(nextUrl);
       if (visited.has(normalizedNext)) {
         loopDetected = true;
-        notes.push(`Redirect loop detected: ${currentUrl} -> ${nextUrl}`);
+        redirectNotes.push(`Redirect loop detected: ${currentUrl} -> ${nextUrl}`);
         break;
       }
 
-      if (response.statusCode === 302 || response.statusCode === 307) {
-        notes.push(`Temporary redirect (${response.statusCode}) used at ${currentUrl}`);
+      if (response.statusCode === 302) {
+        redirectNotes.push(
+          `Temporary redirect (302 Found) used at ${currentUrl} (301 or 308 recommended for permanent canonical redirects).`
+        );
+      } else if (response.statusCode === 307) {
+        redirectNotes.push(
+          `Temporary method-preserving redirect (307 Temporary Redirect) used at ${currentUrl} (308 recommended if permanent).`
+        );
+      } else if (response.statusCode === 303) {
+        redirectNotes.push(`HTTP 303 See Other redirect used at ${currentUrl}.`);
       }
 
       currentUrl = nextUrl;
@@ -108,27 +168,113 @@ export async function traceRedirectChain(
     break;
   }
 
-  const upgradesToHttps = finalUrl !== null && finalUrl.startsWith('https://');
-  if (!upgradesToHttps && finalUrl !== null && !loopDetected) {
-    notes.push('HTTP root did not upgrade to HTTPS');
+  // Exact redirect count (number of 3xx redirects followed, NOT total HTTP requests)
+  const redirectCount = hops.filter((h) => REDIRECT_STATUS_CODES.has(h.statusCode) && h.location).length;
+  const statusCodesUsed = hops
+    .filter((h) => REDIRECT_STATUS_CODES.has(h.statusCode))
+    .map((h) => h.statusCode);
+
+  const upgradesToHttps =
+    !httpsDowngrade && finalUrl !== null && finalUrl.startsWith('https://');
+
+  if (finalUrl !== null && !upgradesToHttps && !loopDetected && !httpsDowngrade) {
+    redirectNotes.push('Plain HTTP root did not redirect to HTTPS.');
   }
 
-  let status: CheckStatus = 'PASS';
-  if (loopDetected) {
-    status = 'FAIL';
-  } else if (maxHopsExceeded) {
-    status = 'FAIL';
-  } else if (finalStatusCode !== null && finalStatusCode >= 500) {
-    status = 'FAIL';
-    notes.push(`Final destination returned server error HTTP ${finalStatusCode}`);
+  let wwwConsistency: RedirectConfigResult['wwwConsistency'] = 'unchanged';
+  if (finalUrl) {
+    try {
+      const finalHost = new URL(finalUrl).hostname.toLowerCase();
+      if (sawWww && sawNonWww && redirectCount >= 2 && finalHost.startsWith('www.')) {
+        wwwConsistency = 'canonical_www';
+      } else if (finalHost.startsWith('www.')) {
+        wwwConsistency = 'canonical_www';
+      } else if (finalHost === domain.toLowerCase()) {
+        wwwConsistency = 'canonical_apex';
+      } else {
+        wwwConsistency = 'mixed';
+      }
+    } catch {
+      wwwConsistency = 'unchanged';
+    }
+  }
+
+  // 1. Evaluate HTTPS Enforcement independently
+  let httpsEnforcement: CheckStatus = 'PASS';
+  if (httpsDowngrade || (loopDetected && !sawHttps)) {
+    httpsEnforcement = 'FAIL';
+  } else if (loopDetected || maxHopsExceeded) {
+    httpsEnforcement = 'FAIL';
   } else if (!upgradesToHttps) {
+    httpsEnforcement = 'WARN';
+  }
+
+  // 2. Evaluate Redirect Configuration independently from final HTTP response code!
+  let redirectConfigStatus: CheckStatus = 'PASS';
+  if (loopDetected || maxHopsExceeded || httpsDowngrade) {
+    redirectConfigStatus = 'FAIL';
+  } else if (!upgradesToHttps) {
+    redirectConfigStatus = 'WARN';
+  } else if (redirectCount > 2) {
+    redirectConfigStatus = 'WARN';
+    redirectNotes.push(
+      `Excessive redirect chain (${redirectCount} redirects). Consolidate to 1 permanent (301/308) hop to reduce latency.`
+    );
+  }
+
+  const redirectConfig: RedirectConfigResult = {
+    status: redirectConfigStatus,
+    httpsEnforcement,
+    upgradesToHttps,
+    httpsDowngrade,
+    crossDomainRedirect,
+    wwwConsistency,
+    redirectCount,
+    loopDetected,
+    maxHopsExceeded,
+    statusCodesUsed,
+    notes: redirectNotes,
+  };
+
+  // 3. Evaluate Final Site Availability independently from redirect config!
+  let availabilityStatus: CheckStatus = 'PASS';
+  let reachable = false;
+  if (loopDetected || maxHopsExceeded || finalStatusCode === null) {
+    availabilityStatus = 'FAIL';
+    reachable = false;
+    availabilityNotes.push('Could not reach a final HTTP destination due to broken redirect chain.');
+  } else if (finalStatusCode >= 500) {
+    availabilityStatus = 'FAIL';
+    reachable = false;
+    availabilityNotes.push(`Final destination returned server error HTTP ${finalStatusCode}.`);
+  } else if (finalStatusCode >= 400) {
+    availabilityStatus = 'WARN';
+    reachable = true;
+    availabilityNotes.push(
+      finalStatusCode === 403
+        ? 'Final destination returned HTTP 403 Forbidden (server reachable, possibly blocking automated checks).'
+        : `Final destination returned client error HTTP ${finalStatusCode}.`
+    );
+  } else {
+    availabilityStatus = 'PASS';
+    reachable = true;
+    availabilityNotes.push(`Final destination responded with HTTP ${finalStatusCode}.`);
+  }
+
+  const siteAvailability: SiteAvailabilityResult = {
+    status: availabilityStatus,
+    reachable,
+    finalUrl,
+    finalStatusCode,
+    notes: availabilityNotes,
+  };
+
+  // Top-level summary status combines both without losing their independent breakdown
+  let status: CheckStatus = 'PASS';
+  if (redirectConfigStatus === 'FAIL' || availabilityStatus === 'FAIL') {
+    status = 'FAIL';
+  } else if (redirectConfigStatus === 'WARN' || availabilityStatus === 'WARN') {
     status = 'WARN';
-  } else if (finalStatusCode !== null && finalStatusCode >= 400) {
-    status = 'WARN';
-    notes.push(`Final destination returned HTTP ${finalStatusCode}`);
-  } else if (hops.length > 3) {
-    status = 'WARN';
-    notes.push(`Long redirect chain (${hops.length - 1} redirects) adds latency`);
   }
 
   return {
@@ -136,15 +282,27 @@ export async function traceRedirectChain(
     startUrl,
     finalUrl,
     finalStatusCode,
-    hopCount: Math.max(0, hops.length - 1),
+    hopCount: redirectCount,
     hops,
     upgradesToHttps,
+    httpsDowngrade,
+    crossDomainRedirect,
     loopDetected,
     maxHopsExceeded,
-    notes,
+    redirectConfig,
+    siteAvailability,
+    notes: [...redirectNotes, ...availabilityNotes],
+    limitations: [
+      'Traces GET from http://{domain}/ up to 5 redirects; JavaScript/meta-refresh redirects and WAF-gated browser flows are not executed.',
+    ],
   };
 }
 
+/**
+ * SSRF-hardened live hop fetcher:
+ * Re-resolves and validates public IP on EVERY hop, then pins the TCP/TLS connection
+ * to that exact IP while preserving HTTP Host header and TLS SNI.
+ */
 const liveHopFetcher: HopFetcherFn = async (url, signal) => {
   const started = performance.now();
   const parsed = new URL(url);
@@ -154,16 +312,19 @@ const liveHopFetcher: HopFetcherFn = async (url, signal) => {
 
   const targetIp = await resolvePublicIp(parsed.hostname, signal);
   if (isPrivateOrReservedIp(targetIp)) {
-    throw new Error(`Blocked redirect to private/reserved IP (${targetIp})`);
+    throw new Error('Blocked redirect to private/reserved network address');
   }
 
-  const res = await request(url, {
+  const res = await pinnedRequest(url, targetIp, {
     method: 'GET',
     signal,
     headers: {
       'user-agent': 'domainschecker.net/1.0 (+https://domainschecker.net)',
       accept: 'text/html,application/xhtml+xml,*/*;q=0.8',
     },
+    headersTimeout: 3_000,
+    bodyTimeout: 1_500,
+    connectTimeout: 2_200,
   });
 
   await res.body.dump();
@@ -182,7 +343,10 @@ const liveHopFetcher: HopFetcherFn = async (url, signal) => {
   };
 };
 
-export async function checkRedirect(domain: string): Promise<RedirectCheckResult> {
+export async function checkRedirect(
+  domain: string,
+  timeoutMs = REDIRECT_TIMEOUT_MS
+): Promise<RedirectCheckResult> {
   const started = performance.now();
   const startUrl = `http://${domain}/`;
 
@@ -195,23 +359,52 @@ export async function checkRedirect(domain: string): Promise<RedirectCheckResult
           durationMs: Math.round(performance.now() - started),
         };
       },
-      MODULE_TIMEOUT_MS,
+      timeoutMs,
       `Redirect check (${domain})`
     );
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Redirect check failed';
+    const timedOut = err instanceof TimeoutError;
+    const message = sanitizePublicErrorMessage(
+      err instanceof Error ? err.message : 'Redirect check failed',
+      'Redirect check could not complete'
+    );
     return {
       status: 'UNAVAILABLE',
       durationMs: Math.round(performance.now() - started),
+      timedOut,
+      timeoutMs,
       startUrl,
       finalUrl: null,
       finalStatusCode: null,
       hopCount: 0,
       hops: [],
       upgradesToHttps: false,
+      httpsDowngrade: false,
+      crossDomainRedirect: false,
       loopDetected: false,
       maxHopsExceeded: false,
+      redirectConfig: {
+        status: 'UNAVAILABLE',
+        httpsEnforcement: 'UNAVAILABLE',
+        upgradesToHttps: false,
+        httpsDowngrade: false,
+        crossDomainRedirect: false,
+        wwwConsistency: 'unchanged',
+        redirectCount: 0,
+        loopDetected: false,
+        maxHopsExceeded: false,
+        statusCodesUsed: [],
+        notes: [message],
+      },
+      siteAvailability: {
+        status: 'UNAVAILABLE',
+        reachable: false,
+        finalUrl: null,
+        finalStatusCode: null,
+        notes: [message],
+      },
       notes: [message],
+      limitations: ['HTTP redirect trace timed out or connection failed before reaching destination.'],
       error: message,
     };
   }

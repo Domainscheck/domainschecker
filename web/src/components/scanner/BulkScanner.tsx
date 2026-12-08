@@ -112,11 +112,15 @@ function statusUrgencyRank(status: CheckStatus): number {
       return 1;
     case 'UNAVAILABLE':
       return 2;
-    case 'INFO':
+    case 'NOT_CONFIGURED':
       return 3;
+    case 'NOT_TESTED':
+      return 4;
+    case 'INFO':
+      return 5;
     case 'PASS':
     default:
-      return 4;
+      return 6;
   }
 }
 
@@ -185,6 +189,20 @@ function formatEmailMeta(email: DomainDiagnosticResult['emailAuth']): string {
 }
 
 function formatSslMeta(ssl: DomainDiagnosticResult['ssl']): string {
+  if (ssl.connectionState && ssl.connectionState !== 'connected') {
+    switch (ssl.connectionState) {
+      case 'dns_failed':
+        return 'DNS failed';
+      case 'blocked_private_ip':
+        return 'Private IP blocked';
+      case 'connection_refused':
+        return 'Port 443 refused';
+      case 'timeout':
+        return 'Handshake timeout';
+      default:
+        return 'Handshake unavailable';
+    }
+  }
   if (ssl.errorCode) {
     switch (ssl.errorCode) {
       case 'CERT_HAS_EXPIRED':
@@ -195,7 +213,7 @@ function formatSslMeta(ssl: DomainDiagnosticResult['ssl']): string {
       case 'SELF_SIGNED_CERT_IN_CHAIN':
         return 'Self-signed';
       case 'ECONNREFUSED':
-        return 'Port 443 closed';
+        return 'Port 443 refused';
       default:
         return ssl.errorCode;
     }
@@ -210,13 +228,15 @@ function formatSslMeta(ssl: DomainDiagnosticResult['ssl']): string {
 }
 
 function formatSecurityMeta(sec: DomainDiagnosticResult['security']): string {
-  if (sec.dnsbl && sec.dnsbl.hits.length > 0) {
-    const count = sec.dnsbl.hits.length;
-    return count === 1 ? 'Email IP on blacklist' : `${count} blacklist hits`;
+  const mailRep = sec.mailReputation ?? sec.dnsbl;
+  if (sec.threatIntel.listed) return 'Threat feed match';
+  if (sec.dnssec.validationState === 'signed_invalid') return 'DNSSEC invalid';
+  if (mailRep && mailRep.hits.length > 0) {
+    const count = mailRep.hits.length;
+    return count === 1 ? 'Mail IP listed' : `${count} mail IP hits`;
   }
-  if (sec.threatIntel.listed) return 'Flagged on threat list';
   if (sec.status === 'UNAVAILABLE') return 'Check unavailable';
-  return 'Clean reputation';
+  return 'No feed matches';
 }
 
 function formatRdapMeta(rdap: DomainDiagnosticResult['rdap']): string {
@@ -462,13 +482,39 @@ const SingleSiteReport = memo(function SingleSiteReport({
             <div className="flex flex-wrap items-center gap-2">
               <StatusPill status={result.overallStatus} />
               <span className="inline-flex h-6 items-center border-2 border-[#111111] bg-[#F7F6F2] px-2 font-mono text-xs font-bold leading-none tabular-nums">
-                SCORE {result.score}/100
+                SCORE {result.scoring ? (result.scoring.overallScore ?? 'N/A') : result.score}
+                {result.scoring?.overallScore === null ? '' : '/100'}
               </span>
+              {result.scoring && (
+                <span className="inline-flex h-6 items-center border-2 border-[#111111] bg-white px-2 font-mono text-[11px] font-semibold leading-none tabular-nums text-[#2A2A28]">
+                  COVERAGE {result.scoring.coverage.percentage}% ({result.scoring.coverage.tested}/
+                  {result.scoring.coverage.total})
+                </span>
+              )}
               <span className="font-mono text-xs font-bold text-[#111111]">{result.domain}</span>
               <span className="font-mono text-[11px] text-[#52524E]">
                 ({(result.durationMs / 1000).toFixed(2)}s)
               </span>
             </div>
+
+            {result.scoring && (
+              <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+                {Object.values(result.scoring.categories).map((cat) => (
+                  <div
+                    key={cat.key}
+                    className="border-2 border-[#111111] bg-[#F7F6F2] px-2.5 py-2 font-mono text-[11px]"
+                  >
+                    <div className="truncate font-semibold text-[#52524E]">{cat.label}</div>
+                    <div className="mt-1 flex items-center justify-between gap-1.5">
+                      <span className="text-sm font-bold tabular-nums text-[#111111]">
+                        {cat.score !== null ? `${cat.score}` : 'N/A'}
+                      </span>
+                      <StatusPill status={cat.status} compact />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
 
             <h2 className="mt-2.5 text-xl font-bold leading-snug text-[#111111] sm:text-2xl">
               {plan.headline}
@@ -848,7 +894,19 @@ const ResultRow = memo(function ResultRow({
               compact
             />
           </td>
-          <td className="px-3 py-3.5 font-mono text-[11px] text-[#52524E]">Requires selector</td>
+          <td className="px-3 py-3.5">
+            <StatusPill
+              status={row.emailAuth.dkim.status}
+              label={
+                row.emailAuth.dkim.keyBits
+                  ? `${row.emailAuth.dkim.keyBits}b`
+                  : row.emailAuth.dkim.tested
+                    ? row.emailAuth.dkim.status
+                    : 'UNTESTED'
+              }
+              compact
+            />
+          </td>
         </>
       )}
 
@@ -926,6 +984,7 @@ export default function BulkScanner({
   ).trim();
 
   const [input, setInput] = useState('');
+  const [dkimSelector, setDkimSelector] = useState('');
   const [focus, setFocus] = useState<DiagnosticFocus>(defaultFocus);
   const [statusFilter, setStatusFilter] = useState<'ALL' | CheckStatus>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -1170,6 +1229,7 @@ export default function BulkScanner({
         },
         body: JSON.stringify({
           domains: payloadText,
+          ...(dkimSelector.trim() ? { dkimSelector: dkimSelector.trim() } : {}),
           ...(turnstileToken ? { turnstileToken } : {}),
         }),
         signal: controller.signal,
@@ -1335,6 +1395,27 @@ export default function BulkScanner({
           spellCheck={false}
           className="mt-3 w-full resize-y border-2 border-[#111111] bg-[#F7F6F2] p-3 font-mono text-sm leading-relaxed text-[#111111] placeholder:text-[#52524E]/80 focus:bg-white focus:outline-none"
         />
+
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          <label
+            htmlFor="dkim-selector-input"
+            className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#52524E]"
+          >
+            Optional DKIM Selector:
+          </label>
+          <input
+            id="dkim-selector-input"
+            type="text"
+            value={dkimSelector}
+            onChange={(e) => setDkimSelector(e.target.value)}
+            placeholder="e.g. google, selector1, s1"
+            spellCheck={false}
+            className="h-8 w-56 border-2 border-[#111111] bg-[#F7F6F2] px-2.5 font-mono text-xs text-[#111111] placeholder:text-[#52524E]/75 focus:bg-white focus:outline-none"
+          />
+          <span className="font-mono text-[11px] text-[#52524E]">
+            Leave blank if unknown (DKIM will be marked Not Tested, never Fail).
+          </span>
+        </div>
 
         {resolvedSiteKey && (
           <div className="mt-3">

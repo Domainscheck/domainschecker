@@ -234,6 +234,16 @@ html.dark .brutal-btn-dark:hover:not(:disabled) {
   color: #111111;
 }
 
+.status-NOT_CONFIGURED {
+  background-color: #F3F2EC;
+  color: #2A2A28;
+}
+
+.status-NOT_TESTED {
+  background-color: #EAE9E3;
+  color: #52524E;
+}
+
 /* Semantic Status Tokens (Dark Mode — High Contrast & Distinct from Signal Orange) */
 html.dark .status-PASS {
   background-color: #2EE59D;
@@ -263,6 +273,18 @@ html.dark .status-INFO {
   background-color: #1F232E;
   color: #E5E7EB;
   border-color: #3D4354;
+}
+
+html.dark .status-NOT_CONFIGURED {
+  background-color: #1D212B;
+  color: #CBD5E1;
+  border-color: #3D4354;
+}
+
+html.dark .status-NOT_TESTED {
+  background-color: #191C24;
+  color: #9CA3AF;
+  border-color: #353B4A;
 }
 
 /* ============================================================================

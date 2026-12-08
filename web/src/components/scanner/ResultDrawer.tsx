@@ -61,7 +61,10 @@ const IssueCard = memo(function IssueCard({
   onInspectTech,
 }: IssueCardProps) {
   const isCritical = item.severity === 'FAIL';
-  const isOptional = item.severity === 'INFO';
+  const isOptional =
+    item.severity === 'INFO' ||
+    item.severity === 'NOT_CONFIGURED' ||
+    item.severity === 'NOT_TESTED';
   const isCopied = copiedId === item.id;
 
   const accentBorder = isCritical
@@ -308,8 +311,15 @@ export const ResultDrawer = memo(function ResultDrawer({
               <div className="flex flex-wrap items-center gap-2">
                 <StatusPill status={result.overallStatus} />
                 <span className="inline-flex h-6 items-center border border-[#E5E5E0]/40 px-2 font-mono text-[11px] font-semibold leading-none text-[#B7F52A]">
-                  SCORE {result.score}/100
+                  SCORE {result.scoring ? (result.scoring.overallScore ?? 'N/A') : result.score}
+                  {result.scoring?.overallScore === null ? '' : '/100'}
                 </span>
+                {result.scoring && (
+                  <span className="inline-flex h-6 items-center border border-[#E5E5E0]/30 px-2 font-mono text-[11px] leading-none text-[#E5E5E0]">
+                    COVERAGE {result.scoring.coverage.tested}/{result.scoring.coverage.total} (
+                    {result.scoring.coverage.percentage}%)
+                  </span>
+                )}
                 <span className="font-mono text-[11px] text-[#E5E5E0]/70">
                   Checked in {(result.durationMs / 1000).toFixed(2)}s
                 </span>
@@ -476,6 +486,61 @@ export const ResultDrawer = memo(function ResultDrawer({
               </div>
 
               <p className="mt-3 text-xs leading-relaxed text-[#52524E]">{actionPlan.scopeNote}</p>
+
+              {/* Category Scores & Score Deductions Breakdown */}
+              {result.scoring && (
+                <div className="mt-4 space-y-3 border-t-2 border-[#111111]/10 pt-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#111111]">
+                      Category Scores &amp; Coverage ({result.scoring.coverage.percentage}% tested)
+                    </span>
+                    {result.scoring.inconclusive && (
+                      <span className="font-mono text-[11px] font-semibold text-[#7A5600]">
+                        Partial scan — unavailable checks excluded from denominator
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    {Object.values(result.scoring.categories).map((cat) => (
+                      <div
+                        key={cat.key}
+                        className="border-2 border-[#111111] bg-[#F7F6F2] p-2.5 font-mono text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate font-bold text-[#111111]">{cat.label}</span>
+                          <StatusPill status={cat.status} compact />
+                        </div>
+                        <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                          <span className="text-base font-bold tabular-nums text-[#111111]">
+                            {cat.score !== null ? `${cat.score}/100` : 'N/A'}
+                          </span>
+                          <span className="text-[10px] text-[#52524E]">
+                            {cat.coverage.tested}/{cat.coverage.total} tested
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  {result.scoring.deductions.length > 0 && (
+                    <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3 font-mono text-[11px]">
+                      <div className="font-bold uppercase text-[#111111]">
+                        Score Deductions ({result.scoring.deductions.length})
+                      </div>
+                      <ul className="mt-1.5 space-y-1 text-[#2A2A28]">
+                        {result.scoring.deductions.map((d, i) => (
+                          <li key={`${d.category}-${d.checkName}-${i}`}>
+                            <strong>-{d.pointsDeducted} pts</strong> [{d.checkName} / {d.status}]:{' '}
+                            {d.reason}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  <p className="font-mono text-[10px] leading-relaxed text-[#52524E]">
+                    {result.scoring.methodology}
+                  </p>
+                </div>
+              )}
             </section>
 
             {/* 1. ACTION NEEDED FIRST */}
@@ -554,6 +619,38 @@ export const ResultDrawer = memo(function ResultDrawer({
                           {item.category}
                         </span>
                         <StatusPill status="UNAVAILABLE" label={item.actionNeeded} />
+                      </div>
+                      <h4 className="mt-1.5 text-sm font-bold text-[#111111]">{item.title}</h4>
+                      <p className="mt-1 text-xs leading-relaxed text-[#2A2A28]">{item.description}</p>
+                      <p className="mt-1.5 text-xs font-medium leading-relaxed text-[#111111]">
+                        {item.fix}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* Not Tested Checks (If Any, e.g., DKIM without selector) */}
+            {actionPlan.notTestedItems.length > 0 && (
+              <section aria-labelledby="section-not-tested-heading" className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <HelpCircle className="h-5 w-5 shrink-0 text-[#52524E]" aria-hidden="true" />
+                  <h3 id="section-not-tested-heading" className="text-lg font-bold text-[#111111]">
+                    Not Tested ({actionPlan.notTestedItems.length})
+                  </h3>
+                </div>
+                <div className="space-y-2.5">
+                  {actionPlan.notTestedItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="border-2 border-[#111111] bg-white p-4"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-mono text-[11px] font-semibold uppercase text-[#52524E]">
+                          {item.category}
+                        </span>
+                        <StatusPill status="NOT_TESTED" />
                       </div>
                       <h4 className="mt-1.5 text-sm font-bold text-[#111111]">{item.title}</h4>
                       <p className="mt-1 text-xs leading-relaxed text-[#2A2A28]">{item.description}</p>
@@ -862,15 +959,55 @@ export const ResultDrawer = memo(function ResultDrawer({
                           </pre>
                         </div>
 
-                        <div className="flex items-center justify-between gap-3 border-2 border-[#111111] bg-[#F7F6F2] p-3">
-                          <div>
-                            <div className="font-mono text-xs font-bold uppercase">DKIM</div>
-                            <div className="mt-0.5 text-xs text-[#52524E]">
-                              Requires your email provider selector name to verify.
+                        <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-mono text-xs font-bold uppercase">
+                              DKIM{result.emailAuth.dkim.selector ? ` (selector: ${result.emailAuth.dkim.selector})` : ''}
+                            </span>
+                            <StatusPill status={result.emailAuth.dkim.status} />
+                          </div>
+                          <div className="mt-1 text-xs text-[#2A2A28]">
+                            {result.emailAuth.dkim.note}
+                          </div>
+                          {result.emailAuth.dkim.keyType && (
+                            <div className="mt-1 font-mono text-[11px] text-[#52524E]">
+                              Key: {result.emailAuth.dkim.keyType}
+                              {result.emailAuth.dkim.keyBits ? ` (${result.emailAuth.dkim.keyBits}-bit)` : ''}
+                              {result.emailAuth.dkim.cnameTarget ? ` | CNAME -> ${result.emailAuth.dkim.cnameTarget}` : ''}
+                            </div>
+                          )}
+                        </div>
+
+                        {result.emailAuth.mtaSts && (
+                          <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-mono text-xs font-bold uppercase">
+                                MTA-STS (DNS + HTTPS Policy)
+                              </span>
+                              <StatusPill status={result.emailAuth.mtaSts.status} />
+                            </div>
+                            <div className="mt-1 font-mono text-xs text-[#2A2A28]">
+                              DNS: {result.emailAuth.mtaSts.record ?? 'Not published'} | Policy:{' '}
+                              {result.emailAuth.mtaSts.policyPresent
+                                ? `mode=${result.emailAuth.mtaSts.mode}, max_age=${result.emailAuth.mtaSts.maxAge}s`
+                                : 'Not fetched / missing'}
                             </div>
                           </div>
-                          <StatusPill status={result.emailAuth.dkim.status} />
-                        </div>
+                        )}
+
+                        {result.emailAuth.tlsRpt && (
+                          <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-mono text-xs font-bold uppercase">
+                                SMTP TLS-RPT (_smtp._tls.{result.domain})
+                              </span>
+                              <StatusPill status={result.emailAuth.tlsRpt.status} />
+                            </div>
+                            <div className="mt-1 break-all font-mono text-xs text-[#2A2A28]">
+                              {result.emailAuth.tlsRpt.record ?? 'Not configured (optional)'}
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
 
@@ -972,20 +1109,23 @@ export const ResultDrawer = memo(function ResultDrawer({
 
                     {techTab === 'security' && (
                       <div className="space-y-2.5">
-                        {result.security.dnsbl && (
+                        {(result.security.mailReputation ?? result.security.dnsbl) && (
                           <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3">
                             <div className="flex items-center justify-between gap-2">
                               <span className="font-mono text-xs font-bold uppercase">
-                                Mail Server Blacklists (DNSBL)
+                                Mail Server Reputation (DNSBL)
                               </span>
-                              <StatusPill status={result.security.dnsbl.status} />
+                              <StatusPill
+                                status={(result.security.mailReputation ?? result.security.dnsbl)!.status}
+                              />
                             </div>
                             <p className="mt-1 font-mono text-xs text-[#2A2A28]">
-                              {result.security.dnsbl.note}
+                              {(result.security.mailReputation ?? result.security.dnsbl)!.note}
                             </p>
-                            {result.security.dnsbl.checkedIps.length > 0 && (
+                            {(result.security.mailReputation ?? result.security.dnsbl)!.checkedIps.length > 0 && (
                               <div className="mt-1 font-mono text-[11px] text-[#52524E]">
-                                Checked MX IPs: {result.security.dnsbl.checkedIps.join(', ')}
+                                Checked MX IPs:{' '}
+                                {(result.security.mailReputation ?? result.security.dnsbl)!.checkedIps.join(', ')}
                               </div>
                             )}
                           </div>
@@ -993,46 +1133,74 @@ export const ResultDrawer = memo(function ResultDrawer({
                         <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3">
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-mono text-xs font-bold uppercase">
-                              Malware &amp; Phishing Lists
+                              Malware &amp; Phishing Feeds (URLhaus / OpenPhish)
                             </span>
                             <StatusPill status={result.security.threatIntel.status} />
                           </div>
                           <p className="mt-1 font-mono text-xs text-[#2A2A28]">
                             {result.security.threatIntel.note}
                           </p>
+                          {result.security.threatIntel.feedLastUpdated && (
+                            <div className="mt-1 font-mono text-[11px] text-[#52524E]">
+                              Feed updated: {result.security.threatIntel.feedLastUpdated.slice(0, 16)}Z
+                            </div>
+                          )}
                         </div>
                         {result.security.httpHeaders && (
                           <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3">
                             <div className="flex items-center justify-between gap-2">
                               <span className="font-mono text-xs font-bold uppercase">
-                                HTTP Security Headers (CSP / XFO / XCTO)
+                                HTTP Security Headers
                               </span>
                               <StatusPill status={result.security.httpHeaders.status} />
                             </div>
                             <div className="mt-1.5 space-y-1 font-mono text-xs text-[#2A2A28]">
                               <div className="break-all">
-                                CSP: {result.security.httpHeaders.csp.present ? 'Present' : 'Missing'}
+                                CSP:{' '}
+                                {result.security.httpHeaders.csp.present
+                                  ? `Present (${result.security.httpHeaders.csp.strength ?? 'configured'})`
+                                  : 'Not configured'}
                               </div>
                               <div>
                                 X-Frame-Options:{' '}
-                                {result.security.httpHeaders.xFrameOptions.value ?? 'Missing'}
+                                {result.security.httpHeaders.xFrameOptions.value ??
+                                  (result.security.httpHeaders.xFrameOptions.satisfiedByCsp
+                                    ? 'Satisfied via CSP frame-ancestors'
+                                    : 'Not configured')}
                               </div>
                               <div>
                                 X-Content-Type-Options:{' '}
-                                {result.security.httpHeaders.xContentTypeOptions.value ?? 'Missing'}
+                                {result.security.httpHeaders.xContentTypeOptions.value ?? 'Not configured'}
                               </div>
+                              {result.security.httpHeaders.referrerPolicy && (
+                                <div>
+                                  Referrer-Policy:{' '}
+                                  {result.security.httpHeaders.referrerPolicy.value ?? 'Not configured'}
+                                </div>
+                              )}
+                              {result.security.httpHeaders.permissionsPolicy && (
+                                <div className="break-all">
+                                  Permissions-Policy:{' '}
+                                  {result.security.httpHeaders.permissionsPolicy.present
+                                    ? 'Present'
+                                    : 'Not configured'}
+                                </div>
+                              )}
                             </div>
                           </div>
                         )}
                         <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono text-xs font-bold uppercase">DNSSEC</span>
+                            <span className="font-mono text-xs font-bold uppercase">
+                              DNSSEC ({result.security.dnssec.validationState ?? 'checked'})
+                            </span>
                             <StatusPill status={result.security.dnssec.status} />
                           </div>
                           <div className="mt-1 break-all font-mono text-xs text-[#2A2A28]">
-                            {result.security.dnssec.hasDsRecord
-                              ? result.security.dnssec.records.join('\n')
-                              : 'Not enabled'}
+                            {result.security.dnssec.notes?.[0] ??
+                              (result.security.dnssec.hasDsRecord
+                                ? result.security.dnssec.records.join('\n')
+                                : 'Unsigned / not configured')}
                           </div>
                         </div>
                         <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3">

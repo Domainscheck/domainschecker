@@ -9,11 +9,13 @@ interface StatusPillProps {
 }
 
 const DEFAULT_LABELS: Record<CheckStatus, string> = {
-  PASS: 'HEALTHY',
+  PASS: 'PASS',
   WARN: 'WARNING',
-  FAIL: 'CRITICAL',
+  FAIL: 'FAIL',
   UNAVAILABLE: 'UNAVAILABLE',
   INFO: 'INFO',
+  NOT_CONFIGURED: 'NOT CONFIGURED',
+  NOT_TESTED: 'NOT TESTED',
 };
 
 const COMPACT_LABELS: Record<CheckStatus, string> = {
@@ -22,6 +24,8 @@ const COMPACT_LABELS: Record<CheckStatus, string> = {
   FAIL: 'FAIL',
   UNAVAILABLE: 'N/A',
   INFO: 'INFO',
+  NOT_CONFIGURED: 'UNSET',
+  NOT_TESTED: 'UNTESTED',
 };
 
 export const StatusPill = memo(function StatusPill({
@@ -40,7 +44,7 @@ export const StatusPill = memo(function StatusPill({
 
   return (
     <span
-      className={`brutal-badge status-${status} ${fixedWidth ? 'w-[86px] justify-center' : ''}`}
+      className={`brutal-badge status-${status} ${fixedWidth ? 'w-[104px] justify-center' : ''}`}
     >
       {label ?? DEFAULT_LABELS[status]}
     </span>

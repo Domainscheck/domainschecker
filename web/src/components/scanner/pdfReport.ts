@@ -23,21 +23,27 @@ function urgencyRank(status: CheckStatus): number {
       return 1;
     case 'UNAVAILABLE':
       return 2;
-    case 'INFO':
+    case 'NOT_CONFIGURED':
       return 3;
+    case 'NOT_TESTED':
+      return 4;
+    case 'INFO':
+      return 5;
     case 'PASS':
     default:
-      return 4;
+      return 6;
   }
 }
 
 function statusBadgeHtml(status: CheckStatus): string {
   const map: Record<CheckStatus, { label: string; bg: string; color: string }> = {
-    FAIL: { label: 'CRITICAL', bg: '#FF4D4D', color: '#FFFFFF' },
+    FAIL: { label: 'FAIL', bg: '#FF4D4D', color: '#FFFFFF' },
     WARN: { label: 'WARNING', bg: '#FFD026', color: '#111111' },
-    PASS: { label: 'HEALTHY', bg: '#B7F52A', color: '#111111' },
+    PASS: { label: 'PASS', bg: '#B7F52A', color: '#111111' },
     UNAVAILABLE: { label: 'UNAVAILABLE', bg: '#E5E5E0', color: '#111111' },
     INFO: { label: 'INFO', bg: '#FFFFFF', color: '#111111' },
+    NOT_CONFIGURED: { label: 'NOT CONFIGURED', bg: '#F3F2EC', color: '#2A2A28' },
+    NOT_TESTED: { label: 'NOT TESTED', bg: '#EAE9E3', color: '#52524E' },
   };
   const cfg = map[status];
   return `<span style="display:inline-block;padding:2px 8px;border:1.5px solid #111111;background:${cfg.bg};color:${cfg.color};font-family:ui-monospace,Consolas,monospace;font-size:10px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;">${cfg.label}</span>`;

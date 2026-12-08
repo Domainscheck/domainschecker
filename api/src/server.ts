@@ -2,7 +2,13 @@ import { PassThrough } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
-import { MAX_BULK_DOMAINS, sanitizeDomain, sanitizeDomainBatch } from './dsa/sanitizer.js';
+import {
+  MAX_BULK_DOMAINS,
+  sanitizeDkimSelector,
+  sanitizeDomain,
+  sanitizeDomainBatch,
+} from './dsa/sanitizer.js';
+import { sanitizePublicErrorMessage } from './utils/networkGuard.js';
 import { runWorkerPool } from './dsa/workerPool.js';
 import { rdapIndex } from './data/rdapIndex.js';
 import { threatIntel } from './data/threatIntel.js';
@@ -62,6 +68,7 @@ export interface ServerOptions {
 
 interface ScanBody {
   domains?: string | string[];
+  dkimSelector?: string;
   turnstileToken?: string;
   'cf-turnstile-response'?: string;
 }
@@ -148,7 +155,9 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
     };
   });
 
-  app.get<{ Querystring: { domain?: string } }>('/api/v1/check', async (request, reply) => {
+  app.get<{ Querystring: { domain?: string; dkimSelector?: string } }>(
+    '/api/v1/check',
+    async (request, reply) => {
     const ip = extractClientIp(request, isProduction);
     if (!ip) {
       return reply.code(403).send({
@@ -170,6 +179,14 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
       return reply.code(400).send({
         error: 'INVALID_DOMAIN',
         message: sanitized.reason ?? 'Invalid domain name.',
+      });
+    }
+
+    const selectorCheck = sanitizeDkimSelector(request.query.dkimSelector);
+    if (!selectorCheck.ok) {
+      return reply.code(400).send({
+        error: 'INVALID_DKIM_SELECTOR',
+        message: selectorCheck.reason ?? 'Invalid DKIM selector.',
       });
     }
 
@@ -198,7 +215,9 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
       }
 
       // Always use forced server LRU cache + Singleflight (ignore client Cache-Control/Pragma)
-      const result = await runDomainDiagnostics(sanitized.domain);
+      const result = await runDomainDiagnostics(sanitized.domain, {
+        dkimSelector: selectorCheck.selector,
+      });
       reply.header('Cache-Control', 'public, max-age=60');
       return result;
     } finally {
@@ -246,6 +265,14 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
       return reply.code(400).send({
         error: 'INVALID_BODY',
         message: `Request body must contain "domains" as a newline/comma string or string[] (max ${MAX_BULK_DOMAINS}).`,
+      });
+    }
+
+    const selectorCheck = sanitizeDkimSelector(body.dkimSelector);
+    if (!selectorCheck.ok) {
+      return reply.code(400).send({
+        error: 'INVALID_DKIM_SELECTOR',
+        message: selectorCheck.reason ?? 'Invalid DKIM selector.',
       });
     }
 
@@ -317,12 +344,17 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
         await runWorkerPool(batch.valid, BULK_CONCURRENCY, async (domain) => {
           try {
             // Forced server LRU cache + Singleflight (client Cache-Control / Pragma ignored)
-            const res = await runDomainDiagnostics(domain);
+            const res = await runDomainDiagnostics(domain, {
+              dkimSelector: selectorCheck.selector,
+            });
             writeEvent({ type: 'result', data: res });
             completed++;
             return res;
           } catch (err) {
-            const msg = err instanceof Error ? err.message : 'Diagnostic worker failed';
+            const msg = sanitizePublicErrorMessage(
+              err instanceof Error ? err.message : 'Diagnostic worker failed',
+              'Diagnostic worker failed'
+            );
             writeEvent({ type: 'error', domain, message: msg });
             return null;
           }

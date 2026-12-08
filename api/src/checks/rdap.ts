@@ -1,11 +1,12 @@
 import net from 'node:net';
 import { fetch } from 'undici';
-import { withTimeout } from '../dsa/workerPool.js';
+import { TimeoutError, withTimeout } from '../dsa/workerPool.js';
 import { rdapIndex } from '../data/rdapIndex.js';
+import { sanitizePublicErrorMessage } from '../utils/networkGuard.js';
 import type { CheckStatus, RdapCheckResult } from '../types/diagnostics.js';
 
-const MODULE_TIMEOUT_MS = 4_000;
-const RDAP_REQUEST_SUBTIMEOUT_MS = 2_600;
+export const RDAP_TIMEOUT_MS = 4_500;
+const RDAP_REQUEST_SUBTIMEOUT_MS = 2_800;
 const MAX_CONCURRENT_PER_RDAP_HOST = 2;
 const RDAP_HOST_STAGGER_MS = 150;
 
@@ -111,14 +112,67 @@ const rdapHostThrottle = new PerHostThrottle(MAX_CONCURRENT_PER_RDAP_HOST, RDAP_
 
 /**
  * In-flight apex RDAP deduplication map:
- * Subdomains sharing the same apex (e.g. expired.badssl.com & wrong.host.badssl.com)
- * share a single in-flight lookup for `badssl.com`.
+ * Subdomains sharing the same apex share a single in-flight lookup.
  */
 const inFlightApexRdap = new Map<string, Promise<RdapCheckResult>>();
 
-function parseIsoDate(raw: string | null | undefined): string | null {
+const MONTHS: Record<string, string> = {
+  jan: '01',
+  feb: '02',
+  mar: '03',
+  apr: '04',
+  may: '05',
+  jun: '06',
+  jul: '07',
+  aug: '08',
+  sep: '09',
+  oct: '10',
+  nov: '11',
+  dec: '12',
+};
+
+/**
+ * Parses RDAP ISO-8601 and common Port 43 WHOIS date formats deterministically in UTC.
+ */
+export function parseRegistrationDate(raw: string | null | undefined): string | null {
   if (!raw) return null;
-  const d = new Date(raw.trim());
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  // YYYY.MM.DD or YYYY/MM/DD
+  const dotMatch = /^(\d{4})[./](\d{2})[./](\d{2})(?:\s+(\d{2}:\d{2}:\d{2}))?/.exec(trimmed);
+  if (dotMatch) {
+    const iso = `${dotMatch[1]}-${dotMatch[2]}-${dotMatch[3]}T${dotMatch[4] ?? '00:00:00'}Z`;
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  }
+
+  // DD-Mon-YYYY (e.g. 14-Aug-2028)
+  const dmyMatch = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})(?:\s+(\d{2}:\d{2}:\d{2}))?/.exec(trimmed);
+  if (dmyMatch) {
+    const mon = MONTHS[dmyMatch[2]!.toLowerCase()];
+    if (mon) {
+      const day = dmyMatch[1]!.padStart(2, '0');
+      const iso = `${dmyMatch[3]}-${mon}-${day}T${dmyMatch[4] ?? '00:00:00'}Z`;
+      const d = new Date(iso);
+      return Number.isNaN(d.getTime()) ? null : d.toISOString();
+    }
+  }
+
+  // Normalize "YYYY-MM-DD HH:mm:ss UTC" or bare "YYYY-MM-DD HH:mm:ss" as UTC
+  const spaceUtc = /^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2})(?:\s*UTC)?$/i.exec(trimmed);
+  if (spaceUtc) {
+    const d = new Date(`${spaceUtc[1]}T${spaceUtc[2]}Z`);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  }
+
+  // Bare YYYY-MM-DD -> UTC midnight
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const d = new Date(`${trimmed}T00:00:00Z`);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  }
+
+  const d = new Date(trimmed);
   if (Number.isNaN(d.getTime())) return null;
   return d.toISOString();
 }
@@ -138,55 +192,122 @@ function extractRdapRegistrar(entities: RdapEntity[] | undefined): string | null
   return null;
 }
 
-function computeAgeAndExpiry(createdAt: string | null, expiresAt: string | null): {
+export function computeAgeAndExpiry(
+  createdAt: string | null,
+  expiresAt: string | null,
+  nowMs = Date.now()
+): {
   ageYears: number | null;
   daysUntilExpiry: number | null;
 } {
-  const now = Date.now();
   let ageYears: number | null = null;
   let daysUntilExpiry: number | null = null;
 
   if (createdAt) {
-    const diffMs = now - Date.parse(createdAt);
-    if (diffMs >= 0) {
+    const diffMs = nowMs - Date.parse(createdAt);
+    if (!Number.isNaN(diffMs) && diffMs >= 0) {
       ageYears = Math.round((diffMs / (365.25 * 24 * 60 * 60 * 1000)) * 10) / 10;
     }
   }
 
   if (expiresAt) {
-    const diffMs = Date.parse(expiresAt) - now;
-    daysUntilExpiry = Math.floor(diffMs / (24 * 60 * 60 * 1000));
+    const diffMs = Date.parse(expiresAt) - nowMs;
+    if (!Number.isNaN(diffMs)) {
+      daysUntilExpiry = Math.floor(diffMs / (24 * 60 * 60 * 1000));
+    }
   }
 
   return { ageYears, daysUntilExpiry };
 }
 
-function evaluateRdapStatus(
+/**
+ * Evaluates RDAP/WHOIS registration and expiry status accurately:
+ * - Missing expiry NEVER receives PASS (expiryStatus = UNAVAILABLE).
+ * - Expiry warnings are classified as operational renewal risk, not a security flaw.
+ * - Never assumes auto-renew is enabled or treats missing creation date as newly registered.
+ */
+export function evaluateRdapStatus(
   daysUntilExpiry: number | null,
+  expiresAt: string | null,
   createdAt: string | null,
   registrar: string | null
-): { status: CheckStatus; notes: string[] } {
+): {
+  status: CheckStatus;
+  expiryStatus: CheckStatus;
+  registrationStatus: CheckStatus;
+  notes: string[];
+} {
   const notes: string[] = [];
 
   if (daysUntilExpiry === null && !createdAt && !registrar) {
     return {
       status: 'UNAVAILABLE',
-      notes: ['Registry returned no expiry or registration dates'],
+      expiryStatus: 'UNAVAILABLE',
+      registrationStatus: 'UNAVAILABLE',
+      notes: ['Registry returned no expiry, creation date, or registrar metadata.'],
     };
   }
 
-  if (daysUntilExpiry !== null) {
-    if (daysUntilExpiry <= 0) {
-      notes.push(`Domain expired ${Math.abs(daysUntilExpiry)} days ago`);
-      return { status: 'FAIL', notes };
-    }
-    if (daysUntilExpiry <= 30) {
-      notes.push(`Domain expires in ${daysUntilExpiry} days — renew soon`);
-      return { status: 'WARN', notes };
-    }
+  const registrationStatus: CheckStatus = registrar || createdAt ? 'PASS' : 'UNAVAILABLE';
+  const expiryDateStr = expiresAt ? expiresAt.slice(0, 10) : null;
+
+  if (daysUntilExpiry === null) {
+    notes.push(
+      'Registry did not publish a domain expiration date; expiry cannot be verified automatically (verify renewal status directly at your registrar).'
+    );
+    return {
+      status: 'INFO',
+      expiryStatus: 'UNAVAILABLE',
+      registrationStatus,
+      notes,
+    };
   }
 
-  return { status: 'PASS', notes };
+  if (daysUntilExpiry <= 0) {
+    notes.push(
+      `Domain registration expired on ${expiryDateStr ?? 'recorded date'} (${Math.abs(daysUntilExpiry)} days ago). Renew immediately at your registrar.`
+    );
+    return {
+      status: 'FAIL',
+      expiryStatus: 'FAIL',
+      registrationStatus,
+      notes,
+    };
+  }
+
+  if (daysUntilExpiry <= 30) {
+    notes.push(
+      `Operational renewal warning: domain registration expires on ${expiryDateStr ?? 'recorded date'} (${daysUntilExpiry} days remaining). Confirm renewal billing at your registrar (auto-renew status is not exposed by public RDAP).`
+    );
+    return {
+      status: 'WARN',
+      expiryStatus: 'WARN',
+      registrationStatus,
+      notes,
+    };
+  }
+
+  if (daysUntilExpiry <= 60) {
+    notes.push(
+      `Upcoming renewal: domain registration expires on ${expiryDateStr ?? 'recorded date'} (${daysUntilExpiry} days remaining).`
+    );
+    return {
+      status: 'PASS',
+      expiryStatus: 'PASS',
+      registrationStatus,
+      notes,
+    };
+  }
+
+  notes.push(
+    `Domain registration expires on ${expiryDateStr ?? 'recorded date'} (${daysUntilExpiry} days remaining).`
+  );
+  return {
+    status: 'PASS',
+    expiryStatus: 'PASS',
+    registrationStatus,
+    notes,
+  };
 }
 
 async function queryRdap(
@@ -234,10 +355,10 @@ async function queryRdap(
 
         for (const ev of data.events ?? []) {
           const action = ev.eventAction?.toLowerCase();
-          if (action === 'registration') createdAt = parseIsoDate(ev.eventDate);
-          else if (action === 'expiration') expiresAt = parseIsoDate(ev.eventDate);
+          if (action === 'registration') createdAt = parseRegistrationDate(ev.eventDate);
+          else if (action === 'expiration') expiresAt = parseRegistrationDate(ev.eventDate);
           else if (action === 'last changed' || action === 'last update of rdap database') {
-            if (!updatedAt) updatedAt = parseIsoDate(ev.eventDate);
+            if (!updatedAt) updatedAt = parseRegistrationDate(ev.eventDate);
           }
         }
 
@@ -247,10 +368,12 @@ async function queryRdap(
           : [];
 
         const { ageYears, daysUntilExpiry } = computeAgeAndExpiry(createdAt, expiresAt);
-        const evaluated = evaluateRdapStatus(daysUntilExpiry, createdAt, registrar);
+        const evaluated = evaluateRdapStatus(daysUntilExpiry, expiresAt, createdAt, registrar);
 
         return {
           status: evaluated.status,
+          expiryStatus: evaluated.expiryStatus,
+          registrationStatus: evaluated.registrationStatus,
           source: 'RDAP',
           createdAt,
           expiresAt,
@@ -260,6 +383,9 @@ async function queryRdap(
           registrar,
           eppStatus,
           notes: evaluated.notes,
+          limitations: [
+            'Public RDAP does not indicate whether registrar auto-renew billing is enabled or valid. Domain age is informational only and is not proof of trustworthiness.',
+          ],
         };
       } finally {
         clearTimeout(subTimer);
@@ -336,7 +462,7 @@ async function queryWhoisPort43(
         key === 'registered on' ||
         key === 'created date')
     ) {
-      createdAt = parseIsoDate(val);
+      createdAt = parseRegistrationDate(val);
     } else if (
       !expiresAt &&
       (key === 'registry expiry date' ||
@@ -345,9 +471,9 @@ async function queryWhoisPort43(
         key === 'expiration date' ||
         key === 'paid-till')
     ) {
-      expiresAt = parseIsoDate(val);
+      expiresAt = parseRegistrationDate(val);
     } else if (!updatedAt && (key === 'updated date' || key === 'last updated')) {
-      updatedAt = parseIsoDate(val);
+      updatedAt = parseRegistrationDate(val);
     } else if (!registrar && key === 'registrar') {
       registrar = val;
     } else if ((key === 'domain status' || key === 'status') && eppStatus.length < 10) {
@@ -363,10 +489,12 @@ async function queryWhoisPort43(
   }
 
   const { ageYears, daysUntilExpiry } = computeAgeAndExpiry(createdAt, expiresAt);
-  const evaluated = evaluateRdapStatus(daysUntilExpiry, createdAt, registrar);
+  const evaluated = evaluateRdapStatus(daysUntilExpiry, expiresAt, createdAt, registrar);
 
   return {
     status: evaluated.status,
+    expiryStatus: evaluated.expiryStatus,
+    registrationStatus: evaluated.registrationStatus,
     source: 'WHOIS',
     createdAt,
     expiresAt,
@@ -376,6 +504,9 @@ async function queryWhoisPort43(
     registrar,
     eppStatus,
     notes: evaluated.notes,
+    limitations: [
+      'Retrieved via Port 43 WHOIS fallback. Auto-renew status is not exposed publicly; verify renewal billing at your registrar.',
+    ],
   };
 }
 
@@ -394,7 +525,7 @@ export function normalizeRdapTarget(domain: string): string {
   return parts.slice(-2).join('.');
 }
 
-async function executeRdapLookup(target: string): Promise<RdapCheckResult> {
+async function executeRdapLookup(target: string, timeoutMs: number): Promise<RdapCheckResult> {
   const started = performance.now();
 
   try {
@@ -418,6 +549,8 @@ async function executeRdapLookup(target: string): Promise<RdapCheckResult> {
 
         return {
           status: 'UNAVAILABLE',
+          expiryStatus: 'UNAVAILABLE',
+          registrationStatus: 'UNAVAILABLE',
           durationMs: Math.round(performance.now() - started),
           source: 'NONE',
           createdAt: null,
@@ -428,19 +561,28 @@ async function executeRdapLookup(target: string): Promise<RdapCheckResult> {
           registrar: null,
           eppStatus: [],
           notes: [
-            'Registry RDAP and Port 43 WHOIS did not return domain data (rate-limited or unsupported TLD)',
+            'Registry RDAP and Port 43 WHOIS did not return domain data (rate-limited, redacted, or unsupported TLD).',
           ],
+          limitations: ['Some ccTLDs and registries restrict automated RDAP/WHOIS queries.'],
           error: 'RDAP_AND_WHOIS_UNAVAILABLE',
         };
       },
-      MODULE_TIMEOUT_MS,
+      timeoutMs,
       `RDAP/WHOIS check (${target})`
     );
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'RDAP/WHOIS lookup timed out';
+    const timedOut = err instanceof TimeoutError;
+    const message = sanitizePublicErrorMessage(
+      err instanceof Error ? err.message : 'RDAP/WHOIS lookup timed out',
+      'RDAP/WHOIS lookup timed out'
+    );
     return {
       status: 'UNAVAILABLE',
+      expiryStatus: 'UNAVAILABLE',
+      registrationStatus: 'UNAVAILABLE',
       durationMs: Math.round(performance.now() - started),
+      timedOut,
+      timeoutMs,
       source: 'NONE',
       createdAt: null,
       expiresAt: null,
@@ -450,12 +592,16 @@ async function executeRdapLookup(target: string): Promise<RdapCheckResult> {
       registrar: null,
       eppStatus: [],
       notes: [message],
+      limitations: ['RDAP/WHOIS lookup timed out before registry response arrived.'],
       error: message,
     };
   }
 }
 
-export async function checkRdap(domain: string): Promise<RdapCheckResult> {
+export async function checkRdap(
+  domain: string,
+  timeoutMs = RDAP_TIMEOUT_MS
+): Promise<RdapCheckResult> {
   const target = normalizeRdapTarget(domain);
 
   const existing = inFlightApexRdap.get(target);
@@ -463,7 +609,7 @@ export async function checkRdap(domain: string): Promise<RdapCheckResult> {
     return await existing;
   }
 
-  const promise = executeRdapLookup(target).finally(() => {
+  const promise = executeRdapLookup(target, timeoutMs).finally(() => {
     inFlightApexRdap.delete(target);
   });
   inFlightApexRdap.set(target, promise);

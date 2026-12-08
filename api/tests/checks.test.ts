@@ -70,8 +70,8 @@ describe('SPF Recursive DFS Resolver', () => {
 });
 
 describe('DMARC Parser', () => {
-  it('flags p=none as WARN, missing as FAIL, and p=reject as PASS', () => {
-    assert.equal(parseDmarcRecord([]).status, 'FAIL');
+  it('classifies missing as NOT_CONFIGURED, p=none as WARN, and p=reject as PASS', () => {
+    assert.equal(parseDmarcRecord([]).status, 'NOT_CONFIGURED');
     assert.equal(parseDmarcRecord(['v=DMARC1; p=none; rua=mailto:d@e.com']).status, 'WARN');
     assert.equal(parseDmarcRecord(['v=DMARC1; p=reject; pct=100; rua=mailto:d@e.com']).status, 'PASS');
   });
@@ -216,11 +216,11 @@ describe('Network Guard & Fastify API Contract', () => {
 });
 
 describe('Score vs OverallStatus Consistency & RDAP Throttling', () => {
-  it('never emits score 100 alongside WARN or FAIL', () => {
+  it('excludes UNAVAILABLE from earning points and never emits PASS on partial/unavailable scans', () => {
     const allPass = computeOverallAndScore(['PASS', 'PASS', 'PASS', 'PASS', 'PASS', 'PASS']);
     assert.deepEqual(allPass, { overallStatus: 'PASS', score: 100 });
 
-    // 5 PASS + 1 UNAVAILABLE must deduct score (< 100) and match WARN
+    // 5 PASS + 1 UNAVAILABLE: score reflects only completed checks (100), status is WARN (never misleading PASS)
     const partialUnavailable = computeOverallAndScore([
       'PASS',
       'PASS',
@@ -230,17 +230,17 @@ describe('Score vs OverallStatus Consistency & RDAP Throttling', () => {
       'UNAVAILABLE',
     ]);
     assert.equal(partialUnavailable.overallStatus, 'WARN');
-    assert.ok(partialUnavailable.score < 100, `Expected < 100, got ${partialUnavailable.score}`);
+    assert.equal(partialUnavailable.score, 100);
 
     // 5 PASS + 1 WARN must be WARN and < 100
     const oneWarn = computeOverallAndScore(['PASS', 'PASS', 'PASS', 'PASS', 'PASS', 'WARN']);
     assert.equal(oneWarn.overallStatus, 'WARN');
     assert.ok(oneWarn.score < 100);
 
-    // Any FAIL caps score <= 69
+    // Any FAIL marks overallStatus FAIL and deducts proportionally without arbitrary hidden caps
     const oneFail = computeOverallAndScore(['PASS', 'PASS', 'PASS', 'PASS', 'PASS', 'FAIL']);
     assert.equal(oneFail.overallStatus, 'FAIL');
-    assert.ok(oneFail.score <= 69);
+    assert.equal(oneFail.score, 83);
 
     // All UNAVAILABLE -> UNAVAILABLE, score 0
     const allUnavail = computeOverallAndScore([
@@ -303,9 +303,9 @@ describe('Phase 1 Checks: Mail-IP DNSBL, HTTP Security Headers & MX Readiness', 
     assert.equal(listed.hits[0]?.list, 'bl.spamcop.net');
     assert.equal(listed.hits[0]?.code, '127.0.0.2');
 
-    // Private IPs are skipped safely
+    // Private IPs are skipped safely -> NOT_TESTED
     const skippedPrivate = await checkDnsblForIps(['127.0.0.1', '192.168.1.5'], async () => ['127.0.0.2']);
-    assert.equal(skippedPrivate.status, 'INFO');
+    assert.equal(skippedPrivate.status, 'NOT_TESTED');
     assert.equal(skippedPrivate.checkedIps.length, 0);
 
     // Single hit on UCEPROTECT Level 1 alone must be WARN, never FAIL
@@ -343,13 +343,27 @@ describe('Phase 1 Checks: Mail-IP DNSBL, HTTP Security Headers & MX Readiness', 
 
   it('evaluates MX host resolution readiness accurately', () => {
     const deadMx = evaluateMxReadiness([
-      { exchange: 'mail.dead.example', priority: 10, provider: null, resolvedIps: [], resolvable: false },
+      {
+        exchange: 'mail.dead.example',
+        priority: 10,
+        provider: null,
+        resolvedIps: [],
+        resolvable: false,
+        tested: true,
+      },
     ]);
     assert.equal(deadMx.status, 'FAIL');
     assert.deepEqual(deadMx.unresolvableHosts, ['mail.dead.example']);
 
     const nullMx = evaluateMxReadiness([
-      { exchange: '', priority: 0, provider: null, resolvedIps: [], resolvable: false },
+      {
+        exchange: '',
+        priority: 0,
+        provider: null,
+        resolvedIps: [],
+        resolvable: false,
+        tested: true,
+      },
     ]);
     assert.equal(nullMx.status, 'INFO');
     assert.equal(nullMx.isNullMx, true);
@@ -361,6 +375,7 @@ describe('Phase 1 Checks: Mail-IP DNSBL, HTTP Security Headers & MX Readiness', 
         provider: 'Google Workspace',
         resolvedIps: ['142.250.27.26'],
         resolvable: true,
+        tested: true,
       },
     ]);
     assert.equal(healthyMx.status, 'PASS');
