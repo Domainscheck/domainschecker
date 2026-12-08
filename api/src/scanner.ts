@@ -19,7 +19,7 @@ import type { DomainDiagnosticResult } from './types/diagnostics.js';
 export { computeOverallAndScore, evaluateDomainScoring, buildDiagnosticFindings };
 
 export const CACHE_MAX_DOMAINS = 5_000;
-export const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
+export const CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 
 export const MODULE_TIMEOUT_BUDGETS = {
   dns: DNS_TIMEOUT_MS,
@@ -69,12 +69,21 @@ export class Singleflight<T> {
 
 export const domainSingleflight = new Singleflight<DomainDiagnosticResult>();
 
+export function buildDiagnosticCacheKey(domain: string, dkimSelector?: string): string {
+  const selector = dkimSelector?.trim().toLowerCase() || undefined;
+  return selector ? `${domain}|dkim:${selector}` : domain;
+}
+
+export function isDomainCached(domain: string, dkimSelector?: string): boolean {
+  return domainCache.hasFresh(buildDiagnosticCacheKey(domain, dkimSelector));
+}
+
 export async function runDomainDiagnostics(
   domain: string,
   options?: { bypassCache?: boolean; dkimSelector?: string }
 ): Promise<DomainDiagnosticResult> {
   const selector = options?.dkimSelector?.trim().toLowerCase() || undefined;
-  const cacheKey = selector ? `${domain}|dkim:${selector}` : domain;
+  const cacheKey = buildDiagnosticCacheKey(domain, selector);
 
   if (!options?.bypassCache) {
     const cached = domainCache.get(cacheKey);

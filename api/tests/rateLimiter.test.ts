@@ -9,7 +9,7 @@ import {
   extractClientIp,
   verifyOriginSecret,
 } from '../src/middleware/rateLimiter.js';
-import { Singleflight } from '../src/scanner.js';
+import { Singleflight, domainCache } from '../src/scanner.js';
 import { verifyTurnstileToken } from '../src/utils/turnstile.js';
 import { buildServer } from '../src/server.js';
 
@@ -462,6 +462,74 @@ describe('Live Quota Visibility (GET /api/quota & X-Quota-* Headers)', () => {
       assert.equal(overQuota.headers['x-quota-day-limit'], '10');
       assert.ok(Number(overQuota.headers['x-quota-day-reset']) > 0);
     } finally {
+      await app.close();
+    }
+  });
+
+  it('does not burn daily quota when re-scanning domains already in the server LRU cache', async () => {
+    const secret = 'cache-quota-secret';
+    const ip = '203.0.113.88';
+    const cachedDomain = 'cached-repeat-test.com';
+    const freshDomain = 'fresh-second-test.com';
+
+    domainCache.delete(cachedDomain);
+    domainCache.delete(freshDomain);
+
+    const app = await buildServer({
+      skipRemoteBootstrap: true,
+      logger: false,
+      isProduction: true,
+      originSecret: secret,
+      allowedOrigin: 'https://domainschecker.net',
+      domainRunner: async (domain: string) => {
+        const result = {
+          domain,
+          checkedAt: new Date().toISOString(),
+          cached: false,
+          durationMs: 1,
+          overallStatus: 'PASS',
+          score: 100,
+        } as unknown as Awaited<ReturnType<typeof import('../src/scanner.js').runDomainDiagnostics>>;
+        domainCache.set(domain, result);
+        return result;
+      },
+    });
+
+    try {
+      // First scan of cachedDomain -> uncached -> consumes 1 credit (10 -> 9)
+      const first = await app.inject({
+        method: 'POST',
+        url: '/api/v1/scan',
+        headers: { 'x-origin-secret': secret, 'cf-connecting-ip': ip },
+        payload: { domains: cachedDomain },
+      });
+      assert.equal(first.statusCode, 200);
+      assert.equal(first.headers['x-quota-day-remaining'], '9');
+
+      // Re-scanning the exact same cached domain 10 times MUST consume 0 additional credits
+      for (let i = 0; i < 10; i++) {
+        const repeat = await app.inject({
+          method: 'POST',
+          url: '/api/v1/scan',
+          headers: { 'x-origin-secret': secret, 'cf-connecting-ip': ip },
+          payload: { domains: cachedDomain },
+        });
+        assert.equal(repeat.statusCode, 200);
+        assert.equal(repeat.headers['x-quota-day-remaining'], '9');
+      }
+
+      // Mixed batch: 1 cached + 1 uncached -> consumes only 1 credit (9 -> 8)
+      const mixed = await app.inject({
+        method: 'POST',
+        url: '/api/v1/scan',
+        headers: { 'x-origin-secret': secret, 'cf-connecting-ip': ip },
+        payload: { domains: `${cachedDomain}\n${freshDomain}` },
+      });
+      assert.equal(mixed.statusCode, 200);
+      assert.equal(mixed.headers['x-quota-day-remaining'], '8');
+    } finally {
+      domainCache.delete(cachedDomain);
+      domainCache.delete(freshDomain);
       await app.close();
     }
   });

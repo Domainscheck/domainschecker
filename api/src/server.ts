@@ -24,6 +24,7 @@ import {
   domainCache,
   domainSingleflight,
   globalDomainSemaphore,
+  isDomainCached,
   runDomainDiagnostics,
 } from './scanner.js';
 import { verifyTurnstileToken, type TurnstileFetchFn } from './utils/turnstile.js';
@@ -254,19 +255,27 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
     }
 
     try {
-      const decision = quotaEngine.consume(ip, 1);
-      reply.header('X-RateLimit-Limit', String(decision.limit));
-      reply.header('X-RateLimit-Remaining', String(decision.remaining));
-      applyQuotaHeaders(reply, decision.quota);
+      const alreadyCached = isDomainCached(sanitized.domain, selectorCheck.selector);
+      if (alreadyCached) {
+        const snapshot = quotaEngine.peek(ip);
+        reply.header('X-RateLimit-Limit', String(snapshot.hourLimit));
+        reply.header('X-RateLimit-Remaining', String(Math.min(snapshot.hourRemaining, snapshot.dayRemaining)));
+        applyQuotaHeaders(reply, snapshot);
+      } else {
+        const decision = quotaEngine.consume(ip, 1);
+        reply.header('X-RateLimit-Limit', String(decision.limit));
+        reply.header('X-RateLimit-Remaining', String(decision.remaining));
+        applyQuotaHeaders(reply, decision.quota);
 
-      if (!decision.allowed) {
-        reply.header('Retry-After', String(decision.retryAfterSec));
-        return reply.code(429).send({
-          error: 'RATE_LIMITED',
-          reason: decision.reason,
-          message: `Domain scan quota exceeded. Retry in ${decision.retryAfterSec}s.`,
-          retryAfterSec: decision.retryAfterSec,
-        });
+        if (!decision.allowed) {
+          reply.header('Retry-After', String(decision.retryAfterSec));
+          return reply.code(429).send({
+            error: 'RATE_LIMITED',
+            reason: decision.reason,
+            message: `Domain scan quota exceeded. Retry in ${decision.retryAfterSec}s.`,
+            retryAfterSec: decision.retryAfterSec,
+          });
+        }
       }
 
       // Always use forced server LRU cache + Singleflight (ignore client Cache-Control/Pragma)
@@ -353,20 +362,32 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
     }
 
     // 4. Dual-Key Weighted Sliding-Window Domain Budget (10/req, 10/hr IP, 10/day IP, 30/hr subnet)
-    const decision = quotaEngine.consume(ip, batch.valid.length);
-    reply.header('X-RateLimit-Limit', String(decision.limit));
-    reply.header('X-RateLimit-Remaining', String(decision.remaining));
-    applyQuotaHeaders(reply, decision.quota);
+    // Cache hits cost zero outbound DNS/TLS/RDAP work and never burn the user's daily quota.
+    const uncachedCount = batch.valid.filter(
+      (domain) => !isDomainCached(domain, selectorCheck.selector)
+    ).length;
 
-    if (!decision.allowed) {
-      ipLock.release(ip);
-      reply.header('Retry-After', String(decision.retryAfterSec));
-      return reply.code(429).send({
-        error: 'RATE_LIMITED',
-        reason: decision.reason,
-        message: `Domain scan quota exceeded (${decision.limit} domains limit). Retry in ${decision.retryAfterSec}s.`,
-        retryAfterSec: decision.retryAfterSec,
-      });
+    if (uncachedCount === 0) {
+      const snapshot = quotaEngine.peek(ip);
+      reply.header('X-RateLimit-Limit', String(snapshot.hourLimit));
+      reply.header('X-RateLimit-Remaining', String(Math.min(snapshot.hourRemaining, snapshot.dayRemaining)));
+      applyQuotaHeaders(reply, snapshot);
+    } else {
+      const decision = quotaEngine.consume(ip, uncachedCount);
+      reply.header('X-RateLimit-Limit', String(decision.limit));
+      reply.header('X-RateLimit-Remaining', String(decision.remaining));
+      applyQuotaHeaders(reply, decision.quota);
+
+      if (!decision.allowed) {
+        ipLock.release(ip);
+        reply.header('Retry-After', String(decision.retryAfterSec));
+        return reply.code(429).send({
+          error: 'RATE_LIMITED',
+          reason: decision.reason,
+          message: `Domain scan quota exceeded (${decision.limit} domains limit). Retry in ${decision.retryAfterSec}s.`,
+          retryAfterSec: decision.retryAfterSec,
+        });
+      }
     }
 
     const stream = new PassThrough();

@@ -67,6 +67,14 @@ export class LruCache<K, V> {
     return this.map.size;
   }
 
+  /**
+   * Read-only O(1) freshness check without mutating hit/miss stats or LRU order.
+   */
+  public hasFresh(key: K, now = Date.now()): boolean {
+    const node = this.map.get(key);
+    return node !== undefined && now < node.expiresAt;
+  }
+
   public get(key: K, now = Date.now()): V | undefined {
     const node = this.map.get(key);
     if (!node) {
