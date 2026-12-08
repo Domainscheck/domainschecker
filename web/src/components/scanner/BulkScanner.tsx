@@ -1749,17 +1749,54 @@ export default function BulkScanner({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className={`inline-flex h-7 items-center border-2 px-2.5 font-mono text-xs font-semibold leading-none tabular-nums transition-colors ${
-                extraction.totalValidFound === 0
-                  ? 'border-[#111111]/40 bg-[#F7F6F2] text-[#52524E] dark:border-[#2C3240] dark:bg-[#191D27] dark:text-[#94A3B8]'
-                  : extraction.totalValidFound > MAX_FREE_DOMAINS
-                    ? 'border-[#111111] bg-[#FF4D4D] text-white dark:border-[#FF5A5F] dark:bg-[#FF5A5F]/20 dark:text-[#FF8A8E]'
-                    : 'border-[#111111] bg-[#B7F52A] text-[#111111] dark:border-[#2EE59D]/60 dark:bg-[#2EE59D]/15 dark:text-[#2EE59D]'
+              className={`inline-flex h-7 items-center gap-1.5 border-2 px-2.5 font-mono text-xs font-semibold leading-none tabular-nums transition-colors ${
+                quotaExhausted || extraction.totalValidFound > MAX_FREE_DOMAINS
+                  ? 'border-[#111111] bg-[#FF4D4D] text-white dark:border-[#FF5A5F] dark:bg-[#2A1215] dark:text-[#FCA5A5]'
+                  : exceedsRemainingQuota
+                    ? 'border-[#111111] bg-[#FFD026] text-[#111111] dark:border-[#FF7A2F] dark:bg-[#261A10] dark:text-[#FDBA74]'
+                    : extraction.totalValidFound > 0
+                      ? 'border-[#111111] bg-[#B7F52A] text-[#111111] dark:border-[#2EE59D]/60 dark:bg-[#2EE59D]/15 dark:text-[#2EE59D]'
+                      : 'border-[#111111]/40 bg-[#F7F6F2] text-[#52524E] dark:border-[#2C3240] dark:bg-[#191D27] dark:text-[#94A3B8]'
               }`}
             >
-              {extraction.totalValidFound} / {MAX_FREE_DOMAINS} THIS SCAN
+              <span
+                aria-hidden="true"
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                  quotaExhausted || extraction.totalValidFound > MAX_FREE_DOMAINS
+                    ? 'bg-white dark:bg-[#FF5A5F]'
+                    : exceedsRemainingQuota
+                      ? 'bg-[#111111] dark:bg-[#FF7A2F]'
+                      : extraction.totalValidFound > 0
+                        ? 'bg-[#111111] dark:bg-[#2EE59D]'
+                        : 'bg-[#52524E] dark:bg-[#64748B]'
+                }`}
+              />
+              {quotaExhausted && quota ? (
+                <span>0 / {quota.day.limit} LEFT TODAY</span>
+              ) : extraction.totalValidFound > MAX_FREE_DOMAINS ? (
+                <span>
+                  {extraction.totalValidFound} / {MAX_FREE_DOMAINS} MAX
+                </span>
+              ) : extraction.totalValidFound > 0 ? (
+                quota ? (
+                  <span>
+                    {extraction.valid.length} READY &middot; {effectiveRemainingQuota}/
+                    {quota.day.limit} LEFT
+                  </span>
+                ) : (
+                  <span>
+                    {extraction.valid.length} / {MAX_FREE_DOMAINS} READY
+                  </span>
+                )
+              ) : quota ? (
+                <span>
+                  {effectiveRemainingQuota} / {quota.day.limit} FREE LEFT TODAY
+                </span>
+              ) : (
+                <span>0 / {MAX_FREE_DOMAINS} DOMAINS</span>
+              )}
             </span>
-            {extraction.totalValidFound > MAX_FREE_DOMAINS && (
+            {!quotaExhausted && extraction.totalValidFound > MAX_FREE_DOMAINS && (
               <button
                 type="button"
                 onClick={() => applyCleanInput(extraction.valid)}
@@ -1965,8 +2002,8 @@ export default function BulkScanner({
           </div>
         )}
 
-        <div className="mt-4 flex flex-col gap-3.5 border-t border-[#111111]/12 pt-4 lg:flex-row lg:items-center lg:justify-between dark:border-white/10">
-          <div className="flex flex-wrap items-center gap-2.5">
+        <div className="mt-4 flex flex-col gap-3 border-t border-[#111111]/12 pt-4 lg:flex-row lg:items-center lg:justify-between dark:border-white/10">
+          <div className="flex shrink-0 flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={() => void startScan()}
@@ -2011,58 +2048,24 @@ export default function BulkScanner({
                 <span>CLEAR</span>
               </button>
             )}
-
-            {/* Live Hourly / Daily Quota Pill (Separate from Per-Scan Batch Cap) */}
-            <span
-              className={`inline-flex min-h-9 items-center gap-2 border-2 px-3 py-1.5 font-mono text-[11px] font-semibold leading-none tabular-nums ${
-                quotaExhausted
-                  ? 'border-[#FF4D4D] bg-[#FF4D4D]/12 text-[#991B1B] dark:border-[#FF5A5F]/60 dark:bg-[#2A1215] dark:text-[#FCA5A5]'
-                  : effectiveRemainingQuota !== null && effectiveRemainingQuota <= 5
-                    ? 'border-[#D97706] bg-[#FFD026]/20 text-[#6B4E00] dark:border-[#FF7A2F]/60 dark:bg-[#261A10] dark:text-[#FDBA74]'
-                    : 'border-[#111111]/25 bg-[#F7F6F2] text-[#2A2A28] dark:border-[#2C3240] dark:bg-[#191D27] dark:text-[#CBD5E1]'
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className={`h-2 w-2 shrink-0 rounded-full ${
-                  quotaExhausted
-                    ? 'bg-[#FF4D4D]'
-                    : effectiveRemainingQuota !== null && effectiveRemainingQuota <= 5
-                      ? 'bg-[#F59E0B] dark:bg-[#FF7A2F]'
-                      : 'bg-[#3F7A00] dark:bg-[#2EE59D]'
-                }`}
-              />
-              {quota ? (
-                isUnifiedDailyCap ? (
-                  <span>
-                    {effectiveRemainingQuota} / {quota.day.limit} free checks left today
-                  </span>
-                ) : (
-                  <span>
-                    {quota.hour.remaining} / {quota.hour.limit} left this hour &middot;{' '}
-                    {quota.day.remaining} / {quota.day.limit} today
-                  </span>
-                )
-              ) : (
-                <span>Free: 10 checks/day</span>
-              )}
-            </span>
           </div>
 
           <div className="flex flex-col gap-1 font-mono text-[11px] leading-relaxed text-[#52524E] lg:items-end lg:text-right dark:text-[#94A3B8]">
             <div>
-              Up to {MAX_FREE_DOMAINS} domains per scan (numbered lists, URLs &amp; emails
-              auto-cleaned; company names without a TLD like .com won&apos;t scan).
+              Up to {MAX_FREE_DOMAINS} free domains/day &middot; URLs, lists &amp; emails
+              auto-cleaned (TLD required)
             </div>
-            <div>
-              Need unbranded PDF reports or continuous domain monitoring?{' '}
-              <a
-                href="/domain-monitoring"
-                className="font-semibold text-[#111111] underline decoration-[#111111]/40 decoration-2 underline-offset-4 transition-colors hover:decoration-[#111111] dark:text-[#F3F5F8] dark:decoration-[#FF7A2F]/60 dark:hover:text-[#FF8E4D] dark:hover:decoration-[#FF7A2F]"
-              >
-                View plans &rarr;
-              </a>
-            </div>
+            {!quotaExhausted && (
+              <div>
+                Need unbranded PDF reports or continuous monitoring?{' '}
+                <a
+                  href="/domain-monitoring"
+                  className="font-semibold text-[#111111] underline decoration-[#111111]/40 decoration-2 underline-offset-4 transition-colors hover:decoration-[#111111] dark:text-[#F3F5F8] dark:decoration-[#FF7A2F]/60 dark:hover:text-[#FF8E4D] dark:hover:decoration-[#FF7A2F]"
+                >
+                  View plans &rarr;
+                </a>
+              </div>
+            )}
           </div>
         </div>
 
@@ -2124,11 +2127,11 @@ export default function BulkScanner({
               <span className="font-bold uppercase text-[#111111]">Scan Complete</span>
               <span className="text-[#52524E]">
                 &middot; {results.length} domain{results.length === 1 ? '' : 's'} checked
-                {scanDurationMs !== null
-                  ? ` in ${(scanDurationMs / 1000).toFixed(2)}s`
-                  : results[0]
-                    ? ` in ${(results[0].durationMs / 1000).toFixed(2)}s`
-                    : ''}
+                {(() => {
+                  const dur = scanDurationMs ?? results[0]?.durationMs ?? null;
+                  if (dur === null) return '';
+                  return dur < 50 ? ' in <0.1s' : ` in ${(dur / 1000).toFixed(2)}s`;
+                })()}
               </span>
             </div>
             <button
