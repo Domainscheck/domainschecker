@@ -4,9 +4,9 @@ import type { FastifyRequest } from 'fastify';
 
 export const DEFAULT_MAX_LRU_ENTRIES = 10_000;
 export const DEFAULT_MAX_DOMAINS_PER_REQUEST = 10;
-export const DEFAULT_IP_HOURLY_LIMIT = 30;
-export const DEFAULT_IP_DAILY_LIMIT = 60;
-export const DEFAULT_SUBNET_HOURLY_LIMIT = 120;
+export const DEFAULT_IP_HOURLY_LIMIT = 10;
+export const DEFAULT_IP_DAILY_LIMIT = 10;
+export const DEFAULT_SUBNET_HOURLY_LIMIT = 30;
 export const MAX_GLOBAL_CONCURRENT_DOMAINS = 15;
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -297,9 +297,9 @@ function summarizeWindowBucket(
 /**
  * Dual-Key Domain-Budget Weighted Sliding Window Quota Engine.
  * - Tracks domains scanned (not just requests) across 3 bounded O(1) LRUs:
- *   1. Per-IP hourly budget (default 30 domains / hour)
- *   2. Per-IP daily budget (default 60 domains / day)
- *   3. Per-Subnet (/24 IPv4, /48 IPv6) hourly budget (default 120 domains / hour)
+ *   1. Per-IP hourly budget (default 10 domains / hour)
+ *   2. Per-IP daily budget (default 10 domains / day hard cap)
+ *   3. Per-Subnet (/24 IPv4, /48 IPv6) hourly budget (default 30 domains / hour)
  * - Atomic check-before-commit: rejected requests never consume quota.
  */
 export class DomainQuotaEngine {

@@ -1377,8 +1377,11 @@ export default function BulkScanner({
     ? Math.min(quota.hour.remaining, quota.day.remaining)
     : null;
   const quotaExhausted = effectiveRemainingQuota === 0;
+  const isUnifiedDailyCap = quota !== null && quota.hour.limit === quota.day.limit;
   const limitingQuotaWindow: 'hour' | 'day' =
-    quota && quota.day.remaining < quota.hour.remaining ? 'day' : 'hour';
+    isUnifiedDailyCap || (quota !== null && quota.day.remaining <= quota.hour.remaining)
+      ? 'day'
+      : 'hour';
   const limitingResetAt =
     quota !== null
       ? limitingQuotaWindow === 'day'
@@ -1894,8 +1897,19 @@ export default function BulkScanner({
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               {quotaExhausted ? (
                 <span>
-                  {limitingQuotaWindow === 'day' ? 'Daily' : 'Hourly'} limit reached &mdash; resets
-                  in {limitingResetAt ? formatResetCountdown(limitingResetAt, nowMs) : 'soon'}
+                  {isUnifiedDailyCap
+                    ? `Free daily limit reached (${quota.day.limit}/day)`
+                    : limitingQuotaWindow === 'day'
+                      ? 'Daily limit reached'
+                      : 'Hourly limit reached'}{' '}
+                  &mdash; resets in{' '}
+                  {limitingResetAt ? formatResetCountdown(limitingResetAt, nowMs) : 'soon'}.{' '}
+                  <a
+                    href="/domain-monitoring"
+                    className="underline decoration-2 underline-offset-4 hover:opacity-80"
+                  >
+                    Need 25&ndash;150+ domains? View plans &rarr;
+                  </a>
                 </span>
               ) : (
                 <span>
@@ -2019,12 +2033,18 @@ export default function BulkScanner({
                 }`}
               />
               {quota ? (
-                <span>
-                  {quota.hour.remaining} / {quota.hour.limit} left this hour &middot;{' '}
-                  {quota.day.remaining} / {quota.day.limit} today
-                </span>
+                isUnifiedDailyCap ? (
+                  <span>
+                    {effectiveRemainingQuota} / {quota.day.limit} free checks left today
+                  </span>
+                ) : (
+                  <span>
+                    {quota.hour.remaining} / {quota.hour.limit} left this hour &middot;{' '}
+                    {quota.day.remaining} / {quota.day.limit} today
+                  </span>
+                )
               ) : (
-                <span>Free: 30/hr &middot; 60/day</span>
+                <span>Free: 10 checks/day</span>
               )}
             </span>
           </div>

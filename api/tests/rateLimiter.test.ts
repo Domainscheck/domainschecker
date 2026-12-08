@@ -350,11 +350,11 @@ describe('Live Quota Visibility (GET /api/quota & X-Quota-* Headers)', () => {
           day: { remaining: number; limit: number; resetAt: number };
         };
         assert.equal(body.perScanLimit, 10);
-        assert.equal(body.hour.remaining, 30);
-        assert.equal(body.hour.limit, 30);
+        assert.equal(body.hour.remaining, 10);
+        assert.equal(body.hour.limit, 10);
         assert.ok(body.hour.resetAt > Date.now() - 1_000);
-        assert.equal(body.day.remaining, 60);
-        assert.equal(body.day.limit, 60);
+        assert.equal(body.day.remaining, 10);
+        assert.equal(body.day.limit, 10);
         assert.ok(body.day.resetAt > Date.now() - 1_000);
       }
 
@@ -384,8 +384,8 @@ describe('Live Quota Visibility (GET /api/quota & X-Quota-* Headers)', () => {
         hour: { remaining: number };
         day: { remaining: number };
       };
-      assert.equal(invalidBody.hour.remaining, 30);
-      assert.equal(invalidBody.day.remaining, 60);
+      assert.equal(invalidBody.hour.remaining, 10);
+      assert.equal(invalidBody.day.remaining, 10);
 
       // 3. Submitting 4 valid domains decrements both hour and day remaining by exactly 4 and returns all 6 X-Quota-* headers
       const validScan = await app.inject({
@@ -409,11 +409,11 @@ describe('Live Quota Visibility (GET /api/quota & X-Quota-* Headers)', () => {
       });
 
       assert.equal(validScan.statusCode, 200);
-      assert.equal(validScan.headers['x-quota-hour-remaining'], '26');
-      assert.equal(validScan.headers['x-quota-hour-limit'], '30');
+      assert.equal(validScan.headers['x-quota-hour-remaining'], '6');
+      assert.equal(validScan.headers['x-quota-hour-limit'], '10');
       assert.ok(Number(validScan.headers['x-quota-hour-reset']) > 0);
-      assert.equal(validScan.headers['x-quota-day-remaining'], '56');
-      assert.equal(validScan.headers['x-quota-day-limit'], '60');
+      assert.equal(validScan.headers['x-quota-day-remaining'], '6');
+      assert.equal(validScan.headers['x-quota-day-limit'], '10');
       assert.ok(Number(validScan.headers['x-quota-day-reset']) > 0);
 
       // Verify CORS exposes all 6 X-Quota-* headers
@@ -429,7 +429,7 @@ describe('Live Quota Visibility (GET /api/quota & X-Quota-* Headers)', () => {
         assert.ok(exposed.includes(h), `Expected Access-Control-Expose-Headers to include ${h}, got: ${exposed}`);
       }
 
-      // Confirm GET /api/quota reflects 26/30 and 56/60
+      // Confirm GET /api/quota reflects 6/10 and 6/10
       const quotaAfterValid = await app.inject({
         method: 'GET',
         url: '/api/quota',
@@ -442,37 +442,12 @@ describe('Live Quota Visibility (GET /api/quota & X-Quota-* Headers)', () => {
         hour: { remaining: number; limit: number };
         day: { remaining: number; limit: number };
       };
-      assert.equal(afterBody.hour.remaining, 26);
-      assert.equal(afterBody.hour.limit, 30);
-      assert.equal(afterBody.day.remaining, 56);
-      assert.equal(afterBody.day.limit, 60);
+      assert.equal(afterBody.hour.remaining, 6);
+      assert.equal(afterBody.hour.limit, 10);
+      assert.equal(afterBody.day.remaining, 6);
+      assert.equal(afterBody.day.limit, 10);
 
-      // 4. Exhaust remaining hourly budget (26 left -> consume 10 + 10 + 6 = 26 -> 0 left) and verify 429 carries all 6 X-Quota-* headers
-      const tenDomains = Array.from({ length: 10 }, (_, i) => `d${i}.com`).join('\n');
-      assert.equal(
-        (
-          await app.inject({
-            method: 'POST',
-            url: '/api/v1/scan',
-            headers: { 'x-origin-secret': secret, 'cf-connecting-ip': ip },
-            payload: { domains: tenDomains },
-          })
-        ).statusCode,
-        200
-      );
-      assert.equal(
-        (
-          await app.inject({
-            method: 'POST',
-            url: '/api/v1/scan',
-            headers: { 'x-origin-secret': secret, 'cf-connecting-ip': ip },
-            payload: { domains: tenDomains },
-          })
-        ).statusCode,
-        200
-      );
-
-      // 6 left this hour -> requesting 7 domains must return 429 WITHOUT decrementing the 6 left
+      // 4. With 6 left today -> requesting 7 domains must return 429 WITHOUT decrementing the 6 left
       const overQuota = await app.inject({
         method: 'POST',
         url: '/api/v1/scan',
@@ -481,10 +456,10 @@ describe('Live Quota Visibility (GET /api/quota & X-Quota-* Headers)', () => {
       });
       assert.equal(overQuota.statusCode, 429);
       assert.equal(overQuota.headers['x-quota-hour-remaining'], '6');
-      assert.equal(overQuota.headers['x-quota-hour-limit'], '30');
+      assert.equal(overQuota.headers['x-quota-hour-limit'], '10');
       assert.ok(Number(overQuota.headers['x-quota-hour-reset']) > 0);
-      assert.equal(overQuota.headers['x-quota-day-remaining'], '36');
-      assert.equal(overQuota.headers['x-quota-day-limit'], '60');
+      assert.equal(overQuota.headers['x-quota-day-remaining'], '6');
+      assert.equal(overQuota.headers['x-quota-day-limit'], '10');
       assert.ok(Number(overQuota.headers['x-quota-day-reset']) > 0);
     } finally {
       await app.close();

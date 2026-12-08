@@ -352,7 +352,7 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
       });
     }
 
-    // 4. Dual-Key Weighted Sliding-Window Domain Budget (10/req, 30/hr IP, 60/day IP, 120/hr subnet)
+    // 4. Dual-Key Weighted Sliding-Window Domain Budget (10/req, 10/hr IP, 10/day IP, 30/hr subnet)
     const decision = quotaEngine.consume(ip, batch.valid.length);
     reply.header('X-RateLimit-Limit', String(decision.limit));
     reply.header('X-RateLimit-Remaining', String(decision.remaining));
