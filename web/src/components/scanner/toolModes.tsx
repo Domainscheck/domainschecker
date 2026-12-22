@@ -1,4 +1,6 @@
+import { useEffect, useRef, useState } from 'react';
 import {
+  ChevronDown,
   Compass,
   FileSearch,
   HeartPulse,
@@ -110,7 +112,8 @@ export function buildToolHref(target: ToolModeId, currentDomain?: string): strin
 }
 
 /**
- * Top-mounted Neo-Brutalist folder tabs rendered ABOVE the idle input bar.
+ * Top-mounted Neo-Brutalist folder tabs on desktop (`md+`),
+ * collapsing into a single-row dropdown switcher on mobile.
  */
 export function ToolModePills({
   activeMode,
@@ -119,39 +122,128 @@ export function ToolModePills({
   activeMode: ToolModeId;
   currentDomain?: string;
 }) {
+  const [open, setOpen] = useState(false);
+  const mobileRef = useRef<HTMLDivElement | null>(null);
+  const active = getToolModeConfig(activeMode);
+  const ActiveIcon = active.icon;
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      if (mobileRef.current && !mobileRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
   return (
-    <div
-      className="flex flex-wrap items-end gap-1"
-      role="navigation"
-      aria-label="Diagnostic tools"
-    >
-      {TOOL_MODES.map((mode) => {
-        const Icon = mode.icon;
-        const isActive = mode.id === activeMode;
-        if (isActive) {
+    <>
+      {/* Mobile single-row tool switcher + 2-column dropdown */}
+      <div
+        ref={mobileRef}
+        className="relative md:hidden"
+        role="navigation"
+        aria-label="Diagnostic tools"
+      >
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          aria-haspopup="true"
+          aria-label={`Active tool: ${active.label}. Switch tool`}
+          className="relative z-10 -mb-[2px] flex h-10 w-full cursor-pointer items-center justify-between border-2 border-b-0 border-[#111111] bg-[#F7F6F2] pr-3 text-left dark:border-[#353530] dark:bg-[#141412]"
+        >
+          <span className="inline-flex h-full items-center gap-1.5 border-r-2 border-[#111111] bg-[#B7F52A] px-3 font-mono text-xs font-bold text-[#111111] dark:border-[#B7F52A]">
+            <ActiveIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>{active.label}</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-[#52524E] dark:text-[#9B9A92]">
+            <span>Switch tool</span>
+            <ChevronDown
+              className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
+              aria-hidden="true"
+            />
+          </span>
+        </button>
+
+        {open && (
+          <div className="absolute left-0 right-0 top-full z-30 mt-1 border-2 border-[#111111] bg-white p-2 shadow-[4px_4px_0px_#111111] dark:border-[#353530] dark:bg-[#1A1A18] dark:shadow-[4px_4px_0px_#000000]">
+            <div className="grid grid-cols-2 gap-1.5">
+              {TOOL_MODES.map((mode) => {
+                const Icon = mode.icon;
+                const isActive = mode.id === activeMode;
+                if (isActive) {
+                  return (
+                    <span
+                      key={mode.id}
+                      aria-current="page"
+                      className="inline-flex h-10 items-center gap-2 border-2 border-[#111111] bg-[#B7F52A] px-3 font-mono text-xs font-bold text-[#111111] dark:border-[#B7F52A]"
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{mode.label}</span>
+                    </span>
+                  );
+                }
+                return (
+                  <a
+                    key={mode.id}
+                    href={buildToolHref(mode.id, currentDomain)}
+                    onClick={() => setOpen(false)}
+                    className="inline-flex h-10 items-center gap-2 border-2 border-[#111111]/20 bg-[#F7F6F2] px-3 font-mono text-xs font-medium text-[#111111] transition-colors hover:border-[#111111] hover:bg-white dark:border-[#353530] dark:bg-[#232320] dark:text-[#E5E4DE] dark:hover:border-[#B7F52A] dark:hover:text-[#F5F4EF]"
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{mode.label}</span>
+                  </a>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Desktop single-row top-mounted folder tabs */}
+      <div
+        className="hidden items-end gap-1 md:flex"
+        role="navigation"
+        aria-label="Diagnostic tools"
+      >
+        {TOOL_MODES.map((mode) => {
+          const Icon = mode.icon;
+          const isActive = mode.id === activeMode;
+          if (isActive) {
+            return (
+              <span
+                key={mode.id}
+                aria-current="page"
+                className="relative z-10 -mb-[2px] inline-flex h-9 shrink-0 items-center gap-1.5 border-2 border-b-0 border-[#111111] bg-[#B7F52A] px-3 font-mono text-xs font-bold text-[#111111] dark:border-[#B7F52A]"
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{mode.label}</span>
+              </span>
+            );
+          }
           return (
-            <span
+            <a
               key={mode.id}
-              aria-current="page"
-              className="relative z-10 -mb-[2px] inline-flex h-9 shrink-0 items-center gap-1.5 border-2 border-b-0 border-[#111111] bg-[#B7F52A] px-3 font-mono text-xs font-bold text-[#111111] dark:border-[#B7F52A]"
+              href={buildToolHref(mode.id, currentDomain)}
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 border-2 border-b-0 border-[#111111]/20 bg-[#F7F6F2] px-2.5 font-mono text-xs font-medium text-[#2A2A28] transition-colors hover:border-[#111111] hover:bg-white hover:text-[#111111] dark:border-[#353530] dark:bg-[#141412] dark:text-[#9B9A92] dark:hover:border-[#B7F52A] dark:hover:bg-[#1A1A18] dark:hover:text-[#F5F4EF]"
             >
               <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>{mode.label}</span>
-            </span>
+            </a>
           );
-        }
-        return (
-          <a
-            key={mode.id}
-            href={buildToolHref(mode.id, currentDomain)}
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 border-2 border-b-0 border-[#111111]/20 bg-[#F7F6F2] px-2.5 font-mono text-xs font-medium text-[#2A2A28] transition-colors hover:border-[#111111] hover:bg-white hover:text-[#111111] dark:border-[#353530] dark:bg-[#141412] dark:text-[#9B9A92] dark:hover:border-[#B7F52A] dark:hover:bg-[#1A1A18] dark:hover:text-[#F5F4EF]"
-          >
-            <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>{mode.label}</span>
-          </a>
-        );
-      })}
-    </div>
+        })}
+      </div>
+    </>
   );
 }
 

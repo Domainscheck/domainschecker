@@ -39,10 +39,10 @@ const isMonitoringActive = activePath === '/domain-monitoring';
       transition:animate="none"
       class="sticky top-0 z-40 border-b-2 border-[#111111] bg-[#F7F6F2] dark:border-[#353530] dark:bg-[#141412]"
     >
-      <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-2.5 sm:px-6">
+      <div class="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2 sm:gap-4 sm:px-6 sm:py-2.5">
         <a
           href="/"
-          class="group inline-flex shrink-0 items-center gap-2.5"
+          class="group inline-flex shrink-0 items-center gap-2 sm:gap-2.5"
           aria-label="domainschecker.net Home"
         >
           <img
@@ -50,20 +50,20 @@ const isMonitoringActive = activePath === '/domain-monitoring';
             alt="domainschecker.net logo"
             width="38"
             height="38"
-            class="h-9 w-9 shrink-0 transition-transform duration-150 group-hover:-translate-y-0.5 sm:h-10 sm:w-10"
+            class="h-8 w-8 shrink-0 transition-transform duration-150 group-hover:-translate-y-0.5 sm:h-10 sm:w-10"
           />
           <span class="flex flex-col leading-none">
-            <span class="font-display text-base font-bold tracking-tight text-[#111111] sm:text-lg">
+            <span class="font-display text-sm font-bold tracking-tight text-[#111111] sm:text-lg">
               domainschecker<span class="text-[#52524E]">.net</span>
             </span>
-            <span class="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-[#52524E]">
+            <span class="mt-0.5 hidden font-mono text-[10px] uppercase tracking-wider text-[#52524E] sm:block">
               DOMAIN DIAGNOSTICS
             </span>
           </span>
         </a>
 
         <!-- Minimal Top Nav + Theme Toggle -->
-        <div class="flex items-center gap-2.5">
+        <div class="flex items-center gap-1.5 sm:gap-2.5">
           <nav aria-label="Primary navigation" class="hidden items-center gap-3 sm:flex">
             <a
               href="/guides"
@@ -100,7 +100,7 @@ const isMonitoringActive = activePath === '/domain-monitoring';
             aria-controls="dc-saved-drawer"
             aria-expanded="false"
             title="Saved domains"
-            class="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 border-2 border-[#111111] bg-white px-2.5 font-mono text-xs font-semibold leading-none text-[#111111] shadow-[2px_2px_0px_#111111] transition-all duration-150 hover:bg-[#B7F52A] active:translate-x-[1px] active:translate-y-[1px] dark:border-[#353530] dark:bg-[#1A1A18] dark:text-[#E5E4DE] dark:shadow-[2px_2px_0px_#000000] dark:hover:border-[#B7F52A] dark:hover:bg-[#232320] dark:hover:text-[#B7F52A]"
+            class="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 border-2 border-[#111111] bg-white px-2 font-mono text-xs font-semibold leading-none text-[#111111] shadow-[2px_2px_0px_#111111] transition-all duration-150 hover:bg-[#B7F52A] active:translate-x-[1px] active:translate-y-[1px] sm:px-2.5 dark:border-[#353530] dark:bg-[#1A1A18] dark:text-[#E5E4DE] dark:shadow-[2px_2px_0px_#000000] dark:hover:border-[#B7F52A] dark:hover:bg-[#232320] dark:hover:text-[#B7F52A]"
           >
             <svg
               id="dc-saved-icon"
@@ -170,10 +170,11 @@ const isMonitoringActive = activePath === '/domain-monitoring';
           <!-- Zero-JS Mobile Menu (<details>) -->
           <details class="relative sm:hidden">
             <summary
-              class="inline-flex h-9 cursor-pointer list-none items-center justify-center gap-1.5 border-2 border-[#111111] bg-white px-3 font-mono text-xs font-semibold uppercase leading-none text-[#111111] shadow-[2px_2px_0px_#111111] transition-colors hover:bg-[#F7F6F2] dark:border-[#353530] dark:bg-[#1A1A18] dark:text-[#F5F4EF] dark:shadow-[2px_2px_0px_#000000] dark:hover:border-[#B7F52A]"
+              aria-label="Open menu"
+              class="inline-flex h-9 w-9 cursor-pointer list-none items-center justify-center border-2 border-[#111111] bg-white text-[#111111] shadow-[2px_2px_0px_#111111] transition-colors hover:bg-[#F7F6F2] dark:border-[#353530] dark:bg-[#1A1A18] dark:text-[#F5F4EF] dark:shadow-[2px_2px_0px_#000000] dark:hover:border-[#B7F52A]"
             >
               <svg
-                class="h-3.5 w-3.5 shrink-0"
+                class="h-4 w-4 shrink-0"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
@@ -185,7 +186,7 @@ const isMonitoringActive = activePath === '/domain-monitoring';
                 <path d="M4 12h16" />
                 <path d="M4 17h16" />
               </svg>
-              <span>MENU</span>
+              <span class="sr-only">MENU</span>
             </summary>
             <div
               class="absolute right-0 mt-2 w-64 border-2 border-[#111111] bg-white p-2.5 shadow-[4px_4px_0px_#111111] dark:border-[#353530] dark:bg-[#1A1A18] dark:shadow-[4px_4px_0px_#000000]"
