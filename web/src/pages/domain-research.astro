@@ -1,0 +1,137 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import DomainResearchView from '../components/scanner/DomainResearchView';
+import StaticKnowledgeSection, {
+  type KnowledgeSection,
+  type RfcTableRow,
+} from '../components/StaticKnowledgeSection.astro';
+import type { FaqEntry } from '../components/SEOHead.astro';
+
+const sections: KnowledgeSection[] = [
+  {
+    heading: 'What Domain Research Checks in One View',
+    body: 'Before you buy a domain, launch a brand, or audit a competitor website, you need more than a yes or no availability badge. Domain Research pulls together live homepage metadata, registration dates, DNSSEC and mail host details, Archive Timeline history, Past Snapshots, safety checks, and alternative domain ideas in a single page.',
+    bullets: [
+      'Live preview card shows the real homepage title, description, favicon, and social preview image when a website responds.',
+      'Name quality score rates length, pronunciation, extension strength, and safety hygiene. It is not a market price appraisal.',
+      'Alternative names and sibling extensions are checked live so you can see open options immediately.',
+    ],
+  },
+  {
+    heading: 'How to Read Registration Dates and Archive History',
+    body: 'An older registration date combined with clean Past Snapshots tells you a domain has been held continuously. If a domain looks available now but shows past captures, open Past Snapshots and run a Google site: search before registering it.',
+    bullets: [
+      'Check if DNSSEC is signed and confirm which mail host and nameservers handle the domain.',
+      'Verify hidden or redacted registration dates directly at a registrar when a registry restricts public records.',
+      'Use Health Check when you want full SSL certificate chains, SPF/DMARC validation, and HTTP redirect traces.',
+    ],
+  },
+];
+
+const tableRows: RfcTableRow[] = [
+  {
+    code: 'Live Website Preview',
+    severity: 'PASS',
+    rfc: 'HTTP / OG',
+    meaning: 'The domain responded with HTML metadata such as title, description, or social image.',
+    fix: 'Use the Google, X, and LinkedIn tabs to see how the homepage reads across platforms.',
+  },
+  {
+    code: 'No Live Website',
+    severity: 'UNAVAILABLE',
+    rfc: 'HTTP',
+    meaning: 'The domain did not respond with a web page (common for available or email-only domains).',
+    fix: 'Check availability and Past Snapshots before registering.',
+  },
+  {
+    code: 'Name Score',
+    severity: 'PASS',
+    rfc: 'Structure',
+    meaning: 'Scores length, readability, extension, and safety hygiene from 0 to 100.',
+    fix: 'Treat this as a naming hygiene guide, not a dollar valuation.',
+  },
+  {
+    code: 'DNSSEC Signed',
+    severity: 'PASS',
+    rfc: 'DNS',
+    meaning: 'The domain publishes a DS record to help verify DNS answers against tampering.',
+    fix: 'No action needed.',
+  },
+  {
+    code: 'Past Site Found',
+    severity: 'WARN',
+    rfc: 'Archive',
+    meaning: 'Past Snapshots holds archived captures from earlier years.',
+    fix: 'Open Past Snapshots and inspect old pages for spam or topic switches before buying.',
+  },
+  {
+    code: 'Flagged on Safety List',
+    severity: 'FAIL',
+    rfc: 'Safety',
+    meaning: 'The domain appears on a public malware or phishing warning list.',
+    fix: 'Avoid registering or linking to this domain until you confirm why it was flagged.',
+  },
+];
+
+const faqs: FaqEntry[] = [
+  {
+    question: 'Is the domain name score a dollar appraisal?',
+    answer:
+      'No. It measures structural factors like length, pronunciation, extension, and safety list status. It does not predict resale value or auction prices.',
+  },
+  {
+    question: 'Where does the website preview come from?',
+    answer:
+      'It fetches live Open Graph and HTML head tags directly from the domain homepage. If no website responds or access is blocked, it reports that honestly instead of showing a placeholder screenshot.',
+  },
+  {
+    question: 'Are alternative domain names checked live?',
+    answer:
+      'Yes. Both the suggested prefix/suffix alternatives and sibling extensions are checked live against registry and DNS records so available options appear first.',
+  },
+  {
+    question: 'What is the difference between Domain Research and Health Check?',
+    answer:
+      'Domain Research focuses on inspecting one domain as a brand asset (preview, history, registration, alternatives, and score). Health Check runs full technical diagnostics for SSL, SPF/DMARC, redirects, and bulk lists up to 10 domains.',
+  },
+];
+---
+
+<BaseLayout
+  activePath="/domain-research"
+  title="Domain Research: Preview & History | domainschecker.net"
+  description="Inspect any domain with live site previews, registration dates, archive timeline, past snapshots, name quality scores, DNSSEC, and open alternatives."
+  canonicalPath="/domain-research"
+  appName="domainschecker.net Domain Research"
+  faqs={faqs}
+  breadcrumbs={[
+    { name: 'Home', path: '/' },
+    { name: 'Domain Research', path: '/domain-research' },
+  ]}
+>
+  <section
+    id="dc-hero-shell"
+    data-active-search="false"
+    class="mx-auto flex min-h-[calc(100svh-10rem)] max-w-6xl flex-col justify-center py-8 sm:py-12"
+  >
+    <div id="dc-hero-intro" class="mb-8 text-center">
+      <h1 class="text-5xl leading-[0.98] tracking-[-0.04em] sm:text-7xl lg:text-[5rem]">
+        Domain Research
+      </h1>
+      <p class="mx-auto mt-4 max-w-xl text-balance text-base leading-relaxed text-[#2A2A28] sm:text-lg">
+        See who owns a domain, what is live on it today, how old it is, and what close names are still open.
+      </p>
+    </div>
+
+    <DomainResearchView client:load />
+  </section>
+
+  <StaticKnowledgeSection
+    activePath="/domain-research"
+    sections={sections}
+    tableTitle="Domain Research Signals Explained"
+    tableIntro="What each section on the research page measures and how to act on it."
+    tableRows={tableRows}
+    faqs={faqs}
+  />
+</BaseLayout>

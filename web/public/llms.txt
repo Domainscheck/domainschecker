@@ -1,30 +1,38 @@
 # domainschecker.net
 
-> Free bulk domain health checker for agencies, developers, and website owners. Audit up to 10 domains per run free across DNS/MX readiness, mail-server IP blacklists (SpamCop, Barracuda, PSBL, UCEPROTECT), SPF/DMARC, SSL certificates, HTTP security headers (HSTS, CSP, X-Frame-Options, X-Content-Type-Options), domain renewal dates, and HTTP to HTTPS redirects, with 1-click PDF Audit Reports and CSV export.
+> Free domain availability and history checker. Check if a domain is available across .com, .io, .ai, .co, .net, and .org, inspect Wayback Machine history, and check URLhaus and OpenPhish safety lists before buying. Also includes free DNS, MX, SPF/DMARC, SSL, reverse DNS, and redirect diagnostic tools.
 
 ## Free Web Tools
-- https://domainschecker.net/ : Bulk Domain Health Checker & Client Audit (free up to 10 domains/run, PDF Audit Report, CSV export)
-- https://domainschecker.net/bulk-dns-checker : Bulk DNS Checker, MX Readiness & Bulk MX Lookup
-- https://domainschecker.net/bulk-ssl-checker : Bulk SSL Certificate Chain & TLS Cipher Checker
-- https://domainschecker.net/bulk-spf-dmarc-checker : Bulk SPF 10-Lookup Validator, DMARC Syntax & Mail Blacklist Checker
-- https://domainschecker.net/reverse-dns-lookup : Bulk Reverse DNS (rDNS) & PTR Record Lookup
-- https://domainschecker.net/domain-redirect-checker : Domain Redirect & HTTP to HTTPS Chain Checker
-- https://domainschecker.net/mxtoolbox-alternative : domainschecker.net vs MXToolbox — 2026 feature, free limit, and pricing comparison guide
-- https://domainschecker.net/domain-monitoring : Automated Monitoring & Agency Plans (Starter $9/mo for 25 domains + 90-day Diff Alerts; Agency $29/mo for 150 domains + White-Label PDFs & Client Folders)
+- https://domainschecker.net/ : Domain Availability and History Checker (RDAP, DNS, Wayback Machine, malware lists)
+- https://domainschecker.net/domain-research : Domain Research Dossier (live site preview, registration timeline, Wayback archive, name score, alternatives, DNSSEC)
+- https://domainschecker.net/domain-health-checker : Bulk Domain Health Checker (free up to 10 domains/run, PDF Audit Report, CSV export)
+- https://domainschecker.net/bulk-dns-checker : Bulk DNS Checker, MX Readiness, and Bulk MX Lookup
+- https://domainschecker.net/bulk-ssl-checker : Bulk SSL Certificate Chain and TLS Cipher Checker
+- https://domainschecker.net/bulk-spf-dmarc-checker : Bulk SPF 10-Lookup Validator, DMARC Syntax, and Mail Blacklist Checker
+- https://domainschecker.net/reverse-dns-lookup : Bulk Reverse DNS (rDNS) and PTR Record Lookup
+- https://domainschecker.net/domain-redirect-checker : Domain Redirect and HTTP to HTTPS Chain Checker
+- https://domainschecker.net/mxtoolbox-alternative : domainschecker.net vs MXToolbox feature, free limit, and pricing comparison
+- https://domainschecker.net/domain-monitoring : Automated Monitoring and Agency Plans (Starter $9/mo for 25 domains; Agency $29/mo for 150 domains)
 
 ## Troubleshooting Guides
 - https://domainschecker.net/guides : Website Health and Troubleshooting Guides hub
 - https://domainschecker.net/guides/fix-spf-too-many-dns-lookups : How to Fix SPF Too Many DNS Lookups (10-Lookup Limit Guide)
 - https://domainschecker.net/guides/dmarc-policy-guide : DMARC Explained: p=none vs p=quarantine vs p=reject
-- https://domainschecker.net/guides/fix-ssl-certificate-errors : How to Fix Common SSL Certificate Errors (Expired, Mismatch & Chain)
-- https://domainschecker.net/guides/fix-too-many-redirects : How to Fix ERR_TOO_MANY_REDIRECTS on WordPress & Cloudflare
+- https://domainschecker.net/guides/fix-ssl-certificate-errors : How to Fix Common SSL Certificate Errors (Expired, Mismatch, and Chain)
+- https://domainschecker.net/guides/fix-too-many-redirects : How to Fix ERR_TOO_MANY_REDIRECTS on WordPress and Cloudflare
 
 ## Site Information
 - https://domainschecker.net/about : About domainschecker.net and verification standards
 - https://domainschecker.net/privacy : Privacy Policy
 - https://domainschecker.net/contact : Contact and support
 
-## Public Check Endpoint
-- Single-domain JSON check:
+## Public Check Endpoints
+- Availability and history check:
+  `GET https://domainschecker.net/api/v1/availability?query=example.com`
+  Returns availability (RDAP + DNS), Wayback Machine archive summary, and URLhaus/OpenPhish safety status.
+- Domain research dossier:
+  `GET https://domainschecker.net/api/v1/research?domain=example.com`
+  Returns live website preview metadata, structural name score, registration and DNSSEC summary, Wayback archive, verified alternative names, and sibling extension checks.
+- Full technical health check:
   `GET https://domainschecker.net/api/v1/check?domain=example.com`
   Returns live results across all 6 health checks (DNS/PTR/FCrDNS, SPF/DMARC/DKIM/BIMI, SSL/TLS, security headers/CAA/DNSSEC, domain expiry, and HTTP redirects).

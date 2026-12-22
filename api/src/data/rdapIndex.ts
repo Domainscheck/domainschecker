@@ -22,7 +22,6 @@ const SEED_RDAP_MAP: ReadonlyArray<readonly [string, string]> = [
   ['app', 'https://pubapi.registry.google/rdap/'],
   ['page', 'https://pubapi.registry.google/rdap/'],
   ['cloud', 'https://rdap.registry.cloud/rdap/'],
-  ['co', 'https://rdap.registry.co/rdap/'],
   ['xyz', 'https://rdap.centralnic.com/xyz/'],
   ['tech', 'https://rdap.centralnic.com/tech/'],
   ['uk', 'https://rdap.nominet.uk/uk/'],

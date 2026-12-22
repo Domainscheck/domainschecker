@@ -13,17 +13,17 @@ export const ScopeNoticeCallout = memo(function ScopeNoticeCallout({
   return (
     <div
       role="note"
-      className="mt-5 flex items-start gap-3 border-2 border-[#111111]/45 border-l-4 border-l-[#111111] bg-[#F7F6F2] px-4 py-3 text-xs leading-relaxed text-[#2A2A28] dark:border-[#353D4F] dark:border-l-[#FF8E4D] dark:bg-[#191D27] dark:text-[#E2E8F0]"
+      className="mt-5 flex items-start gap-3 border-2 border-[#111111]/45 border-l-4 border-l-[#111111] bg-[#F7F6F2] px-4 py-3 text-xs leading-relaxed text-[#2A2A28] dark:border-[#4A4A43] dark:border-l-[#B7F52A] dark:bg-[#232320] dark:text-[#F5F4EF]"
     >
       <Info
-        className="mt-0.5 h-4 w-4 shrink-0 text-[#111111] dark:text-[#FF8E4D]"
+        className="mt-0.5 h-4 w-4 shrink-0 text-[#111111] dark:text-[#B7F52A]"
         aria-hidden="true"
       />
       <div className="min-w-0">
-        <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#111111] dark:text-[#F8FAFC]">
+        <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#111111] dark:text-[#F5F4EF]">
           {title}
         </div>
-        <p className="mt-1 text-xs leading-relaxed text-[#2A2A28] dark:text-[#CBD5E1]">
+        <p className="mt-1 text-xs leading-relaxed text-[#2A2A28] dark:text-[#D6D5CE]">
           {children}
         </p>
       </div>
@@ -50,14 +50,14 @@ export const FixRecordBlock = memo(function FixRecordBlock({
   }
 
   return (
-    <div className="mt-2.5 border-2 border-[#111111] bg-[#111111] text-[#F7F6F2] dark:border-[#2C3240] dark:bg-[#0B0D12]">
+    <div className="mt-2.5 border-2 border-[#111111] bg-[#111111] text-[#F7F6F2] dark:border-[#353530] dark:bg-[#141412]">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/12 px-3 py-2">
         <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-wider">
           <span className="font-bold text-[#B7F52A]">{fixRecord.type}</span>
           <span className="text-[#E5E5E0]/75">HOST: {fixRecord.host}</span>
           {fixRecord.isTemplate && (
             <span className="border border-[#FFD026]/70 bg-[#FFD026]/15 px-1.5 py-0.5 font-bold text-[#FFD026]">
-              TEMPLATE — CUSTOMIZE
+              TEMPLATE: CUSTOMIZE
             </span>
           )}
         </div>
@@ -65,7 +65,7 @@ export const FixRecordBlock = memo(function FixRecordBlock({
           type="button"
           onClick={() => void handleCopy()}
           aria-label={`Copy ${fixRecord.type} fix value for ${fixRecord.host}`}
-          className="inline-flex h-7 cursor-pointer items-center gap-1.5 border border-white/25 bg-white/5 px-2.5 font-mono text-[10px] font-bold uppercase text-white transition-colors hover:border-[#B7F52A] hover:text-[#B7F52A] dark:hover:border-[#FF7A2F] dark:hover:text-[#FF8E4D]"
+          className="inline-flex h-7 cursor-pointer items-center gap-1.5 border border-white/25 bg-white/5 px-2.5 font-mono text-[10px] font-bold uppercase text-white transition-colors hover:border-[#B7F52A] hover:text-[#B7F52A] dark:hover:border-[#B7F52A] dark:hover:text-[#B7F52A]"
         >
           {copied ? (
             <>
@@ -80,11 +80,11 @@ export const FixRecordBlock = memo(function FixRecordBlock({
           )}
         </button>
       </div>
-      <pre className="overflow-x-auto px-3 py-2.5 font-mono text-xs leading-relaxed text-[#F3F5F8]">
+      <pre className="overflow-x-auto px-3 py-2.5 font-mono text-xs leading-relaxed text-[#F5F4EF]">
         <code>{fixRecord.value}</code>
       </pre>
       {fixRecord.note && (
-        <div className="border-t border-white/10 px-3 py-2 font-mono text-[11px] leading-snug text-[#CBD5E1]">
+        <div className="border-t border-white/10 px-3 py-2 font-mono text-[11px] leading-snug text-[#D6D5CE]">
           {fixRecord.note}
         </div>
       )}

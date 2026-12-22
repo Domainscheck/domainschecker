@@ -94,7 +94,7 @@ export const WaitlistBar = memo(function WaitlistBar({
   return (
     <div
       id="pricing-waitlist"
-      className={`border-2 border-[#111111] bg-[#111111] text-[#F7F6F2] shadow-[4px_4px_0px_#111111] dark:border-[#2C3240] dark:bg-[#0D0F14] dark:shadow-[4px_4px_0px_#000000] ${
+      className={`border-2 border-[#111111] bg-[#111111] text-[#F7F6F2] shadow-[4px_4px_0px_#111111] dark:border-[#353530] dark:bg-[#141412] dark:shadow-[4px_4px_0px_#000000] ${
         compact ? 'p-4 sm:p-5' : 'p-5 sm:p-6'
       }`}
     >
@@ -150,7 +150,7 @@ export const WaitlistBar = memo(function WaitlistBar({
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@agency.com"
             required
-            className="h-10 w-full border-2 border-[#B7F52A] bg-white px-3 font-mono text-xs text-[#111111] placeholder:text-[#52524E] dark:border-[#2C3240] dark:bg-[#13161D] dark:text-[#F3F5F8] dark:focus:border-[#FF7A2F] sm:w-56"
+            className="h-10 w-full border-2 border-[#B7F52A] bg-white px-3 font-mono text-xs text-[#111111] placeholder:text-[#52524E] dark:border-[#353530] dark:bg-[#1A1A18] dark:text-[#F5F4EF] dark:focus:border-[#B7F52A] sm:w-56"
           />
           <button
             type="submit"

@@ -11,7 +11,11 @@
 /redirect /domain-redirect-checker 301
 /redirects /domain-redirect-checker 301
 /monitoring /domain-monitoring 301
+/health /domain-health-checker 301
+/research /domain-research 301
 /blog /guides 301
+/domain-research/ /domain-research 301
+/domain-health-checker/ /domain-health-checker 301
 /bulk-dns-checker/ /bulk-dns-checker 301
 /bulk-ssl-checker/ /bulk-ssl-checker 301
 /bulk-spf-dmarc-checker/ /bulk-spf-dmarc-checker 301

@@ -21,6 +21,22 @@ import {
   type QuotaSnapshot,
 } from './middleware/rateLimiter.js';
 import {
+  areAllAvailabilityDomainsCached,
+  isAvailabilityGroupId,
+  isHistoryCached,
+  lookupDomainHistory,
+  parseAvailabilityQuery,
+  runAvailabilitySearch,
+  streamAvailabilitySearch,
+  type AvailabilityStreamEvent,
+} from './checks/availability.js';
+import {
+  isResearchCached,
+  normalizeResearchQuery,
+  runDomainResearch,
+} from './checks/research.js';
+import { SlidingWindowRateLimiter } from './dsa/rateLimiter.js';
+import {
   domainCache,
   domainSingleflight,
   globalDomainSemaphore,
@@ -154,6 +170,10 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
 
   const quotaEngine = new DomainQuotaEngine(options?.quotaConfig);
   const ipLock = new IpConcurrencyLock();
+  const availabilityLimiter = new SlidingWindowRateLimiter({
+    limit: 60,
+    windowMs: 15 * 60 * 1000,
+  });
 
   app.get('/health', async () => {
     const mem = process.memoryUsage();
@@ -208,6 +228,231 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
 
   app.get('/api/quota', handleQuotaPeek);
   app.get('/api/v1/quota', handleQuotaPeek);
+
+  const handleAvailability = async (
+    request: FastifyRequest<{ Querystring: { query?: string; domain?: string; stream?: string; group?: string } }>,
+    reply: FastifyReply
+  ) => {
+    const ip = extractClientIp(request, isProduction);
+    if (!ip) {
+      return reply.code(403).send({
+        error: 'MISSING_CLIENT_IP',
+        message: 'Forbidden.',
+      });
+    }
+
+    const rawQuery = request.query.query ?? request.query.domain;
+    if (typeof rawQuery !== 'string' || !rawQuery.trim()) {
+      return reply.code(400).send({
+        error: 'MISSING_QUERY',
+        message: 'Enter a brand name (like acme) or domain (like acme.com).',
+      });
+    }
+
+    const rawGroup = request.query.group?.trim().toLowerCase();
+    if (rawGroup && !isAvailabilityGroupId(rawGroup)) {
+      return reply.code(400).send({
+        error: 'INVALID_GROUP',
+        message: 'Invalid extension group. Use popular, business, tech, shop, or creative.',
+      });
+    }
+    const group = rawGroup && isAvailabilityGroupId(rawGroup) ? rawGroup : 'popular';
+
+    const parsed = parseAvailabilityQuery(rawQuery, group);
+    if (
+      !parsed.ok ||
+      !parsed.mode ||
+      !parsed.normalizedQuery ||
+      !parsed.primaryDomain ||
+      !parsed.domains
+    ) {
+      return reply.code(400).send({
+        error: 'INVALID_QUERY',
+        message: parsed.reason ?? 'Enter a valid brand name or domain.',
+      });
+    }
+
+    // Dedicated instant-search limiter (cache hits free; never blocked by ipLock)
+    const allCached = areAllAvailabilityDomainsCached(parsed.domains);
+    if (!allCached) {
+      const rl = availabilityLimiter.consume(ip);
+      reply.header('X-RateLimit-Limit', String(rl.limit));
+      reply.header('X-RateLimit-Remaining', String(rl.remaining));
+      if (!rl.allowed) {
+        reply.header('Retry-After', String(rl.retryAfterSec));
+        return reply.code(429).send({
+          error: 'RATE_LIMITED',
+          message: `Too many searches. Try again in ${rl.retryAfterSec} seconds.`,
+          retryAfterSec: rl.retryAfterSec,
+        });
+      }
+    }
+
+    const accept = typeof request.headers.accept === 'string' ? request.headers.accept : '';
+    const wantsStream = accept.includes('application/x-ndjson') || request.query.stream === '1';
+    const searchInput = {
+      mode: parsed.mode,
+      normalizedQuery: parsed.normalizedQuery,
+      primaryDomain: parsed.primaryDomain,
+      domains: parsed.domains,
+    };
+
+    if (wantsStream) {
+      const stream = new PassThrough();
+      const writeEvent = (event: AvailabilityStreamEvent): void => {
+        if (!stream.destroyed) {
+          stream.write(`${JSON.stringify(event)}\n`);
+        }
+      };
+
+      reply
+        .code(200)
+        .header('Content-Type', 'application/x-ndjson; charset=utf-8')
+        .header('Cache-Control', 'no-store, no-transform')
+        .header('X-Content-Type-Options', 'nosniff');
+
+      void (async () => {
+        try {
+          await streamAvailabilitySearch(searchInput, writeEvent, {
+            skipPrimaryHistory: true,
+          });
+        } finally {
+          if (!stream.destroyed) {
+            stream.end();
+          }
+        }
+      })();
+
+      return reply.send(stream);
+    }
+
+    const result = await runAvailabilitySearch(searchInput, {
+      skipPrimaryHistory: true,
+    });
+    reply.header('Cache-Control', 'public, max-age=60');
+    return result;
+  };
+
+  app.get<{ Querystring: { query?: string; domain?: string; stream?: string; group?: string } }>(
+    '/api/v1/availability',
+    handleAvailability
+  );
+  app.get<{ Querystring: { query?: string; domain?: string; stream?: string; group?: string } }>(
+    '/api/availability',
+    handleAvailability
+  );
+
+  const handleAvailabilityHistory = async (
+    request: FastifyRequest<{ Querystring: { domain?: string } }>,
+    reply: FastifyReply
+  ) => {
+    const ip = extractClientIp(request, isProduction);
+    if (!ip) {
+      return reply.code(403).send({
+        error: 'MISSING_CLIENT_IP',
+        message: 'Forbidden.',
+      });
+    }
+
+    const rawDomain = request.query.domain;
+    if (typeof rawDomain !== 'string' || !rawDomain.trim()) {
+      return reply.code(400).send({
+        error: 'MISSING_DOMAIN',
+        message: 'Query parameter ?domain=example.com is required.',
+      });
+    }
+
+    const sanitized = sanitizeDomain(rawDomain);
+    if (!sanitized.ok || !sanitized.domain) {
+      return reply.code(400).send({
+        error: 'INVALID_DOMAIN',
+        message: sanitized.reason ?? 'Invalid domain name.',
+      });
+    }
+
+    if (!isHistoryCached(sanitized.domain)) {
+      const rl = availabilityLimiter.consume(ip);
+      reply.header('X-RateLimit-Limit', String(rl.limit));
+      reply.header('X-RateLimit-Remaining', String(rl.remaining));
+      if (!rl.allowed) {
+        reply.header('Retry-After', String(rl.retryAfterSec));
+        return reply.code(429).send({
+          error: 'RATE_LIMITED',
+          message: `Too many history lookups. Try again in ${rl.retryAfterSec} seconds.`,
+          retryAfterSec: rl.retryAfterSec,
+        });
+      }
+    }
+
+    const result = await lookupDomainHistory(sanitized.domain);
+    reply.header('Cache-Control', result.history.status === 'unavailable' ? 'no-store' : 'public, max-age=300');
+    return result;
+  };
+
+  app.get<{ Querystring: { domain?: string } }>(
+    '/api/v1/availability/history',
+    handleAvailabilityHistory
+  );
+  app.get<{ Querystring: { domain?: string } }>(
+    '/api/availability/history',
+    handleAvailabilityHistory
+  );
+
+  const handleResearch = async (
+    request: FastifyRequest<{ Querystring: { domain?: string; query?: string } }>,
+    reply: FastifyReply
+  ) => {
+    const ip = extractClientIp(request, isProduction);
+    if (!ip) {
+      return reply.code(403).send({
+        error: 'MISSING_CLIENT_IP',
+        message: 'Forbidden.',
+      });
+    }
+
+    const raw = request.query.domain ?? request.query.query;
+    if (typeof raw !== 'string' || !raw.trim()) {
+      return reply.code(400).send({
+        error: 'MISSING_DOMAIN',
+        message: 'Query parameter ?domain=example.com is required.',
+      });
+    }
+
+    const normalized = normalizeResearchQuery(raw);
+    if (!normalized.ok || !normalized.domain) {
+      return reply.code(400).send({
+        error: 'INVALID_DOMAIN',
+        message: normalized.reason ?? 'Invalid domain name.',
+      });
+    }
+
+    if (!isResearchCached(normalized.domain)) {
+      const rl = availabilityLimiter.consume(ip);
+      reply.header('X-RateLimit-Limit', String(rl.limit));
+      reply.header('X-RateLimit-Remaining', String(rl.remaining));
+      if (!rl.allowed) {
+        reply.header('Retry-After', String(rl.retryAfterSec));
+        return reply.code(429).send({
+          error: 'RATE_LIMITED',
+          message: `Too many research lookups. Try again in ${rl.retryAfterSec} seconds.`,
+          retryAfterSec: rl.retryAfterSec,
+        });
+      }
+    }
+
+    const result = await runDomainResearch(normalized.domain);
+    reply.header('Cache-Control', 'public, max-age=120');
+    return result;
+  };
+
+  app.get<{ Querystring: { domain?: string; query?: string } }>(
+    '/api/v1/research',
+    handleResearch
+  );
+  app.get<{ Querystring: { domain?: string; query?: string } }>(
+    '/api/research',
+    handleResearch
+  );
 
   app.get<{ Querystring: { domain?: string; dkimSelector?: string } }>(
     '/api/v1/check',

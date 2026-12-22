@@ -1,0 +1,137 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import BulkScanner from '../components/scanner/BulkScanner';
+import StaticKnowledgeSection, {
+  type KnowledgeSection,
+  type RfcTableRow,
+} from '../components/StaticKnowledgeSection.astro';
+import type { FaqEntry } from '../components/SEOHead.astro';
+
+const sections: KnowledgeSection[] = [
+  {
+    heading: 'Why Run a Website and Domain Health Check?',
+    body: 'Website problems often happen in the background until a visitor complains. An SSL certificate expires and triggers a browser warning, an extra email tool pushes your SPF record over 10 lookups and sends invoices to spam, or a redirect error stops pages from loading. Checking your domain catches these problems early.',
+    bullets: [
+      'Website Connection (DNS and Mail): confirms your domain points to a server and identifies email hosts like Google Workspace, Microsoft 365, Zoho, Proton, and Fastmail.',
+      'Email Rules (SPF and DMARC): checks the DNS records that help your emails reach the inbox instead of spam.',
+      'SSL Certificate, Safety, Renewal, and Redirects: checks your HTTPS certificate, public malware lists, domain expiry date, and HTTP to HTTPS redirects.',
+    ],
+  },
+  {
+    heading: 'Plain Answers for Site Owners, Full Records for Developers',
+    body: 'Every scan starts with a short summary that explains what failed, why it matters, and what to do next. When you need the exact records for your web host or developer, every DNS record, certificate detail, and error code sits inside expandable sections.',
+    bullets: [
+      'Check 1 to 10 domains per run free, with PDF audit reports and CSV export.',
+      'Real protocol checks only: mail IP blocklists, MX resolution, HSTS/CSP headers, SPF/DMARC, SSL chains, and redirect hops.',
+      'Need to check if a domain is available before buying? Use the Domain Availability and History Checker on the homepage.',
+    ],
+  },
+];
+
+const tableRows: RfcTableRow[] = [
+  {
+    code: 'SPF Over 10 Lookups',
+    severity: 'FAIL',
+    rfc: 'SPF / RFC 7208',
+    meaning: 'Too many email tools are chained in your SPF record, so inbox providers treat it as broken and may filter your emails.',
+    fix: 'Remove email services you no longer use from your SPF TXT record, or move marketing newsletters to a separate subdomain.',
+  },
+  {
+    code: 'DMARC p=none',
+    severity: 'WARN',
+    rfc: 'DMARC / RFC 7489',
+    meaning: 'Your DMARC record is only watching for fake emails and is not blocking spoofed messages yet.',
+    fix: 'Confirm your real email tools pass SPF and DKIM, then update your _dmarc TXT record to p=quarantine or p=reject.',
+  },
+  {
+    code: 'CERT_HAS_EXPIRED',
+    severity: 'FAIL',
+    rfc: 'SSL Certificate',
+    meaning: 'Your SSL security certificate has expired, so browsers show a warning and block visitors.',
+    fix: 'Renew your SSL certificate in your hosting panel or CDN dashboard and turn on automatic renewal.',
+  },
+  {
+    code: 'ERR_TLS_CERT_ALTNAME_INVALID',
+    severity: 'FAIL',
+    rfc: 'SSL Hostname',
+    meaning: 'The SSL certificate was issued for a different website address than the one checked.',
+    fix: 'Reissue your SSL certificate so it covers both example.com and www.example.com.',
+  },
+  {
+    code: 'Redirect Loop',
+    severity: 'FAIL',
+    rfc: 'Redirects',
+    meaning: 'Your website keeps bouncing visitors between two addresses until the browser stops with an error.',
+    fix: 'Check for conflicting HTTPS redirect settings between your hosting panel, CMS, and CDN.',
+  },
+  {
+    code: 'Expiry Unavailable',
+    severity: 'UNAVAILABLE',
+    rfc: 'Domain Renewal',
+    meaning: 'The domain registry did not share a public expiration date for this domain extension.',
+    fix: 'Sign in directly to your domain registrar to verify your renewal date and auto-renew setting.',
+  },
+];
+
+const faqs: FaqEntry[] = [
+  {
+    question: 'Do I need technical knowledge to use this domain health checker?',
+    answer:
+      'No. Enter your domain and click Check domain. Every report starts with a plain-English summary that explains what failed, why it matters, and what to fix first. Raw DNS records and technical codes stay inside expandable sections.',
+  },
+  {
+    question: 'How many domains can I check for free?',
+    answer:
+      'You can check up to 10 domains per run for free with no account required, including print-ready PDF audit reports and CSV export.',
+  },
+  {
+    question: 'Why does DKIM say "Not tested" instead of Pass or Fail?',
+    answer:
+      'Each email service stores its DKIM key under a private label called a selector, and public DNS does not list those labels. Instead of guessing, we mark DKIM as not tested until you enter your selector under Advanced options.',
+  },
+  {
+    question: 'How can I share the results with my developer or web host?',
+    answer:
+      'Click Copy findings for a plain-English checklist you can paste into an email or support ticket, or click Share results to copy a direct link. You can also export PDF or CSV reports.',
+  },
+];
+---
+
+<BaseLayout
+  activePath="/domain-health-checker"
+  title="Domain Health Checker & Full DNS Check | domainschecker.net"
+  description="Check DNS, mail servers, SPF, DMARC, SSL certificates, domain expiry, and HTTPS redirects for up to 10 domains free. Export results to PDF or CSV."
+  canonicalPath="/domain-health-checker"
+  appName="domainschecker.net Domain Health Checker"
+  faqs={faqs}
+  breadcrumbs={[
+    { name: 'Home', path: '/' },
+    { name: 'Domain Health Checker', path: '/domain-health-checker' },
+  ]}
+>
+  <section
+    id="dc-hero-shell"
+    data-active-search="false"
+    class="mx-auto flex min-h-[calc(100svh-10rem)] max-w-6xl flex-col justify-center py-8 sm:py-12"
+  >
+    <div id="dc-hero-intro" class="mb-8 text-center">
+      <h1 class="text-5xl leading-[0.98] tracking-[-0.04em] sm:text-7xl lg:text-[5rem]">
+        Domain Health Checker
+      </h1>
+      <p class="mx-auto mt-4 max-w-xl text-balance text-base leading-relaxed text-[#2A2A28] sm:text-lg">
+        Find out why a site is down, why emails land in spam, or whether an SSL certificate is about to expire.
+      </p>
+    </div>
+
+    <BulkScanner client:load defaultFocus="overview" ctaLabel="Check domain" />
+  </section>
+
+  <StaticKnowledgeSection
+    activePath="/domain-health-checker"
+    sections={sections}
+    tableTitle="Common Website Health Issues and How to Fix Them"
+    tableIntro="Plain-English explanations for the most common problems found during a domain health check."
+    tableRows={tableRows}
+    faqs={faqs}
+  />
+</BaseLayout>

@@ -37,7 +37,7 @@ const isMonitoringActive = activePath === '/domain-monitoring';
     <header
       transition:name="site-header"
       transition:animate="none"
-      class="sticky top-0 z-40 border-b-2 border-[#111111] bg-[#F7F6F2] dark:border-[#2C3240] dark:bg-[#0C0E13]"
+      class="sticky top-0 z-40 border-b-2 border-[#111111] bg-[#F7F6F2] dark:border-[#353530] dark:bg-[#141412]"
     >
       <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-2.5 sm:px-6">
         <a
@@ -62,62 +62,65 @@ const isMonitoringActive = activePath === '/domain-monitoring';
           </span>
         </a>
 
-        <!-- Desktop Cross-Linked Nav + Theme Toggle -->
-        <div class="flex items-center gap-2">
-          <nav aria-label="Primary website health tools" class="hidden items-center gap-2 xl:flex">
-            <!-- Primary Diagnostic Tools Segmented Bar -->
-            <div class="inline-flex items-center gap-0.5 border-2 border-[#111111] bg-white p-0.5 shadow-[2px_2px_0px_#111111] dark:border-[#2C3240] dark:bg-[#13161D] dark:shadow-[2px_2px_0px_#000000]">
-              {
-                primaryToolRoutes.map((route) => {
-                  const isActive = activePath === route.path;
-                  return (
-                    <a
-                      href={route.path}
-                      aria-current={isActive ? 'page' : undefined}
-                      class={`inline-flex h-8 items-center justify-center whitespace-nowrap border px-2.5 font-mono text-xs leading-none transition-colors duration-150 ${
-                        isActive
-                          ? 'border-[#111111] bg-[#B7F52A] font-bold text-[#111111] dark:border-[#3E465A] dark:bg-[#1F2432] dark:text-[#F8FAFC] dark:shadow-[inset_0_-2px_0_0_#FF7A2F]'
-                          : 'border-transparent bg-transparent font-medium text-[#2A2A28] hover:bg-[#F7F6F2] hover:text-[#111111] dark:text-[#94A3B8] dark:hover:bg-[#1B202C] dark:hover:text-[#F3F5F8]'
-                      }`}
-                    >
-                      {route.shortLabel}
-                    </a>
-                  );
-                })
-              }
-            </div>
-
-            <span aria-hidden="true" class="mx-0.5 h-5 w-px bg-[#111111]/20 dark:bg-white/12"></span>
-
-            <!-- Secondary Navigation -->
-            <div class="inline-flex items-center gap-1">
-              <a
-                href="/guides"
-                aria-current={isGuidesActive ? 'page' : undefined}
-                class={`inline-flex h-8 items-center justify-center whitespace-nowrap border-b-2 px-2 font-mono text-xs leading-none transition-colors duration-150 ${
-                  isGuidesActive
-                    ? 'border-[#111111] font-semibold text-[#111111] dark:border-[#CBD5E1] dark:text-[#F3F5F8]'
-                    : 'border-transparent font-medium text-[#52524E] hover:text-[#111111] dark:text-[#94A3B8] dark:hover:text-[#F3F5F8]'
-                }`}
-              >
-                Guides
-              </a>
-            </div>
+        <!-- Minimal Top Nav + Theme Toggle -->
+        <div class="flex items-center gap-2.5">
+          <nav aria-label="Primary navigation" class="hidden items-center gap-3 sm:flex">
+            <a
+              href="/guides"
+              aria-current={isGuidesActive ? 'page' : undefined}
+              class={`inline-flex h-8 items-center justify-center whitespace-nowrap border-b-2 px-2 font-mono text-xs leading-none transition-colors duration-150 ${
+                isGuidesActive
+                  ? 'border-[#111111] font-semibold text-[#111111] dark:border-[#B7F52A] dark:text-[#F5F4EF]'
+                  : 'border-transparent font-medium text-[#52524E] hover:text-[#111111] dark:text-[#9B9A92] dark:hover:text-[#F5F4EF]'
+              }`}
+            >
+              Guides
+            </a>
 
             {monitoringRoute && (
               <a
                 href={monitoringRoute.path}
                 aria-current={isMonitoringActive ? 'page' : undefined}
-                class={`ml-0.5 inline-flex h-9 items-center justify-center whitespace-nowrap border-2 px-3 font-mono text-xs font-semibold leading-none transition-colors duration-150 ${
+                class={`inline-flex h-9 items-center justify-center whitespace-nowrap border-2 px-3 font-mono text-xs font-semibold leading-none transition-colors duration-150 ${
                   isMonitoringActive
-                    ? 'border-[#111111] bg-[#111111] text-[#B7F52A] dark:border-[#FF7A2F] dark:bg-[#1F2432] dark:text-[#FF8E4D]'
-                    : 'border-[#111111] bg-white text-[#111111] hover:bg-[#111111] hover:text-white dark:border-[#2C3240] dark:bg-[#13161D] dark:text-[#E2E8F0] dark:hover:border-[#475066] dark:hover:bg-[#1B202C] dark:hover:text-white'
+                    ? 'border-[#111111] bg-[#111111] text-[#B7F52A] dark:border-[#B7F52A] dark:bg-[#B7F52A] dark:text-[#111111]'
+                    : 'border-[#111111] bg-white text-[#111111] hover:bg-[#111111] hover:text-white dark:border-[#353530] dark:bg-[#1A1A18] dark:text-[#E5E4DE] dark:hover:border-[#B7F52A] dark:hover:bg-[#232320] dark:hover:text-[#B7F52A]'
                 }`}
               >
                 {monitoringRoute.shortLabel}
               </a>
             )}
           </nav>
+
+          <!-- Saved Domains Trigger (Always Accessible on Desktop & Mobile) -->
+          <button
+            id="dc-saved-toggle"
+            type="button"
+            aria-label="Open saved domains"
+            aria-controls="dc-saved-drawer"
+            aria-expanded="false"
+            title="Saved domains"
+            class="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 border-2 border-[#111111] bg-white px-2.5 font-mono text-xs font-semibold leading-none text-[#111111] shadow-[2px_2px_0px_#111111] transition-all duration-150 hover:bg-[#B7F52A] active:translate-x-[1px] active:translate-y-[1px] dark:border-[#353530] dark:bg-[#1A1A18] dark:text-[#E5E4DE] dark:shadow-[2px_2px_0px_#000000] dark:hover:border-[#B7F52A] dark:hover:bg-[#232320] dark:hover:text-[#B7F52A]"
+          >
+            <svg
+              id="dc-saved-icon"
+              class="h-3.5 w-3.5 shrink-0"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />
+            </svg>
+            <span class="hidden sm:inline">Saved</span>
+            <span
+              id="dc-saved-count"
+              class="hidden min-w-[1.25rem] items-center justify-center border border-[#111111] bg-[#B7F52A] px-1 py-0.5 font-mono text-[10px] font-bold leading-none text-[#111111] tabular-nums dark:border-[#B7F52A]"
+            >0</span>
+          </button>
 
           <!-- Tactile Light / Dark Theme Toggle (Always Accessible on Desktop & Mobile) -->
           <button
@@ -126,7 +129,7 @@ const isMonitoringActive = activePath === '/domain-monitoring';
             aria-label="Switch to dark mode"
             aria-pressed="false"
             title="Toggle light / dark theme"
-            class="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center border-2 border-[#111111] bg-white text-[#111111] shadow-[2px_2px_0px_#111111] transition-all duration-150 hover:bg-[#F7F6F2] active:translate-x-[1px] active:translate-y-[1px] dark:border-[#2C3240] dark:bg-[#13161D] dark:text-[#CBD5E1] dark:shadow-[2px_2px_0px_#000000] dark:hover:border-[#475066] dark:hover:bg-[#1B202C] dark:hover:text-white"
+            class="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center border-2 border-[#111111] bg-white text-[#111111] shadow-[2px_2px_0px_#111111] transition-all duration-150 hover:bg-[#F7F6F2] active:translate-x-[1px] active:translate-y-[1px] dark:border-[#353530] dark:bg-[#1A1A18] dark:text-[#E5E4DE] dark:shadow-[2px_2px_0px_#000000] dark:hover:border-[#B7F52A] dark:hover:bg-[#232320] dark:hover:text-[#B7F52A]"
           >
             <!-- Moon icon shown in Light mode -->
             <svg
@@ -164,10 +167,10 @@ const isMonitoringActive = activePath === '/domain-monitoring';
             </svg>
           </button>
 
-          <!-- Zero-JS Mobile & Tablet Menu (<details>) -->
-          <details class="relative xl:hidden">
+          <!-- Zero-JS Mobile Menu (<details>) -->
+          <details class="relative sm:hidden">
             <summary
-              class="inline-flex h-9 cursor-pointer list-none items-center justify-center gap-1.5 border-2 border-[#111111] bg-white px-3 font-mono text-xs font-semibold uppercase leading-none text-[#111111] shadow-[2px_2px_0px_#111111] transition-colors hover:bg-[#F7F6F2] dark:border-[#2C3240] dark:bg-[#13161D] dark:text-[#F3F5F8] dark:shadow-[2px_2px_0px_#000000] dark:hover:border-[#475066]"
+              class="inline-flex h-9 cursor-pointer list-none items-center justify-center gap-1.5 border-2 border-[#111111] bg-white px-3 font-mono text-xs font-semibold uppercase leading-none text-[#111111] shadow-[2px_2px_0px_#111111] transition-colors hover:bg-[#F7F6F2] dark:border-[#353530] dark:bg-[#1A1A18] dark:text-[#F5F4EF] dark:shadow-[2px_2px_0px_#000000] dark:hover:border-[#B7F52A]"
             >
               <svg
                 class="h-3.5 w-3.5 shrink-0"
@@ -185,10 +188,10 @@ const isMonitoringActive = activePath === '/domain-monitoring';
               <span>MENU</span>
             </summary>
             <div
-              class="absolute right-0 mt-2 w-64 border-2 border-[#111111] bg-white p-2.5 shadow-[4px_4px_0px_#111111] dark:border-[#2C3240] dark:bg-[#13161D] dark:shadow-[4px_4px_0px_#000000]"
+              class="absolute right-0 mt-2 w-64 border-2 border-[#111111] bg-white p-2.5 shadow-[4px_4px_0px_#111111] dark:border-[#353530] dark:bg-[#1A1A18] dark:shadow-[4px_4px_0px_#000000]"
             >
               <nav aria-label="Mobile website health tools" class="flex flex-col gap-1">
-                <div class="px-2 pb-1 font-mono text-[10px] font-semibold uppercase tracking-widest text-[#52524E] dark:text-[#94A3B8]">
+                <div class="px-2 pb-1 font-mono text-[10px] font-semibold uppercase tracking-widest text-[#52524E] dark:text-[#9B9A92]">
                   Diagnostic Tools
                 </div>
                 {
@@ -200,8 +203,8 @@ const isMonitoringActive = activePath === '/domain-monitoring';
                         aria-current={isActive ? 'page' : undefined}
                         class={`flex h-9 items-center justify-between border px-2.5 font-mono text-xs leading-none transition-colors ${
                           isActive
-                            ? 'border-[#111111] bg-[#B7F52A] font-bold text-[#111111] dark:border-[#3E465A] dark:bg-[#1F2432] dark:text-[#F8FAFC] dark:shadow-[inset_3px_0_0_0_#FF7A2F]'
-                            : 'border-transparent bg-transparent font-medium text-[#111111] hover:bg-[#F7F6F2] dark:text-[#CBD5E1] dark:hover:bg-[#1B202C] dark:hover:text-white'
+                            ? 'border-[#111111] bg-[#B7F52A] font-bold text-[#111111] dark:border-[#B7F52A] dark:bg-[#B7F52A] dark:text-[#111111]'
+                            : 'border-transparent bg-transparent font-medium text-[#111111] hover:bg-[#F7F6F2] dark:text-[#D6D5CE] dark:hover:bg-[#232320] dark:hover:text-[#F5F4EF]'
                         }`}
                       >
                         <span>{route.shortLabel}</span>
@@ -212,7 +215,7 @@ const isMonitoringActive = activePath === '/domain-monitoring';
                 }
 
                 <div class="my-1.5 border-t border-[#111111]/15 dark:border-white/10"></div>
-                <div class="px-2 pb-1 font-mono text-[10px] font-semibold uppercase tracking-widest text-[#52524E] dark:text-[#94A3B8]">
+                <div class="px-2 pb-1 font-mono text-[10px] font-semibold uppercase tracking-widest text-[#52524E] dark:text-[#9B9A92]">
                   Resources &amp; Plans
                 </div>
 
@@ -221,8 +224,8 @@ const isMonitoringActive = activePath === '/domain-monitoring';
                   aria-current={isGuidesActive ? 'page' : undefined}
                   class={`flex h-9 items-center justify-between border px-2.5 font-mono text-xs leading-none transition-colors ${
                     isGuidesActive
-                      ? 'border-[#111111] bg-[#F7F6F2] font-semibold text-[#111111] dark:border-[#3E465A] dark:bg-[#1B202C] dark:text-white'
-                      : 'border-transparent font-medium text-[#52524E] hover:bg-[#F7F6F2] hover:text-[#111111] dark:text-[#94A3B8] dark:hover:bg-[#1B202C] dark:hover:text-white'
+                      ? 'border-[#111111] bg-[#F7F6F2] font-semibold text-[#111111] dark:border-[#4A4A43] dark:bg-[#232320] dark:text-[#F5F4EF]'
+                      : 'border-transparent font-medium text-[#52524E] hover:bg-[#F7F6F2] hover:text-[#111111] dark:text-[#9B9A92] dark:hover:bg-[#232320] dark:hover:text-[#F5F4EF]'
                   }`}
                 >
                   <span>Guides &amp; Comparisons</span>
@@ -235,8 +238,8 @@ const isMonitoringActive = activePath === '/domain-monitoring';
                     aria-current={isMonitoringActive ? 'page' : undefined}
                     class={`flex h-9 items-center justify-between border px-2.5 font-mono text-xs leading-none transition-colors ${
                       isMonitoringActive
-                        ? 'border-[#111111] bg-[#111111] font-bold text-[#B7F52A] dark:border-[#FF7A2F] dark:bg-[#1F2432] dark:text-[#FF8E4D]'
-                        : 'border-transparent font-medium text-[#111111] hover:bg-[#F7F6F2] dark:text-[#E2E8F0] dark:hover:bg-[#1B202C] dark:hover:text-white'
+                        ? 'border-[#111111] bg-[#111111] font-bold text-[#B7F52A] dark:border-[#B7F52A] dark:bg-[#B7F52A] dark:text-[#111111]'
+                        : 'border-transparent font-medium text-[#111111] hover:bg-[#F7F6F2] dark:text-[#E5E4DE] dark:hover:bg-[#232320] dark:hover:text-[#B7F52A]'
                     }`}
                   >
                     <span>{monitoringRoute.shortLabel}</span>
@@ -368,7 +371,7 @@ const isMonitoringActive = activePath === '/domain-monitoring';
             <div class="mt-4">
               <a
                 href="/domain-monitoring"
-                class="inline-flex h-9 items-center border-2 border-[#B7F52A] bg-[#B7F52A] px-3.5 font-mono text-xs font-bold uppercase leading-none text-[#111111] transition-colors hover:bg-white dark:hover:border-[#FF914D] dark:hover:bg-[#FF914D] dark:hover:text-[#0B0C0F]"
+                class="inline-flex h-9 items-center border-2 border-[#B7F52A] bg-[#B7F52A] px-3.5 font-mono text-xs font-bold uppercase leading-none text-[#111111] transition-colors hover:bg-white"
               >
                 Join $9/$29 Plans &rarr;
               </a>
@@ -390,6 +393,421 @@ const isMonitoringActive = activePath === '/domain-monitoring';
         </div>
       </div>
     </footer>
+
+    <!-- Global Saved Domains Slide-Over Drawer -->
+    <div
+      id="dc-saved-drawer"
+      class="fixed inset-0 z-50 hidden justify-end bg-[#111111]/70"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="dc-saved-drawer-title"
+    >
+      <div
+        class="modal-panel-enter flex h-full w-full max-w-md flex-col border-l-2 border-[#111111] bg-white shadow-[-6px_0px_0px_#111111] dark:border-[#353530] dark:bg-[#1A1A18] dark:shadow-[-6px_0px_0px_#000000]"
+      >
+        <div class="flex items-center justify-between border-b-2 border-[#111111] px-5 py-4 dark:border-[#353530]">
+          <div>
+            <h2 id="dc-saved-drawer-title" class="text-lg font-bold text-[#111111] dark:text-[#F5F4EF]">
+              Saved domains (<span id="dc-saved-drawer-count">0</span>)
+            </h2>
+            <p class="text-xs text-[#52524E] dark:text-[#9B9A92]">
+              Stored locally in this browser.
+            </p>
+          </div>
+          <button
+            id="dc-saved-close"
+            type="button"
+            aria-label="Close saved domains"
+            class="flex h-9 w-9 cursor-pointer items-center justify-center border-2 border-[#111111] bg-white text-[#111111] hover:bg-[#B7F52A] dark:border-[#353530] dark:bg-[#232320] dark:text-[#F5F4EF] dark:hover:bg-[#B7F52A] dark:hover:text-[#111111]"
+          >
+            <svg
+              class="h-4 w-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M18 6 6 18" />
+              <path d="m6 6 12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <div
+          id="dc-saved-actions"
+          class="hidden flex-wrap items-center gap-2 border-b-2 border-[#111111]/12 px-5 py-3 dark:border-[#353530]"
+        >
+          <button
+            id="dc-saved-copy"
+            type="button"
+            class="brutal-btn brutal-btn-secondary min-h-[34px] px-3 text-xs"
+          >
+            Copy list
+          </button>
+          <button
+            id="dc-saved-csv"
+            type="button"
+            class="brutal-btn brutal-btn-secondary min-h-[34px] px-3 text-xs"
+          >
+            CSV
+          </button>
+          <button
+            id="dc-saved-clear"
+            type="button"
+            class="ml-auto inline-flex min-h-[34px] cursor-pointer items-center gap-1 px-2 text-xs font-medium text-[#52524E] hover:text-[#C81E1E] dark:text-[#9B9A92] dark:hover:text-[#FCA5A5]"
+          >
+            Clear all
+          </button>
+        </div>
+
+        <div id="dc-saved-body" class="flex-1 overflow-y-auto px-5 py-4">
+          <p id="dc-saved-empty" class="text-sm text-[#52524E] dark:text-[#9B9A92]">
+            No saved domains yet. Click the bookmark button next to any domain to save it here.
+          </p>
+          <ul id="dc-saved-list" class="hidden space-y-2.5"></ul>
+        </div>
+      </div>
+    </div>
+
+    <script is:inline>
+      (function () {
+        var SAVED_KEY = 'dc_saved_domains_v1';
+        var copyTimer = null;
+
+        function readSaved() {
+          try {
+            var raw = window.localStorage.getItem(SAVED_KEY);
+            if (!raw) return [];
+            var parsed = JSON.parse(raw);
+            return Array.isArray(parsed) ? parsed : [];
+          } catch (e) {
+            return [];
+          }
+        }
+
+        function writeSaved(items) {
+          try {
+            window.localStorage.setItem(SAVED_KEY, JSON.stringify(items));
+          } catch (e) {
+            // ignore storage quota errors
+          }
+          window.dispatchEvent(new CustomEvent('dc-saved-domains-change'));
+        }
+
+        function csvEscape(v) {
+          var s = v == null ? '' : String(v);
+          return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+        }
+
+        function exportCsv(items) {
+          if (!items.length) return;
+          var header = ['domain', 'availability', 'registrar', 'history', 'saved_at'];
+          var lines = [header.join(',')];
+          for (var i = 0; i < items.length; i++) {
+            var it = items[i] || {};
+            lines.push(
+              [it.domain, it.availability, it.registrar, it.historyNote, it.savedAt]
+                .map(csvEscape)
+                .join(',')
+            );
+          }
+          var blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+          var url = URL.createObjectURL(blob);
+          var a = document.createElement('a');
+          a.href = url;
+          a.download = 'saved-domains-' + new Date().toISOString().slice(0, 10) + '.csv';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+        }
+
+        function closeSavedDrawer() {
+          var drawer = document.getElementById('dc-saved-drawer');
+          var toggle = document.getElementById('dc-saved-toggle');
+          if (drawer) {
+            drawer.classList.add('hidden');
+            drawer.classList.remove('flex');
+          }
+          if (toggle) {
+            toggle.setAttribute('aria-expanded', 'false');
+          }
+        }
+
+        function openSavedDrawer() {
+          renderSavedUi();
+          var drawer = document.getElementById('dc-saved-drawer');
+          var toggle = document.getElementById('dc-saved-toggle');
+          if (drawer) {
+            drawer.classList.remove('hidden');
+            drawer.classList.add('flex');
+          }
+          if (toggle) {
+            toggle.setAttribute('aria-expanded', 'true');
+          }
+          var closeBtn = document.getElementById('dc-saved-close');
+          if (closeBtn) closeBtn.focus();
+        }
+
+        function renderSavedUi() {
+          var items = readSaved();
+          var count = items.length;
+
+          var badge = document.getElementById('dc-saved-count');
+          var icon = document.getElementById('dc-saved-icon');
+          var toggle = document.getElementById('dc-saved-toggle');
+          if (badge) {
+            badge.textContent = String(count);
+            if (count > 0) {
+              badge.classList.remove('hidden');
+              badge.classList.add('inline-flex');
+            } else {
+              badge.classList.add('hidden');
+              badge.classList.remove('inline-flex');
+            }
+          }
+          if (icon) {
+            icon.setAttribute('fill', count > 0 ? 'currentColor' : 'none');
+          }
+          if (toggle) {
+            toggle.setAttribute(
+              'aria-label',
+              count > 0 ? 'Open saved domains (' + count + ')' : 'Open saved domains'
+            );
+          }
+
+          var drawerCount = document.getElementById('dc-saved-drawer-count');
+          if (drawerCount) drawerCount.textContent = String(count);
+
+          var actions = document.getElementById('dc-saved-actions');
+          if (actions) {
+            if (count > 0) {
+              actions.classList.remove('hidden');
+              actions.classList.add('flex');
+            } else {
+              actions.classList.add('hidden');
+              actions.classList.remove('flex');
+            }
+          }
+
+          var empty = document.getElementById('dc-saved-empty');
+          var list = document.getElementById('dc-saved-list');
+          if (!list || !empty) return;
+
+          while (list.firstChild) {
+            list.removeChild(list.firstChild);
+          }
+
+          if (count === 0) {
+            empty.classList.remove('hidden');
+            list.classList.add('hidden');
+            return;
+          }
+
+          empty.classList.add('hidden');
+          list.classList.remove('hidden');
+
+          for (var i = 0; i < items.length; i++) {
+            (function (entry) {
+              if (!entry || typeof entry.domain !== 'string') return;
+              var domain = entry.domain;
+              var availability = entry.availability;
+
+              var li = document.createElement('li');
+              li.className =
+                'border-2 border-[#111111] bg-[#F7F6F2] p-3.5 dark:border-[#353530] dark:bg-[#232320]';
+
+              var top = document.createElement('div');
+              top.className = 'flex items-start justify-between gap-2';
+
+              var left = document.createElement('div');
+              left.className = 'min-w-0';
+
+              var domainLink = document.createElement('a');
+              domainLink.href = '/?query=' + encodeURIComponent(domain);
+              domainLink.className =
+                'block truncate font-mono text-sm font-bold text-[#111111] hover:underline dark:text-[#F5F4EF]';
+              domainLink.textContent = domain;
+
+              var meta = document.createElement('div');
+              meta.className = 'mt-1.5 flex flex-wrap items-center gap-2';
+
+              var pill = document.createElement('span');
+              if (availability === 'available') {
+                pill.className = 'brutal-badge-compact status-PASS';
+                pill.textContent = 'Available';
+              } else if (availability === 'taken') {
+                pill.className = 'brutal-badge-compact status-WARN';
+                pill.textContent = 'Taken';
+              } else {
+                pill.className = 'brutal-badge-compact status-UNAVAILABLE';
+                pill.textContent = 'Verify';
+              }
+              meta.appendChild(pill);
+
+              if (entry.historyNote) {
+                var note = document.createElement('span');
+                note.className = 'font-mono text-[11px] text-[#52524E] dark:text-[#9B9A92]';
+                note.textContent = String(entry.historyNote);
+                meta.appendChild(note);
+              }
+
+              left.appendChild(domainLink);
+              left.appendChild(meta);
+
+              var removeBtn = document.createElement('button');
+              removeBtn.type = 'button';
+              removeBtn.setAttribute('aria-label', 'Remove ' + domain);
+              removeBtn.className =
+                'flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center font-mono text-base leading-none text-[#52524E] hover:text-[#C81E1E] dark:text-[#9B9A92] dark:hover:text-[#FCA5A5]';
+              removeBtn.textContent = '\u00d7';
+              removeBtn.addEventListener('click', function () {
+                var next = readSaved().filter(function (s) {
+                  return s && s.domain !== domain;
+                });
+                writeSaved(next);
+              });
+
+              top.appendChild(left);
+              top.appendChild(removeBtn);
+
+              var links = document.createElement('div');
+              links.className =
+                'mt-2.5 flex flex-wrap items-center gap-3 text-[11px] font-medium text-[#2A2A28] dark:text-[#D6D5CE]';
+
+              var availLink = document.createElement('a');
+              availLink.href = '/?query=' + encodeURIComponent(domain);
+              availLink.className =
+                'underline underline-offset-2 hover:text-[#111111] dark:hover:text-[#B7F52A]';
+              availLink.textContent = 'Availability';
+              links.appendChild(availLink);
+
+              var researchLink = document.createElement('a');
+              researchLink.href = '/domain-research?domain=' + encodeURIComponent(domain);
+              researchLink.className =
+                'underline underline-offset-2 hover:text-[#111111] dark:hover:text-[#B7F52A]';
+              researchLink.textContent = 'Research';
+              links.appendChild(researchLink);
+
+              var healthLink = document.createElement('a');
+              healthLink.href = '/domain-health-checker?domain=' + encodeURIComponent(domain);
+              healthLink.className =
+                'underline underline-offset-2 hover:text-[#111111] dark:hover:text-[#B7F52A]';
+              healthLink.textContent = 'Health';
+              links.appendChild(healthLink);
+
+              if (entry.registrar) {
+                var reg = document.createElement('span');
+                reg.className = 'truncate text-[#52524E] dark:text-[#9B9A92]';
+                reg.textContent = String(entry.registrar);
+                links.appendChild(reg);
+              }
+
+              li.appendChild(top);
+              li.appendChild(links);
+              list.appendChild(li);
+            })(items[i]);
+          }
+        }
+
+        function handleDrawerBackdropClick(e) {
+          if (e.target && e.target.id === 'dc-saved-drawer') {
+            closeSavedDrawer();
+          }
+        }
+
+        function handleKeyDown(e) {
+          if (e.key !== 'Escape') return;
+          var drawer = document.getElementById('dc-saved-drawer');
+          if (drawer && !drawer.classList.contains('hidden')) {
+            closeSavedDrawer();
+          }
+        }
+
+        function handleCopyClick() {
+          var items = readSaved();
+          if (!items.length || !navigator.clipboard) return;
+          var text = items
+            .map(function (s) {
+              return s && s.domain ? s.domain : '';
+            })
+            .filter(Boolean)
+            .join('\n');
+          navigator.clipboard
+            .writeText(text)
+            .then(function () {
+              var btn = document.getElementById('dc-saved-copy');
+              if (!btn) return;
+              btn.textContent = 'Copied';
+              if (copyTimer) clearTimeout(copyTimer);
+              copyTimer = setTimeout(function () {
+                var currentBtn = document.getElementById('dc-saved-copy');
+                if (currentBtn) currentBtn.textContent = 'Copy list';
+              }, 2000);
+            })
+            .catch(function () {
+              // ignore clipboard errors
+            });
+        }
+
+        function handleCsvClick() {
+          exportCsv(readSaved());
+        }
+
+        function handleClearClick() {
+          writeSaved([]);
+        }
+
+        function bindSavedUi() {
+          var toggle = document.getElementById('dc-saved-toggle');
+          if (toggle) {
+            toggle.removeEventListener('click', openSavedDrawer);
+            toggle.addEventListener('click', openSavedDrawer);
+          }
+          var closeBtn = document.getElementById('dc-saved-close');
+          if (closeBtn) {
+            closeBtn.removeEventListener('click', closeSavedDrawer);
+            closeBtn.addEventListener('click', closeSavedDrawer);
+          }
+          var drawer = document.getElementById('dc-saved-drawer');
+          if (drawer) {
+            drawer.removeEventListener('click', handleDrawerBackdropClick);
+            drawer.addEventListener('click', handleDrawerBackdropClick);
+          }
+          var copyBtn = document.getElementById('dc-saved-copy');
+          if (copyBtn) {
+            copyBtn.removeEventListener('click', handleCopyClick);
+            copyBtn.addEventListener('click', handleCopyClick);
+          }
+          var csvBtn = document.getElementById('dc-saved-csv');
+          if (csvBtn) {
+            csvBtn.removeEventListener('click', handleCsvClick);
+            csvBtn.addEventListener('click', handleCsvClick);
+          }
+          var clearBtn = document.getElementById('dc-saved-clear');
+          if (clearBtn) {
+            clearBtn.removeEventListener('click', handleClearClick);
+            clearBtn.addEventListener('click', handleClearClick);
+          }
+          renderSavedUi();
+        }
+
+        bindSavedUi();
+        if (!window.__dcSavedEventsBound) {
+          window.__dcSavedEventsBound = true;
+          document.addEventListener('astro:before-swap', closeSavedDrawer);
+          document.addEventListener('astro:page-load', bindSavedUi);
+          document.addEventListener('keydown', handleKeyDown);
+          window.addEventListener('dc-saved-domains-change', renderSavedUi);
+          window.addEventListener('storage', function (e) {
+            if (!e.key || e.key === SAVED_KEY) renderSavedUi();
+          });
+        }
+      })();
+    </script>
 
     <script is:inline>
       (function () {
@@ -414,7 +832,7 @@ const isMonitoringActive = activePath === '/domain-monitoring';
           }
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) {
-            meta.setAttribute('content', nextDark ? '#0B0C0F' : '#F7F6F2');
+            meta.setAttribute('content', nextDark ? '#111110' : '#F7F6F2');
           }
           syncToggleButton();
           window.dispatchEvent(new CustomEvent('dc-theme-change', { detail: { dark: nextDark } }));

@@ -80,19 +80,29 @@ This must feel like a **precision, high-craft developer instrument**—never gen
 ---
 
 ## 6. Non-Negotiable 2026 SEO, AEO & Performance Rules
-- **Routes (8 Cross-Linked Static Pages):**
-  1. `/` (`domain health checker`, `full dns check`)
-  2. `/bulk-dns-checker` (`bulk dns check`, `bulk mx lookup`, `full dns lookup`)
-  3. `/bulk-ssl-checker` (`bulk ssl checker`, `ssl certificate chain checker`, `ssl cipher checker`)
-  4. `/bulk-spf-dmarc-checker` (`bulk spf check`, `spf validation tool`, `dmarc syntax check`)
-  5. `/reverse-dns-lookup` (`rdns check`, `bulk reverse dns lookup`, `check ptr online`)
-  6. `/domain-redirect-checker` (`domain redirect checker`, `redirect checker tool`)
-  7. `/mxtoolbox-alternative` (`mxtoolbox alternative`)
-  8. `/domain-monitoring` (`domain monitoring service`, `domain monitoring tool` — dedicated waitlist page)
+- **Routes (9 Cross-Linked Static Pages):**
+  1. `/` (`domain checker`, `check domain availability`, `check domain history before buying`)
+  2. `/domain-health-checker` (`domain health checker`, `full dns check`)
+  3. `/bulk-dns-checker` (`bulk dns check`, `bulk mx lookup`, `full dns lookup`)
+  4. `/bulk-ssl-checker` (`bulk ssl checker`, `ssl certificate chain checker`, `ssl cipher checker`)
+  5. `/bulk-spf-dmarc-checker` (`bulk spf check`, `spf validation tool`, `dmarc syntax check`)
+  6. `/reverse-dns-lookup` (`rdns check`, `bulk reverse dns lookup`, `check ptr online`)
+  7. `/domain-redirect-checker` (`domain redirect checker`, `redirect checker tool`)
+  8. `/mxtoolbox-alternative` (`mxtoolbox alternative`)
+  9. `/domain-monitoring` (`domain monitoring service`, `domain monitoring tool`, dedicated waitlist page)
 - **Technical SEO Checklist:**
   - `trailingSlash: 'never'` in `astro.config.mjs`.
-  - `<SEOHead.astro>` enforces exact `<link rel="canonical">` and `og:url` parity (stripping `?domains=` query params). Inject `<meta name="robots" content="noindex, follow">` if query params exist.
+  - `<SEOHead.astro>` enforces exact `<link rel="canonical">` and `og:url` parity (stripping `?domains=`, `?domain=`, `?query=` query params). Inject `<meta name="robots" content="noindex, follow">` if query params exist.
   - Stackable JSON-LD on every tool page: `SoftwareApplication` + `FAQPage` (matching visible Q&As) + `BreadcrumbList`.
-  - Static content below the fold (400–600 words per page): Answer-first troubleshooting H2s + concrete RFC error-code tables (Information Gain), strictly inside `.astro` HTML.
-  - Auto-generated sitemap via `@astrojs/sitemap`, edge 301s via `public/_redirects`, `public/robots.txt`, and `public/llms.txt` documenting all 8 routes + `GET /api/v1/check?domain=example.com`.
+  - Static content below the fold (400-600 words per page): Answer-first troubleshooting H2s + concrete reference tables, strictly inside `.astro` HTML.
+  - Auto-generated sitemap via `@astrojs/sitemap`, edge 301s via `public/_redirects`, `public/robots.txt`, and `public/llms.txt` documenting all routes plus `GET /api/v1/availability?query=example.com` and `GET /api/v1/check?domain=example.com`.
   - **Core Web Vitals Targets:** LCP < 1.2s, CLS = 0, **INP < 200ms**. Use **Cloudflare Web Analytics** only (no heavy third-party tag bloat).
+
+---
+
+## 7. Copywriting & Editorial Rules
+1. **Direct, factual copy only:** Cut marketing fluff and AI buzzwords (never use *comprehensive, seamless, powerful, next-gen, cutting-edge, empower, elevate, leverage, robust, actionable insights*).
+2. **Zero em dashes:** Never use em dashes in copy, headings, page titles, meta descriptions, JSON-LD, or UI strings. Use periods, commas, colons, or parentheses instead.
+3. **State exact facts and limits bluntly:** Report what was checked and what came back. Never guess or imply checks we did not run (for example, state clearly when RDAP hides status or when Wayback has no archived pages).
+4. **Literal UI labels:** Buttons say what clicking them does (`Check domain`, `View Wayback snapshots`, `Check Google index`). Statuses stay blunt and consistent (`Available`, `Taken`, `Verify at registrar`, `No Wayback history`, `Past site found`, `Flagged`).
+5. **One search intent per URL:** Keep `<title>` tags at 50-60 characters, `<meta name="description">` at 140-155 characters, exactly one `<h1>` per page, and matching FAQs in visible HTML and JSON-LD. Always sync `routes.ts`, `_redirects`, `robots.txt`, and `llms.txt` when adding or moving routes.
