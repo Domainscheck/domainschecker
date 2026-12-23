@@ -986,7 +986,7 @@ export default function DomainResearchView({ apiBaseUrl }: DomainResearchViewPro
                           rel="noopener noreferrer"
                           className="mt-2 inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-[#111111] underline underline-offset-2 hover:text-[#2A7A00] dark:text-[#B7F52A]"
                         >
-                          <span>Inspect crt.sh</span>
+                          <span>Inspect CT logs</span>
                           <ExternalLink className="h-3 w-3" aria-hidden="true" />
                         </a>
                       )}

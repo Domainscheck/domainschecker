@@ -156,7 +156,7 @@ export function computePreBuyVerdict(input: PreBuyVerdictInput): PreBuyVerdict {
       level: 'incomplete',
       label: 'Incomplete checks',
       summary: 'Two or more history or threat checks timed out. Verify manually before buying.',
-      reasons: infoNotes.length > 0 ? infoNotes : ['Retry the check or open Wayback, crt.sh, and Google Transparency Report directly.'],
+      reasons: infoNotes.length > 0 ? infoNotes : ['Retry the check or open Wayback, ctlogs.dev, and Google Transparency Report directly.'],
       checksCompleted,
       checksTotal,
     };

@@ -36,7 +36,7 @@
   Returns live website preview metadata, structural name score, registration and DNSSEC summary, Wayback archive, verified alternative names, and sibling extension checks.
 - Pre-buy risk and reputation check:
   `GET https://domainschecker.net/api/v1/prebuy?domain=example.com`
-  Returns Google Safe Browsing (Web Risk), Cloudflare 1.1.1.2 & Quad9 DNS threat filters, URLhaus/OpenPhish, Wayback archive spam/redirect analysis, crt.sh SSL history, and overall verdict.
+  Returns Google Safe Browsing (Web Risk), Cloudflare 1.1.1.2 & Quad9 DNS threat filters, URLhaus/OpenPhish, Wayback archive spam/redirect analysis, Certificate Transparency SSL history, and overall verdict.
 - Safe Browsing and threat filter check:
   `GET https://domainschecker.net/api/v1/safe-browsing?domain=example.com`
   Returns Google Safe Browsing (Web Risk), Cloudflare Security (1.1.1.2), Quad9 (9.9.9.9), URLhaus, and OpenPhish status.

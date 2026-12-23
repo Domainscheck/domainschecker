@@ -964,7 +964,7 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
                   `https://web.archive.org/web/*/${encodeURIComponent(primaryEntry.domain)}`;
                 const crtShUrl =
                   prebuy?.certHistory.crtShUrl ??
-                  `https://crt.sh/?q=${encodeURIComponent(primaryEntry.domain)}`;
+                  `https://ctlogs.dev/search?q=${encodeURIComponent(primaryEntry.domain)}`;
 
                 const verdictBadgeClass =
                   prebuy?.verdict.level === 'high_risk'
@@ -1120,7 +1120,7 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
                         </span>
                       </a>
 
-                      {/* 4. SSL Cert Transparency History (crt.sh) */}
+                      {/* 4. SSL Cert Transparency History (ctlogs.dev) */}
                       <a
                         href={crtShUrl}
                         target="_blank"
@@ -1142,7 +1142,7 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
                               ? '0 past certs'
                               : isPreBuyLoading
                                 ? 'Checking...'
-                                : 'Open crt.sh'}
+                                : 'Open CT logs'}
                         </span>
                       </a>
                     </div>

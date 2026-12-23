@@ -155,8 +155,69 @@ describe('DNS Threat Filters (Cloudflare 1.1.1.2 & Quad9 9.9.9.9)', () => {
   });
 });
 
-describe('Certificate Transparency History (crt.sh)', () => {
-  it('deduplicates wildcards/subdomains and flags subdomain bursts >= 25', async () => {
+describe('Certificate Transparency History (ctlogs.dev + Cert Spotter fallback)', () => {
+  it('parses ctlogs.dev { rows } responses and links to ctlogs.dev', async () => {
+    const res = await checkCertHistory('example.com', {
+      fetcher: async (url) => {
+        assert.ok(url.startsWith('https://ctlogs.dev/search?'));
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            rows: [
+              {
+                not_before: '2020-05-01T00:00:00Z',
+                match: 'example.com',
+                matches: ['example.com', '*.blog.example.com', 'www.example.com'],
+              },
+              {
+                not_before: '2026-11-24T23:48:34Z',
+                match: 'api.example.com',
+                matches: ['api.example.com'],
+              },
+            ],
+          }),
+        };
+      },
+    });
+
+    assert.equal(res.status, 'found');
+    assert.equal(res.totalCerts, 2);
+    assert.equal(res.firstYear, 2020);
+    assert.equal(res.lastYear, 2026);
+    assert.equal(res.uniqueSubdomainCount, 2);
+    assert.deepEqual(res.sampleSubdomains, ['api.example.com', 'blog.example.com']);
+    assert.equal(res.crtShUrl, 'https://ctlogs.dev/search?q=example.com');
+  });
+
+  it('falls back to Cert Spotter when ctlogs.dev returns HTTP 503', async () => {
+    const res = await checkCertHistory('fallback.example', {
+      fetcher: async (url) => {
+        if (url.includes('ctlogs.dev')) {
+          return { ok: false, status: 503, json: async () => ({}) };
+        }
+        assert.ok(url.includes('api.certspotter.com/v1/issuances'));
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [
+            {
+              not_before: '2025-01-10T00:00:00Z',
+              dns_names: ['*.app.fallback.example', 'fallback.example'],
+            },
+          ],
+        };
+      },
+    });
+
+    assert.equal(res.status, 'found');
+    assert.equal(res.totalCerts, 1);
+    assert.equal(res.uniqueSubdomainCount, 1);
+    assert.deepEqual(res.sampleSubdomains, ['app.fallback.example']);
+    assert.equal(res.crtShUrl, 'https://ctlogs.dev/search?q=fallback.example');
+  });
+
+  it('deduplicates legacy crt.sh wildcards/subdomains and flags subdomain bursts >= 25', async () => {
     const entries = Array.from({ length: 28 }, (_, i) => ({
       not_before: i === 0 ? '2019-03-01T00:00:00' : '2024-06-15T00:00:00',
       name_value: `*.sub${i}.example.com\nwww.example.com\nexample.com`,
@@ -180,11 +241,12 @@ describe('Certificate Transparency History (crt.sh)', () => {
     assert.equal(res.sampleSubdomains.length, 8);
   });
 
-  it('returns unavailable on HTTP 503', async () => {
+  it('returns unavailable when both CT providers return HTTP 503', async () => {
     const res = await checkCertHistory('down.example', {
       fetcher: async () => ({ ok: false, status: 503, json: async () => [] }),
     });
     assert.equal(res.status, 'unavailable');
+    assert.ok(res.crtShUrl.includes('ctlogs.dev/search?q=down.example'));
   });
 });
 
