@@ -5,7 +5,11 @@ import { LruCache } from '../dsa/lruCache.js';
 import { sanitizeDomain } from '../dsa/sanitizer.js';
 import { runWorkerPool } from '../dsa/workerPool.js';
 import { rdapIndex } from '../data/rdapIndex.js';
+import { safeBrowsing, type SafeBrowsingResult } from '../data/safeBrowsing.js';
 import { threatIntel, type ThreatLookupResult } from '../data/threatIntel.js';
+import { checkCertHistory, type CertHistoryInfo } from './certHistory.js';
+import { checkDnsThreatFilters, type DnsThreatFiltersResult } from './dnsThreatFilters.js';
+import { computePreBuyVerdict, type PreBuyVerdict } from './preBuyVerdict.js';
 import {
   PerHostThrottle,
   computeAgeAndExpiry,
@@ -142,8 +146,23 @@ export interface WaybackHistoryInfo {
   lastYear: number | null;
   archivedMonths: number;
   capped: boolean;
+  totalCaptures?: number;
+  redirectRatio?: number | null;
+  suspiciousPathCount?: number;
+  suspiciousSignals?: string[];
   note: string;
   waybackUrl: string;
+}
+
+export interface PreBuyAuditBundle {
+  domain: string;
+  safety: SafetySummary;
+  safeBrowsing: SafeBrowsingResult;
+  dnsThreatFilters: DnsThreatFiltersResult;
+  history: WaybackHistoryInfo;
+  certHistory: CertHistoryInfo;
+  verdict: PreBuyVerdict;
+  checkedAt: string;
 }
 
 export interface SafetySummary {
@@ -199,6 +218,15 @@ export type AvailabilityStreamEvent =
       type: 'history';
       domain: string;
       history: WaybackHistoryInfo;
+    }
+  | {
+      type: 'prebuy';
+      domain: string;
+      history: WaybackHistoryInfo;
+      safeBrowsing: SafeBrowsingResult;
+      dnsThreatFilters: DnsThreatFiltersResult;
+      certHistory: CertHistoryInfo;
+      verdict: PreBuyVerdict;
     }
   | {
       type: 'done';
@@ -596,14 +624,20 @@ export async function queryWhoisAvailability(
   };
 }
 
+const SPAM_PATH_RE =
+  /(?:^|[/_\-.?=])(?:casino|poker|blackjack|roulette|slots?|betting|sportsbook|viagra|cialis|levitra|tramadol|kamagra|pharmacy|rx-online|payday-?loan|escort|porn|xxx|hentai|sex-?cam|adult-?dating)(?:$|[/_\-.?&#])/i;
+
+const CJK_ENCODED_RE = /(?:%E[3-9]%[89AB][0-9A-F]%[89AB][0-9A-F]){2,}/i;
+const REDIRECT_STATUS_SET = new Set(['301', '302', '303', '307', '308']);
+
 export async function checkWaybackHistory(
   domain: string,
   fetcher: NonNullable<AvailabilityDeps['fetcher']> = defaultFetch
 ): Promise<WaybackHistoryInfo> {
   const waybackUrl = `https://web.archive.org/web/*/${encodeURIComponent(domain)}`;
   const cdxUrl =
-    `https://web.archive.org/cdx/search/cdx?url=${encodeURIComponent(domain)}` +
-    `&output=json&fl=timestamp&collapse=timestamp:6&limit=200`;
+    `https://web.archive.org/cdx/search/cdx?url=${encodeURIComponent(`${domain}/*`)}` +
+    `&output=json&fl=timestamp,original,statuscode&collapse=urlkey&limit=200`;
 
   try {
     const data = await withAbortTimeout(WAYBACK_SUBTIMEOUT_MS, async (signal) => {
@@ -631,11 +665,43 @@ export async function checkWaybackHistory(
     }
 
     const timestamps: string[] = [];
+    const monthBuckets = new Set<string>();
+    let hasExtendedColumns = false;
+    let statusKnownCount = 0;
+    let redirectCount = 0;
+    let suspiciousPathCount = 0;
+    let spamKeywordHits = 0;
+    let cjkDoorwayHits = 0;
+
     for (const row of data) {
       if (!Array.isArray(row) || typeof row[0] !== 'string') continue;
       const val = row[0].trim();
       if (!/^\d{4,14}$/.test(val)) continue;
       timestamps.push(val);
+      monthBuckets.add(val.slice(0, 6));
+
+      if (row.length >= 2) {
+        hasExtendedColumns = true;
+      }
+
+      const origUrl = typeof row[1] === 'string' ? row[1].trim() : '';
+      if (origUrl) {
+        const hitKeyword = SPAM_PATH_RE.test(origUrl);
+        const hitCjk = CJK_ENCODED_RE.test(origUrl);
+        if (hitKeyword || hitCjk) {
+          suspiciousPathCount++;
+          if (hitKeyword) spamKeywordHits++;
+          if (hitCjk) cjkDoorwayHits++;
+        }
+      }
+
+      const statusCode = typeof row[2] === 'string' ? row[2].trim() : '';
+      if (/^\d{3}$/.test(statusCode)) {
+        statusKnownCount++;
+        if (REDIRECT_STATUS_SET.has(statusCode)) {
+          redirectCount++;
+        }
+      }
     }
 
     if (timestamps.length === 0) {
@@ -645,6 +711,10 @@ export async function checkWaybackHistory(
         lastYear: null,
         archivedMonths: 0,
         capped: false,
+        totalCaptures: 0,
+        redirectRatio: null,
+        suspiciousPathCount: 0,
+        suspiciousSignals: [],
         note: 'No pages archived in Wayback Machine. (Does not guarantee zero past use.)',
         waybackUrl,
       };
@@ -655,11 +725,32 @@ export async function checkWaybackHistory(
       .filter((y) => Number.isFinite(y) && y >= 1995 && y <= 2100);
     const firstYear = years.length > 0 ? Math.min(...years) : null;
     const lastYear = years.length > 0 ? Math.max(...years) : null;
-    const archivedMonths = timestamps.length;
-    const capped = archivedMonths >= 200;
-    const monthsLabel = capped
-      ? '200+ archived months'
-      : `${archivedMonths} archived ${archivedMonths === 1 ? 'month' : 'months'}`;
+    const totalCaptures = timestamps.length;
+    const archivedMonths = hasExtendedColumns ? monthBuckets.size : totalCaptures;
+    const capped = totalCaptures >= 200;
+    const redirectRatio =
+      statusKnownCount >= 5 ? Math.round((redirectCount / statusKnownCount) * 100) / 100 : null;
+
+    const suspiciousSignals: string[] = [];
+    if (spamKeywordHits > 0) {
+      suspiciousSignals.push(
+        `${spamKeywordHits} archived ${spamKeywordHits === 1 ? 'URL' : 'URLs'} matched spam, casino, pharma, or adult path patterns.`
+      );
+    }
+    if (cjkDoorwayHits > 0) {
+      suspiciousSignals.push(
+        `${cjkDoorwayHits} archived ${cjkDoorwayHits === 1 ? 'URL' : 'URLs'} contained encoded CJK doorway path sequences.`
+      );
+    }
+    if (redirectRatio !== null && redirectRatio >= 0.65) {
+      suspiciousSignals.push(
+        `${Math.round(redirectRatio * 100)}% of sampled captures were HTTP 301/302/307/308 redirects.`
+      );
+    }
+
+    const countLabel = capped
+      ? `200+ archived URLs (${archivedMonths} months)`
+      : `${totalCaptures} archived ${totalCaptures === 1 ? 'URL' : 'URLs'} (${archivedMonths} ${archivedMonths === 1 ? 'month' : 'months'})`;
 
     const rangeLabel =
       firstYear !== null && lastYear !== null
@@ -674,7 +765,14 @@ export async function checkWaybackHistory(
       lastYear,
       archivedMonths,
       capped,
-      note: `Archived from ${rangeLabel} (${monthsLabel}).`,
+      totalCaptures,
+      redirectRatio,
+      suspiciousPathCount,
+      suspiciousSignals,
+      note:
+        suspiciousSignals.length > 0
+          ? `Archived from ${rangeLabel} (${countLabel}). ${suspiciousSignals[0]}`
+          : `Archived from ${rangeLabel} (${countLabel}).`,
       waybackUrl,
     };
   } catch {
@@ -1059,6 +1157,46 @@ export async function lookupDomainHistory(
   return { domain, history, cached: false };
 }
 
+export async function runPreBuyAudit(
+  domain: string,
+  options?: {
+    bypassCache?: boolean;
+    deps?: Pick<AvailabilityDeps, 'fetcher' | 'threatChecker'>;
+  }
+): Promise<PreBuyAuditBundle> {
+  const threatChecker = options?.deps?.threatChecker ?? ((d: string) => threatIntel.check(d));
+  const safety = buildSafetySummary(threatChecker(domain));
+
+  const [historyRes, sbResult, dnsFilterResult, certHistory] = await Promise.all([
+    lookupDomainHistory(domain, {
+      bypassCache: options?.bypassCache,
+      fetcher: options?.deps?.fetcher,
+    }),
+    safeBrowsing.check(domain),
+    checkDnsThreatFilters(domain),
+    checkCertHistory(domain),
+  ]);
+
+  const verdict = computePreBuyVerdict({
+    safety,
+    safeBrowsing: sbResult,
+    dnsThreatFilters: dnsFilterResult,
+    history: historyRes.history,
+    certHistory,
+  });
+
+  return {
+    domain,
+    safety,
+    safeBrowsing: sbResult,
+    dnsThreatFilters: dnsFilterResult,
+    history: historyRes.history,
+    certHistory,
+    verdict,
+    checkedAt: new Date().toISOString(),
+  };
+}
+
 export async function checkSingleAvailability(
   domain: string,
   options?: { isPrimary?: boolean; deps?: AvailabilityDeps }
@@ -1192,10 +1330,27 @@ export async function streamAvailabilitySearch(
     return fast;
   });
 
-  // Phase 2: Auto-fetch Wayback history ONLY for the primary domain (other extensions load lazily on click)
+  // Phase 2: Auto-fetch Pre-Buy Risk & Reputation bundle ONLY for the primary domain
+  // (never consumes Google Web Risk quota on secondary TLD tiles)
   if (primaryNeedsHistory) {
-    const history = await fetchHistorySingleflight(parsed.primaryDomain, options?.deps?.fetcher);
-    writeEvent({ type: 'history', domain: parsed.primaryDomain, history });
+    if (options?.deps) {
+      const history = await fetchHistorySingleflight(parsed.primaryDomain, options.deps.fetcher);
+      writeEvent({ type: 'history', domain: parsed.primaryDomain, history });
+    } else {
+      const prebuy = await runPreBuyAudit(parsed.primaryDomain, {
+        bypassCache: options?.bypassCache,
+      });
+      writeEvent({ type: 'history', domain: parsed.primaryDomain, history: prebuy.history });
+      writeEvent({
+        type: 'prebuy',
+        domain: parsed.primaryDomain,
+        history: prebuy.history,
+        safeBrowsing: prebuy.safeBrowsing,
+        dnsThreatFilters: prebuy.dnsThreatFilters,
+        certHistory: prebuy.certHistory,
+        verdict: prebuy.verdict,
+      });
+    }
   }
 
   writeEvent({

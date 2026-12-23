@@ -11,7 +11,9 @@ import {
 import { sanitizePublicErrorMessage } from './utils/networkGuard.js';
 import { runWorkerPool } from './dsa/workerPool.js';
 import { rdapIndex } from './data/rdapIndex.js';
+import { safeBrowsing } from './data/safeBrowsing.js';
 import { threatIntel } from './data/threatIntel.js';
+import { checkDnsThreatFilters } from './checks/dnsThreatFilters.js';
 import {
   DomainQuotaEngine,
   IpConcurrencyLock,
@@ -27,6 +29,7 @@ import {
   lookupDomainHistory,
   parseAvailabilityQuery,
   runAvailabilitySearch,
+  runPreBuyAudit,
   streamAvailabilitySearch,
   type AvailabilityStreamEvent,
 } from './checks/availability.js';
@@ -196,6 +199,7 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
       },
       rdap: rdapIndex.status(),
       threatIntel: threatIntel.status(),
+      safeBrowsing: safeBrowsing.status(),
     };
   });
 
@@ -314,7 +318,7 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
       void (async () => {
         try {
           await streamAvailabilitySearch(searchInput, writeEvent, {
-            skipPrimaryHistory: true,
+            skipPrimaryHistory: group !== 'popular',
           });
         } finally {
           if (!stream.destroyed) {
@@ -327,7 +331,7 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
     }
 
     const result = await runAvailabilitySearch(searchInput, {
-      skipPrimaryHistory: true,
+      skipPrimaryHistory: group !== 'popular',
     });
     reply.header('Cache-Control', 'public, max-age=60');
     return result;
@@ -397,6 +401,155 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
     '/api/availability/history',
     handleAvailabilityHistory
   );
+
+  const handlePreBuy = async (
+    request: FastifyRequest<{ Querystring: { domain?: string } }>,
+    reply: FastifyReply
+  ) => {
+    const ip = extractClientIp(request, isProduction);
+    if (!ip) {
+      return reply.code(403).send({
+        error: 'MISSING_CLIENT_IP',
+        message: 'Forbidden.',
+      });
+    }
+
+    const rawDomain = request.query.domain;
+    if (typeof rawDomain !== 'string' || !rawDomain.trim()) {
+      return reply.code(400).send({
+        error: 'MISSING_DOMAIN',
+        message: 'Query parameter ?domain=example.com is required.',
+      });
+    }
+
+    const sanitized = sanitizeDomain(rawDomain);
+    if (!sanitized.ok || !sanitized.domain) {
+      return reply.code(400).send({
+        error: 'INVALID_DOMAIN',
+        message: sanitized.reason ?? 'Invalid domain name.',
+      });
+    }
+
+    const rl = availabilityLimiter.consume(ip);
+    reply.header('X-RateLimit-Limit', String(rl.limit));
+    reply.header('X-RateLimit-Remaining', String(rl.remaining));
+    if (!rl.allowed) {
+      reply.header('Retry-After', String(rl.retryAfterSec));
+      return reply.code(429).send({
+        error: 'RATE_LIMITED',
+        message: `Too many reputation lookups. Try again in ${rl.retryAfterSec} seconds.`,
+        retryAfterSec: rl.retryAfterSec,
+      });
+    }
+
+    const result = await runPreBuyAudit(sanitized.domain);
+    reply.header('Cache-Control', 'public, max-age=180');
+    return result;
+  };
+
+  app.get<{ Querystring: { domain?: string } }>('/api/v1/prebuy', handlePreBuy);
+  app.get<{ Querystring: { domain?: string } }>('/api/prebuy', handlePreBuy);
+
+  const handleSafeBrowsing = async (
+    request: FastifyRequest<{ Querystring: { domain?: string } }>,
+    reply: FastifyReply
+  ) => {
+    const ip = extractClientIp(request, isProduction);
+    if (!ip) {
+      return reply.code(403).send({
+        error: 'MISSING_CLIENT_IP',
+        message: 'Forbidden.',
+      });
+    }
+
+    const rawDomain = request.query.domain;
+    if (typeof rawDomain !== 'string' || !rawDomain.trim()) {
+      return reply.code(400).send({
+        error: 'MISSING_DOMAIN',
+        message: 'Query parameter ?domain=example.com is required.',
+      });
+    }
+
+    const sanitized = sanitizeDomain(rawDomain);
+    if (!sanitized.ok || !sanitized.domain) {
+      return reply.code(400).send({
+        error: 'INVALID_DOMAIN',
+        message: sanitized.reason ?? 'Invalid domain name.',
+      });
+    }
+
+    const rl = availabilityLimiter.consume(ip);
+    reply.header('X-RateLimit-Limit', String(rl.limit));
+    reply.header('X-RateLimit-Remaining', String(rl.remaining));
+    if (!rl.allowed) {
+      reply.header('Retry-After', String(rl.retryAfterSec));
+      return reply.code(429).send({
+        error: 'RATE_LIMITED',
+        message: `Too many Safe Browsing checks. Try again in ${rl.retryAfterSec} seconds.`,
+        retryAfterSec: rl.retryAfterSec,
+      });
+    }
+
+    const threat = threatIntel.check(sanitized.domain);
+    const [sbResult, dnsFilterResult] = await Promise.all([
+      safeBrowsing.check(sanitized.domain),
+      checkDnsThreatFilters(sanitized.domain),
+    ]);
+
+    let verdict: 'clean' | 'flagged' | 'unavailable';
+    let summary: string;
+    if (
+      sbResult.status === 'flagged' ||
+      dnsFilterResult.status === 'blocked' ||
+      threat.listed
+    ) {
+      verdict = 'flagged';
+      const reasons: string[] = [];
+      if (sbResult.status === 'flagged') reasons.push('Google Safe Browsing');
+      if (dnsFilterResult.status === 'blocked') {
+        reasons.push(...dnsFilterResult.blockedBy);
+      }
+      if (threat.listed) reasons.push(...threat.sources);
+      summary = `Flagged by ${reasons.join(', ')}.`;
+    } else if (
+      sbResult.status === 'unavailable' &&
+      dnsFilterResult.status === 'unavailable' &&
+      !threat.loaded
+    ) {
+      verdict = 'unavailable';
+      summary = 'Reputation providers did not respond. Verify manually via Google Transparency Report.';
+    } else {
+      verdict = 'clean';
+      summary =
+        sbResult.status === 'unavailable' && sbResult.provider === 'none'
+          ? 'Not blocked by active DNS threat filters or public malware feeds. Google Web Risk API is not configured.'
+          : 'No active malware, phishing, or DNS filter blocks found.';
+    }
+
+    reply.header('Cache-Control', 'public, max-age=180');
+    return {
+      domain: sanitized.domain,
+      verdict,
+      summary,
+      safeBrowsing: sbResult,
+      dnsThreatFilters: dnsFilterResult,
+      threatIntel: {
+        status: !threat.loaded ? 'unavailable' : threat.listed ? 'flagged' : 'clean',
+        listed: threat.listed,
+        sources: threat.sources,
+        feedsChecked: threat.feedsChecked,
+        note: !threat.loaded
+          ? 'Public safety feeds (URLhaus, OpenPhish) are still loading.'
+          : threat.listed
+            ? `Flagged on ${threat.sources.join(', ')}.`
+            : `Not listed on ${threat.feedsChecked.join(' or ')}.`,
+      },
+      checkedAt: new Date().toISOString(),
+    };
+  };
+
+  app.get<{ Querystring: { domain?: string } }>('/api/v1/safe-browsing', handleSafeBrowsing);
+  app.get<{ Querystring: { domain?: string } }>('/api/safe-browsing', handleSafeBrowsing);
 
   const handleResearch = async (
     request: FastifyRequest<{ Querystring: { domain?: string; query?: string } }>,

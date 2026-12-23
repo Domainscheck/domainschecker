@@ -4,7 +4,8 @@
 
 ## Free Web Tools
 - https://domainschecker.net/ : Domain Availability and History Checker (RDAP, DNS, Wayback Machine, malware lists)
-- https://domainschecker.net/domain-research : Domain Research Dossier (live site preview, registration timeline, Wayback archive, name score, alternatives, DNSSEC)
+- https://domainschecker.net/domain-research : Domain Research Dossier (live site preview, registration timeline, Wayback archive, CT SSL history, Google Safe Browsing, DNS threat filters, name score, alternatives, DNSSEC)
+- https://domainschecker.net/safe-browsing-checker : Safe Browsing and Domain Reputation Checker (Google Web Risk / Safe Browsing, Cloudflare 1.1.1.2, Quad9 9.9.9.9, URLhaus, OpenPhish, up to 25 domains)
 - https://domainschecker.net/domain-health-checker : Bulk Domain Health Checker (free up to 10 domains/run, PDF Audit Report, CSV export)
 - https://domainschecker.net/bulk-dns-checker : Bulk DNS Checker, MX Readiness, and Bulk MX Lookup
 - https://domainschecker.net/bulk-ssl-checker : Bulk SSL Certificate Chain and TLS Cipher Checker
@@ -33,6 +34,12 @@
 - Domain research dossier:
   `GET https://domainschecker.net/api/v1/research?domain=example.com`
   Returns live website preview metadata, structural name score, registration and DNSSEC summary, Wayback archive, verified alternative names, and sibling extension checks.
+- Pre-buy risk and reputation check:
+  `GET https://domainschecker.net/api/v1/prebuy?domain=example.com`
+  Returns Google Safe Browsing (Web Risk), Cloudflare 1.1.1.2 & Quad9 DNS threat filters, URLhaus/OpenPhish, Wayback archive spam/redirect analysis, crt.sh SSL history, and overall verdict.
+- Safe Browsing and threat filter check:
+  `GET https://domainschecker.net/api/v1/safe-browsing?domain=example.com`
+  Returns Google Safe Browsing (Web Risk), Cloudflare Security (1.1.1.2), Quad9 (9.9.9.9), URLhaus, and OpenPhish status.
 - Full technical health check:
   `GET https://domainschecker.net/api/v1/check?domain=example.com`
   Returns live results across all 6 health checks (DNS/PTR/FCrDNS, SPF/DMARC/DKIM/BIMI, SSL/TLS, security headers/CAA/DNSSEC, domain expiry, and HTTP redirects).

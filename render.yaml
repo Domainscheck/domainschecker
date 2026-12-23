@@ -22,3 +22,5 @@ services:
         value: domainschecker.net
       - key: URLHAUS_AUTH_KEY
         sync: false
+      - key: GOOGLE_WEB_RISK_API_KEY
+        sync: false

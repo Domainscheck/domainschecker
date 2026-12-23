@@ -3,6 +3,8 @@ import net from 'node:net';
 import { request } from 'undici';
 import { TimeoutError, withTimeout } from '../dsa/workerPool.js';
 import { threatIntel } from '../data/threatIntel.js';
+import { safeBrowsing } from '../data/safeBrowsing.js';
+import { checkDnsThreatFilters } from './dnsThreatFilters.js';
 import { detectMailProvider } from '../data/mxProviders.js';
 import {
   classifyDnsError,
@@ -1276,7 +1278,7 @@ export async function checkSecurity(
         signal.addEventListener('abort', onAbort, { once: true });
 
         try {
-          const [dnssec, caaRes, mtaStsRes, headerAudit, mailReputation] = await Promise.all([
+          const [dnssec, caaRes, mtaStsRes, headerAudit, mailReputation, sbResult, dnsFilterResult] = await Promise.all([
             queryDnssecViaDoh(domain, signal),
             resolver.resolveCaa(domain).then(
               (rows) => ({ ok: true as const, rows }),
@@ -1292,6 +1294,8 @@ export async function checkSecurity(
                 ipProviders,
               })
             ),
+            safeBrowsing.check(domain),
+            checkDnsThreatFilters(domain),
           ]);
 
           const { hsts, httpHeaders } = headerAudit;
@@ -1327,9 +1331,15 @@ export async function checkSecurity(
 
           const notes: string[] = [];
           const limitations: string[] = [
-            'Passive external checks only (DNSSEC, CAA, HTTP headers, URLhaus/OpenPhish, MX DNSBL). Does not audit server software, CMS plugins, or application vulnerabilities.',
+            'Passive external checks only (DNSSEC, CAA, HTTP headers, Google Safe Browsing / Web Risk, Cloudflare Security & Quad9 DNS filters, URLhaus/OpenPhish, MX DNSBL). Does not audit server software, CMS plugins, or application vulnerabilities.',
           ];
 
+          if (sbResult.status === 'flagged') {
+            notes.push(`GOOGLE SAFE BROWSING FLAGGED: ${sbResult.note}`);
+          }
+          if (dnsFilterResult.status === 'blocked') {
+            notes.push(`DNS THREAT FILTER BLOCKED: ${dnsFilterResult.note}`);
+          }
           if (threatIntelResult.listed) {
             notes.push(`THREAT INTEL MATCH: ${threatIntelResult.note}`);
           }
@@ -1352,15 +1362,22 @@ export async function checkSecurity(
             notes.push(`Optional/recommended HTTP headers missing: ${httpHeaders.missing.join(', ')}.`);
           }
 
-          // Top-level security status reflects confirmed security failures (threat intel match or broken DNSSEC),
+          // Top-level security status reflects confirmed security failures (threat intel match, Safe Browsing, DNS filter block, or broken DNSSEC),
           // without hiding warnings or conflating optional hardening with critical failures.
           let status: CheckStatus = 'PASS';
-          if (threatIntelResult.listed || dnssec.validationState === 'signed_invalid') {
+          if (
+            threatIntelResult.listed ||
+            sbResult.status === 'flagged' ||
+            dnsFilterResult.status === 'blocked' ||
+            dnssec.validationState === 'signed_invalid'
+          ) {
             status = 'FAIL';
           } else if (
             dnssec.status === 'UNAVAILABLE' &&
             hsts.status === 'UNAVAILABLE' &&
-            !threat.loaded
+            !threat.loaded &&
+            sbResult.status === 'unavailable' &&
+            dnsFilterResult.status === 'unavailable'
           ) {
             status = 'UNAVAILABLE';
           } else if (
@@ -1383,6 +1400,8 @@ export async function checkSecurity(
             dnsbl: mailReputation,
             mailReputation,
             threatIntel: threatIntelResult,
+            safeBrowsing: sbResult,
+            dnsThreatFilters: dnsFilterResult,
             notes,
             limitations,
           };

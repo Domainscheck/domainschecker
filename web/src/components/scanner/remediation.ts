@@ -1214,7 +1214,74 @@ export function buildDomainActionPlan(result: DomainDiagnosticResult): DomainAct
     });
   }
 
-  // 6. Security Intelligence: Threat Feeds & Mail Server Reputation
+  // 6. Security Intelligence: Google Safe Browsing, DNS Threat Filters, Threat Feeds & Mail Server Reputation
+  if (result.security.safeBrowsing?.status === 'flagged') {
+    const sb = result.security.safeBrowsing;
+    items.push({
+      id: 'google-safe-browsing-flagged',
+      category: 'Website health',
+      reportGroup: 'website',
+      severity: 'FAIL',
+      actionNeeded: 'Action needed',
+      title: 'Google Safe Browsing flagged this domain',
+      technicalName: `Google Safe Browsing / Web Risk (${sb.threats.join(', ')})`,
+      description:
+        sb.note ||
+        'Google flags this domain for malware, phishing, or unwanted software.',
+      impact:
+        'Chrome, Safari, and Firefox can show a full-screen red warning page that blocks visitors from opening your site.',
+      whyItMatters:
+        'A Google Safe Browsing listing removes trust immediately and cuts search and direct traffic.',
+      fix: 'Scan your server, CMS plugins, and admin accounts for injected malware or phishing pages. Clean the threat, then request a review in Google Search Console under Security Issues.',
+      verifyStep: `Open ${sb.transparencyReportUrl} after Google completes review to confirm the warning is cleared.`,
+      technicalDetails: [
+        `Provider: ${sb.provider}`,
+        `Threats: ${sb.threats.join(', ')}`,
+        ...(sb.expireTime ? [`Cache expiry: ${sb.expireTime}`] : []),
+        `Report: ${sb.transparencyReportUrl}`,
+      ],
+      tab: 'security',
+    });
+  } else if (result.security.safeBrowsing?.status === 'clean') {
+    items.push({
+      id: 'google-safe-browsing-pass',
+      category: 'Website health',
+      reportGroup: 'website',
+      severity: 'PASS',
+      actionNeeded: 'No action needed',
+      title: 'Not flagged by Google Safe Browsing',
+      technicalName: `Google Safe Browsing (${result.security.safeBrowsing.provider})`,
+      description: result.security.safeBrowsing.note,
+      impact: 'No active Google Safe Browsing warning returned for the root URL.',
+      fix: 'No action needed.',
+      verifyStep: 'Everything looks good here.',
+      technicalDetails: [
+        `Report: ${result.security.safeBrowsing.transparencyReportUrl}`,
+      ],
+      tab: 'security',
+    });
+  }
+
+  if (result.security.dnsThreatFilters?.status === 'blocked') {
+    const df = result.security.dnsThreatFilters;
+    items.push({
+      id: 'dns-threat-filter-blocked',
+      category: 'Website health',
+      reportGroup: 'website',
+      severity: 'FAIL',
+      actionNeeded: 'Action needed',
+      title: 'Public DNS threat filters block this domain',
+      technicalName: `DNS filter block (${df.blockedBy.join(', ')})`,
+      description: df.note,
+      impact:
+        'Users on Cloudflare Security (1.1.1.2) or Quad9 (9.9.9.9) DNS resolvers cannot reach your website.',
+      fix: 'Inspect the site for malware or phishing, clean any compromised content, and submit a false-positive or review request to the blocking DNS provider.',
+      verifyStep: 'Run this check again after the provider updates its blocklist.',
+      technicalDetails: df.providers.map((p) => `${p.provider}: ${p.status} (${p.note})`),
+      tab: 'security',
+    });
+  }
+
   if (result.security.threatIntel.listed) {
     items.push({
       id: 'security-threat',

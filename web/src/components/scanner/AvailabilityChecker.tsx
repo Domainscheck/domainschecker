@@ -10,19 +10,25 @@ import {
   AlertCircle,
   ArrowRight,
   Bookmark,
+  Building2,
   Check,
   Copy,
+  ExternalLink,
   Loader2,
   RefreshCw,
   Search,
+  ShieldAlert,
+  ShieldCheck,
   X,
 } from 'lucide-react';
-import { ToolModePills, ToolModeStrip } from './toolModes';
+import { lookupKnownBrand } from '../../data/knownBrands';
+import { SearchPrivacyStrip, ToolModePills, ToolModeStrip } from './toolModes';
 import type {
   AvailabilityGroupId,
   AvailabilityState,
   AvailabilityStreamEvent,
   DomainAvailabilityItem,
+  PreBuyAuditBundle,
   SavedDomainEntry,
 } from '../../types/availability';
 
@@ -125,6 +131,9 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
   const [activeCategory, setActiveCategory] = useState<'all' | AvailabilityGroupId>('all');
   const [loadingGroup, setLoadingGroup] = useState<AvailabilityGroupId | null>(null);
   const [copiedPrimary, setCopiedPrimary] = useState(false);
+  const [ownershipByDomain, setOwnershipByDomain] = useState<Record<string, 'owner' | 'buyer'>>({});
+  const [preBuyByDomain, setPreBuyByDomain] = useState<Record<string, PreBuyAuditBundle>>({});
+  const [preBuyLoadingDomain, setPreBuyLoadingDomain] = useState<string | null>(null);
 
   const [savedDomains, setSavedDomains] = useState<SavedDomainEntry[]>([]);
 
@@ -199,9 +208,34 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
     }
   }, []);
 
-  const handleSelectExtension = useCallback((domain: string) => {
-    setSelectedDomain(domain);
-  }, []);
+  const fetchPreBuyForDomain = useCallback(
+    async (domain: string) => {
+      if (!domain || preBuyByDomain[domain] || preBuyLoadingDomain === domain) return;
+      setPreBuyLoadingDomain(domain);
+      try {
+        const res = await fetch(
+          `${resolvedApiBase}/api/v1/prebuy?domain=${encodeURIComponent(domain)}`,
+          { method: 'GET' }
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as PreBuyAuditBundle;
+        setPreBuyByDomain((prev) => ({ ...prev, [domain]: data }));
+      } catch {
+        // Ignore transient network errors for lazy tile audit
+      } finally {
+        setPreBuyLoadingDomain((prev) => (prev === domain ? null : prev));
+      }
+    },
+    [preBuyByDomain, preBuyLoadingDomain, resolvedApiBase]
+  );
+
+  const handleSelectExtension = useCallback(
+    (domain: string) => {
+      setSelectedDomain(domain);
+      void fetchPreBuyForDomain(domain);
+    },
+    [fetchPreBuyForDomain]
+  );
 
   const runSearch = useCallback(
     async (rawInput: string) => {
@@ -225,6 +259,9 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
       setStatusFilter('all');
       setActiveCategory('all');
       setGroupDomains({});
+      setOwnershipByDomain({});
+      setPreBuyByDomain({});
+      setPreBuyLoadingDomain(null);
 
       if (coldStartRef.current) clearTimeout(coldStartRef.current);
       coldStartRef.current = setTimeout(() => {
@@ -280,6 +317,31 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
           } else if (ev.type === 'availability') {
             setItemsByDomain((prev) => ({ ...prev, [ev.data.domain]: ev.data }));
           } else if (ev.type === 'history') {
+            setItemsByDomain((prev) => {
+              const existing = prev[ev.domain];
+              if (!existing) return prev;
+              return {
+                ...prev,
+                [ev.domain]: {
+                  ...existing,
+                  history: ev.history,
+                  historyPending: false,
+                  historyLoaded: true,
+                },
+              };
+            });
+          } else if (ev.type === 'prebuy') {
+            setPreBuyByDomain((prev) => ({
+              ...prev,
+              [ev.domain]: {
+                domain: ev.domain,
+                history: ev.history,
+                safeBrowsing: ev.safeBrowsing,
+                dnsThreatFilters: ev.dnsThreatFilters,
+                certHistory: ev.certHistory,
+                verdict: ev.verdict,
+              },
+            }));
             setItemsByDomain((prev) => {
               const existing = prev[ev.domain];
               if (!existing) return prev;
@@ -460,6 +522,9 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
       setDurationMs(null);
       setStreaming(false);
       setStatusFilter('all');
+      setOwnershipByDomain({});
+      setPreBuyByDomain({});
+      setPreBuyLoadingDomain(null);
       return;
     }
 
@@ -493,6 +558,9 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
     setDurationMs(null);
     setStreaming(false);
     setStatusFilter('all');
+    setOwnershipByDomain({});
+    setPreBuyByDomain({});
+    setPreBuyLoadingDomain(null);
     inputRef.current?.focus();
   };
 
@@ -604,6 +672,8 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
             </div>
           </form>
         </div>
+
+        <SearchPrivacyStrip />
 
         {error && (
           <div
@@ -727,127 +797,480 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
           </div>
         )}
 
-        {/* 3. Primary Verdict Card (Neo-Brutalist framed card with 6px status rail) */}
-        {primaryEntry && (
-          <section
-            aria-label={`Primary verdict for ${primaryEntry.domain}`}
-            className={`brutal-card p-5 sm:p-6 ${
-              primaryEntry.item?.availability === 'available'
-                ? 'border-l-[6px] border-l-[#2A7A00] dark:border-l-[#B7F52A]'
-                : primaryEntry.item?.availability === 'taken'
-                  ? 'border-l-[6px] border-l-[#C81E1E] dark:border-l-[#DC2626]'
-                  : 'border-l-[6px] border-l-[#C98A00] dark:border-l-[#F5C423]'
-            }`}
-          >
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-              <div className="min-w-0 space-y-2">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  {primaryEntry.item ? (
-                    <span
-                      className={`brutal-badge ${
-                        primaryEntry.item.availability === 'available'
-                          ? 'status-PASS'
-                          : primaryEntry.item.availability === 'taken'
-                            ? 'status-FAIL'
-                            : 'status-WARN'
-                      }`}
-                    >
-                      {primaryEntry.item.availability === 'available'
-                        ? 'OPEN'
-                        : primaryEntry.item.availability === 'taken'
-                          ? 'REGISTERED'
-                          : 'UNCONFIRMED'}
+        {/* 3. Primary Verdict Card (Context-aware for Open / Corporate / Taken domains) */}
+        {primaryEntry && (() => {
+          const primaryState = primaryEntry.item?.availability ?? null;
+          const primaryBrand = primaryState !== 'available' ? lookupKnownBrand(primaryEntry.domain) : null;
+          const ownershipChoice = ownershipByDomain[primaryEntry.domain];
+
+          return (
+            <section
+              aria-label={`Primary verdict for ${primaryEntry.domain}`}
+              className={`brutal-card p-5 sm:p-6 ${
+                primaryState === 'available'
+                  ? 'border-l-[6px] border-l-[#2A7A00] dark:border-l-[#B7F52A]'
+                  : primaryState === 'taken'
+                    ? primaryBrand
+                      ? 'border-l-[6px] border-l-[#111111] dark:border-l-[#B7F52A]'
+                      : 'border-l-[6px] border-l-[#C81E1E] dark:border-l-[#DC2626]'
+                    : 'border-l-[6px] border-l-[#C98A00] dark:border-l-[#F5C423]'
+              }`}
+            >
+              <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                <div className="min-w-0 space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {primaryEntry.item ? (
+                      <span
+                        className={`brutal-badge ${
+                          primaryState === 'available'
+                            ? 'status-PASS'
+                            : primaryState === 'taken'
+                              ? 'status-FAIL'
+                              : 'status-WARN'
+                        }`}
+                      >
+                        {primaryState === 'available'
+                          ? 'OPEN'
+                          : primaryState === 'taken'
+                            ? 'REGISTERED'
+                            : 'UNCONFIRMED'}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 font-mono text-xs text-[#52524E]">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                        <span>Checking...</span>
+                      </span>
+                    )}
+                    {primaryState === 'taken' && primaryBrand && (
+                      <span className="brutal-badge gap-1 border-[#111111] bg-[#111111] text-[#F7F6F2] dark:border-[#4A4A43] dark:bg-[#232320] dark:text-[#F5F4EF]">
+                        <Building2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span>ESTABLISHED BRAND</span>
+                      </span>
+                    )}
+                    <span className="font-mono text-[11px] uppercase tracking-wider text-[#52524E]">
+                      {primaryState === 'taken' && primaryBrand
+                        ? primaryBrand.category
+                        : 'Selected domain'}
                     </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 font-mono text-xs text-[#52524E]">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                      <span>Checking...</span>
-                    </span>
+                  </div>
+
+                  <h2
+                    className={`break-all font-mono text-2xl font-bold leading-tight tracking-tight sm:text-4xl ${primaryDomainColorClass(
+                      primaryState
+                    )}`}
+                  >
+                    {primaryEntry.domain}
+                  </h2>
+
+                  {primaryEntry.item && (
+                    <p className="text-xs leading-relaxed text-[#2A2A28] sm:text-sm dark:text-[#D6D5CE]">
+                      {primaryState === 'available' ? (
+                        'No active registration found. Confirm pricing at a registrar, or check History for past snapshots before buying.'
+                      ) : primaryState === 'taken' && primaryBrand ? (
+                        <>
+                          <strong className="font-semibold text-[#111111] dark:text-[#F5F4EF]">
+                            {primaryEntry.domain} belongs to {primaryBrand.brand}.
+                          </strong>{' '}
+                          This is an established brand and isn&apos;t available to register.
+                          Technical checks are collapsed below.
+                        </>
+                      ) : primaryState === 'taken' ? (
+                        <>
+                          <strong className="font-semibold text-[#111111] dark:text-[#F5F4EF]">
+                            Sorry, {primaryEntry.domain} is already registered.
+                          </strong>{' '}
+                          Confirm whether you own this domain below to unlock site health checks, or
+                          browse other open extensions.
+                        </>
+                      ) : (
+                        'Status could not be confirmed automatically. Verify directly at a registrar.'
+                      )}
+                    </p>
                   )}
-                  <span className="font-mono text-[11px] uppercase tracking-wider text-[#52524E]">
-                    Selected domain
-                  </span>
+
+                  {primaryState === 'taken' && primaryBrand && (
+                    <div className="pt-1">
+                      <a
+                        href={`/domain-health-checker?domain=${encodeURIComponent(primaryEntry.domain)}&inspect=1`}
+                        className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-[#52524E] underline underline-offset-4 hover:text-[#111111] dark:text-[#9B9A92] dark:hover:text-[#B7F52A]"
+                      >
+                        <span>View public DNS &amp; SSL &rarr;</span>
+                      </a>
+                    </div>
+                  )}
                 </div>
 
-                <h2
-                  className={`break-all font-mono text-2xl font-bold leading-tight tracking-tight sm:text-4xl ${primaryDomainColorClass(
-                    primaryEntry.item?.availability ?? null
-                  )}`}
-                >
-                  {primaryEntry.domain}
-                </h2>
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  {primaryEntry.item && (
+                    <button
+                      type="button"
+                      aria-pressed={savedSet.has(primaryEntry.item.domain)}
+                      onClick={() => toggleSaveDomain(primaryEntry.item!)}
+                      className={`brutal-btn h-10 px-3.5 text-xs ${
+                        savedSet.has(primaryEntry.item.domain)
+                          ? 'brutal-btn-primary'
+                          : 'brutal-btn-secondary'
+                      }`}
+                    >
+                      <Bookmark
+                        className={`h-3.5 w-3.5 shrink-0 ${
+                          savedSet.has(primaryEntry.item.domain) ? 'fill-current' : ''
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span>{savedSet.has(primaryEntry.item.domain) ? 'Saved' : 'Save'}</span>
+                    </button>
+                  )}
 
-                {primaryEntry.item && (
-                  <p className="text-xs leading-relaxed text-[#2A2A28] sm:text-sm dark:text-[#D6D5CE]">
-                    {primaryEntry.item.availability === 'available'
-                      ? 'No active registration found. Confirm pricing at a registrar, or open Research for past snapshots before buying.'
-                      : primaryEntry.item.availability === 'taken'
-                        ? 'Already registered. Open Research for owner dates, live preview, and past snapshots.'
-                        : 'Status could not be confirmed automatically. Verify directly at a registrar.'}
-                  </p>
-                )}
-              </div>
-
-              <div className="flex shrink-0 flex-wrap items-center gap-2">
-                {primaryEntry.item && (
                   <button
                     type="button"
-                    aria-pressed={savedSet.has(primaryEntry.item.domain)}
-                    onClick={() => toggleSaveDomain(primaryEntry.item!)}
-                    className={`brutal-btn h-10 px-3.5 text-xs ${
-                      savedSet.has(primaryEntry.item.domain)
-                        ? 'brutal-btn-primary'
-                        : 'brutal-btn-secondary'
-                    }`}
+                    onClick={() => void handleCopyPrimary(primaryEntry.domain)}
+                    className="brutal-btn brutal-btn-secondary h-10 px-3.5 text-xs"
                   >
-                    <Bookmark
-                      className={`h-3.5 w-3.5 shrink-0 ${
-                        savedSet.has(primaryEntry.item.domain) ? 'fill-current' : ''
-                      }`}
-                      aria-hidden="true"
-                    />
-                    <span>{savedSet.has(primaryEntry.item.domain) ? 'Saved' : 'Save'}</span>
+                    {copiedPrimary ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 shrink-0 text-[#2A7A00] dark:text-[#B7F52A]" aria-hidden="true" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>Copy</span>
+                      </>
+                    )}
                   </button>
-                )}
 
-                <button
-                  type="button"
-                  onClick={() => void handleCopyPrimary(primaryEntry.domain)}
-                  className="brutal-btn brutal-btn-secondary h-10 px-3.5 text-xs"
-                >
-                  {copiedPrimary ? (
+                  <a
+                    href={`/domain-research?domain=${encodeURIComponent(primaryEntry.domain)}`}
+                    className="brutal-btn brutal-btn-dark h-10 px-4 text-xs"
+                  >
+                    <span>Check History</span>
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  </a>
+                </div>
+              </div>
+
+              {/* Pre-Buy Risk & Reputation Truth Bar (Surfaced directly on /) */}
+              {primaryEntry.item && (() => {
+                const prebuy = preBuyByDomain[primaryEntry.domain];
+                const isPreBuyLoading =
+                  !prebuy && (streaming || preBuyLoadingDomain === primaryEntry.domain);
+                const reportUrl =
+                  prebuy?.safeBrowsing.transparencyReportUrl ??
+                  `https://transparencyreport.google.com/safe-browsing/search?url=${encodeURIComponent(primaryEntry.domain)}`;
+                const waybackUrl =
+                  prebuy?.history.waybackUrl ??
+                  primaryEntry.item.history.waybackUrl ??
+                  `https://web.archive.org/web/*/${encodeURIComponent(primaryEntry.domain)}`;
+                const crtShUrl =
+                  prebuy?.certHistory.crtShUrl ??
+                  `https://crt.sh/?q=${encodeURIComponent(primaryEntry.domain)}`;
+
+                const verdictBadgeClass =
+                  prebuy?.verdict.level === 'high_risk'
+                    ? 'status-FAIL'
+                    : prebuy?.verdict.level === 'review'
+                      ? 'status-WARN'
+                      : prebuy?.verdict.level === 'clean'
+                        ? 'status-PASS'
+                        : 'status-UNAVAILABLE';
+
+                const sb = prebuy?.safeBrowsing;
+                const df = prebuy?.dnsThreatFilters;
+                const hist = prebuy?.history ?? primaryEntry.item.history;
+                const ct = prebuy?.certHistory;
+
+                return (
+                  <div className="mt-4 border-t-2 border-[#111111]/15 pt-4 dark:border-[#353530]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {prebuy?.verdict.level === 'high_risk' ? (
+                          <ShieldAlert className="h-4 w-4 shrink-0 text-[#C81E1E] dark:text-[#F85149]" aria-hidden="true" />
+                        ) : (
+                          <ShieldCheck className="h-4 w-4 shrink-0 text-[#2A7A00] dark:text-[#B7F52A]" aria-hidden="true" />
+                        )}
+                        <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#111111] dark:text-[#F5F4EF]">
+                          Pre-Buy Risk &amp; Reputation
+                        </span>
+                        {prebuy ? (
+                          <span className={`brutal-badge ${verdictBadgeClass}`}>
+                            {prebuy.verdict.label}
+                          </span>
+                        ) : isPreBuyLoading ? (
+                          <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[#52524E]">
+                            <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                            <span>Checking reputation &amp; history...</span>
+                          </span>
+                        ) : null}
+                      </div>
+
+                      <a
+                        href={`/safe-browsing-checker?domain=${encodeURIComponent(primaryEntry.domain)}`}
+                        className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-[#52524E] underline underline-offset-4 hover:text-[#111111] dark:text-[#9B9A92] dark:hover:text-[#B7F52A]"
+                      >
+                        <span>Full Safe Browsing check</span>
+                        <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                      </a>
+                    </div>
+
+                    {prebuy && (
+                      <p className="mt-1.5 text-xs text-[#2A2A28] dark:text-[#D6D5CE]">
+                        {prebuy.verdict.summary}
+                      </p>
+                    )}
+
+                    <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                      {/* 1. Google Safe Browsing */}
+                      <a
+                        href={reportUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={`flex flex-col justify-between gap-1 border-2 p-2.5 transition-colors hover:border-[#111111] dark:hover:border-[#B7F52A] ${
+                          sb?.status === 'flagged'
+                            ? 'border-[#C81E1E] bg-[#FF4D4D]/10 dark:border-[#DC2626]'
+                            : 'border-[#111111]/20 bg-[#F7F6F2] dark:border-[#353530] dark:bg-[#232320]'
+                        }`}
+                      >
+                        <span className="flex items-center justify-between gap-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#52524E]">
+                          <span>Google Safe Browsing</span>
+                          <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        </span>
+                        <span
+                          className={`font-mono text-xs font-bold ${
+                            sb?.status === 'flagged'
+                              ? 'text-[#C81E1E] dark:text-[#FCA5A5]'
+                              : sb?.status === 'clean'
+                                ? 'text-[#2A7A00] dark:text-[#B7F52A]'
+                                : 'text-[#111111] dark:text-[#E5E4DE]'
+                          }`}
+                        >
+                          {sb?.status === 'flagged'
+                            ? `FLAGGED (${sb.threats.length})`
+                            : sb?.status === 'clean'
+                              ? 'Clean'
+                              : isPreBuyLoading
+                                ? 'Checking...'
+                                : 'Verify on Google'}
+                        </span>
+                      </a>
+
+                      {/* 2. DNS Threat Filters + URLhaus/OpenPhish */}
+                      <div
+                        className={`flex flex-col justify-between gap-1 border-2 p-2.5 ${
+                          df?.status === 'blocked' || primaryEntry.item.safety.status === 'flagged'
+                            ? 'border-[#C81E1E] bg-[#FF4D4D]/10 dark:border-[#DC2626]'
+                            : 'border-[#111111]/20 bg-[#F7F6F2] dark:border-[#353530] dark:bg-[#232320]'
+                        }`}
+                      >
+                        <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#52524E]">
+                          Threat Filters &amp; Feeds
+                        </span>
+                        <span
+                          className={`font-mono text-xs font-bold ${
+                            df?.status === 'blocked' || primaryEntry.item.safety.status === 'flagged'
+                              ? 'text-[#C81E1E] dark:text-[#FCA5A5]'
+                              : df?.status === 'clean'
+                                ? 'text-[#2A7A00] dark:text-[#B7F52A]'
+                                : 'text-[#111111] dark:text-[#E5E4DE]'
+                          }`}
+                        >
+                          {primaryEntry.item.safety.status === 'flagged'
+                            ? `Flagged (${primaryEntry.item.safety.sources.join(', ')})`
+                            : df?.status === 'blocked'
+                              ? `Blocked (${df.blockedBy.length})`
+                              : df?.status === 'clean'
+                                ? 'Clean (1.1.1.2 + Quad9)'
+                                : isPreBuyLoading
+                                  ? 'Checking...'
+                                  : 'Unavailable'}
+                        </span>
+                      </div>
+
+                      {/* 3. Wayback Archive */}
+                      <a
+                        href={waybackUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={`flex flex-col justify-between gap-1 border-2 p-2.5 transition-colors hover:border-[#111111] dark:hover:border-[#B7F52A] ${
+                          (hist.suspiciousPathCount ?? 0) >= 3
+                            ? 'border-[#C81E1E] bg-[#FF4D4D]/10 dark:border-[#DC2626]'
+                            : hist.status === 'found'
+                              ? 'border-[#C98A00]/70 bg-[#FFD026]/15 dark:border-[#F5C423]/60'
+                              : 'border-[#111111]/20 bg-[#F7F6F2] dark:border-[#353530] dark:bg-[#232320]'
+                        }`}
+                      >
+                        <span className="flex items-center justify-between gap-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#52524E]">
+                          <span>Wayback Archive</span>
+                          <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        </span>
+                        <span className="font-mono text-xs font-bold text-[#111111] dark:text-[#F5F4EF]">
+                          {(hist.suspiciousPathCount ?? 0) >= 3
+                            ? `${hist.suspiciousPathCount} spam paths`
+                            : hist.status === 'found'
+                              ? hist.firstYear && hist.lastYear
+                                ? hist.firstYear === hist.lastYear
+                                  ? `Archived ${hist.firstYear}`
+                                  : `${hist.firstYear} to ${hist.lastYear}`
+                                : 'Past site found'
+                              : hist.status === 'none'
+                                ? 'No snapshots'
+                                : isPreBuyLoading
+                                  ? 'Checking...'
+                                  : 'Open archive'}
+                        </span>
+                      </a>
+
+                      {/* 4. SSL Cert Transparency History (crt.sh) */}
+                      <a
+                        href={crtShUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={`flex flex-col justify-between gap-1 border-2 p-2.5 transition-colors hover:border-[#111111] dark:hover:border-[#B7F52A] ${
+                          ct?.hasSubdomainBurst
+                            ? 'border-[#C98A00]/70 bg-[#FFD026]/15 dark:border-[#F5C423]/60'
+                            : 'border-[#111111]/20 bg-[#F7F6F2] dark:border-[#353530] dark:bg-[#232320]'
+                        }`}
+                      >
+                        <span className="flex items-center justify-between gap-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#52524E]">
+                          <span>SSL Cert History</span>
+                          <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        </span>
+                        <span className="font-mono text-xs font-bold text-[#111111] dark:text-[#F5F4EF]">
+                          {ct?.status === 'found'
+                            ? `${ct.totalCerts} certs${ct.uniqueSubdomainCount > 0 ? ` · ${ct.uniqueSubdomainCount} subs` : ''}`
+                            : ct?.status === 'none'
+                              ? '0 past certs'
+                              : isPreBuyLoading
+                                ? 'Checking...'
+                                : 'Open crt.sh'}
+                        </span>
+                      </a>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Context-aware ownership & next-step strip for non-corporate registered domains */}
+              {primaryState === 'taken' && !primaryBrand && (
+                <div className="mt-4 flex flex-col gap-3 border-t-2 border-[#111111]/12 pt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between dark:border-[#353530]">
+                  {!ownershipChoice ? (
                     <>
-                      <Check className="h-3.5 w-3.5 shrink-0 text-[#2A7A00] dark:text-[#B7F52A]" aria-hidden="true" />
-                      <span>Copied</span>
+                      <span className="text-xs font-bold text-[#111111] sm:text-sm dark:text-[#F5F4EF]">
+                        Is this your domain?
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOwnershipByDomain((prev) => ({
+                              ...prev,
+                              [primaryEntry.domain]: 'owner',
+                            }))
+                          }
+                          className="brutal-btn brutal-btn-primary h-9 px-3.5 text-xs"
+                        >
+                          <span>Yes, this is my domain</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOwnershipByDomain((prev) => ({
+                              ...prev,
+                              [primaryEntry.domain]: 'buyer',
+                            }))
+                          }
+                          className="brutal-btn brutal-btn-secondary h-9 px-3.5 text-xs"
+                        >
+                          <span>No, I am looking to buy</span>
+                        </button>
+                      </div>
+                    </>
+                  ) : ownershipChoice === 'owner' ? (
+                    <>
+                      <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                        <span className="font-bold text-[#111111] dark:text-[#F5F4EF]">
+                          Owner tools for {primaryEntry.domain}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOwnershipByDomain((prev) => {
+                              const next = { ...prev };
+                              delete next[primaryEntry.domain];
+                              return next;
+                            })
+                          }
+                          className="cursor-pointer font-mono text-[11px] font-semibold text-[#52524E] underline underline-offset-2 hover:text-[#111111] dark:text-[#9B9A92] dark:hover:text-[#F5F4EF]"
+                        >
+                          Change
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <a
+                          href={`/domain-health-checker?domain=${encodeURIComponent(primaryEntry.domain)}&owned=1`}
+                          className="brutal-btn brutal-btn-primary h-9 px-3.5 text-xs"
+                        >
+                          <span>Run Health Check</span>
+                          <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        </a>
+                        <a
+                          href={`/bulk-dns-checker?domain=${encodeURIComponent(primaryEntry.domain)}&owned=1`}
+                          className="brutal-btn brutal-btn-secondary h-9 px-3 text-xs"
+                        >
+                          <span>DNS &amp; MX</span>
+                        </a>
+                        <a
+                          href={`/bulk-ssl-checker?domain=${encodeURIComponent(primaryEntry.domain)}&owned=1`}
+                          className="brutal-btn brutal-btn-secondary h-9 px-3 text-xs"
+                        >
+                          <span>SSL Certs</span>
+                        </a>
+                        <a
+                          href={`/bulk-spf-dmarc-checker?domain=${encodeURIComponent(primaryEntry.domain)}&owned=1`}
+                          className="brutal-btn brutal-btn-secondary h-9 px-3 text-xs"
+                        >
+                          <span>SPF &amp; DMARC</span>
+                        </a>
+                        <a
+                          href={`/domain-redirect-checker?domain=${encodeURIComponent(primaryEntry.domain)}&owned=1`}
+                          className="brutal-btn brutal-btn-secondary h-9 px-3 text-xs"
+                        >
+                          <span>Redirects</span>
+                        </a>
+                      </div>
                     </>
                   ) : (
                     <>
-                      <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      <span>Copy</span>
+                      <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                        <span className="font-medium text-[#2A2A28] dark:text-[#D6D5CE]">
+                          Showing available extensions below.
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOwnershipByDomain((prev) => ({
+                              ...prev,
+                              [primaryEntry.domain]: 'owner',
+                            }))
+                          }
+                          className="cursor-pointer font-mono text-[11px] font-semibold text-[#52524E] underline underline-offset-2 hover:text-[#111111] dark:text-[#9B9A92] dark:hover:text-[#F5F4EF]"
+                        >
+                          Actually, I own this
+                        </button>
+                      </div>
+                      <a
+                        href={`/domain-health-checker?domain=${encodeURIComponent(primaryEntry.domain)}&inspect=1`}
+                        className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-[#52524E] underline underline-offset-4 hover:text-[#111111] dark:text-[#9B9A92] dark:hover:text-[#B7F52A]"
+                      >
+                        <span>View public DNS &amp; SSL &rarr;</span>
+                      </a>
                     </>
                   )}
-                </button>
-
-                <a
-                  href={`/domain-research?domain=${encodeURIComponent(primaryEntry.domain)}`}
-                  className="brutal-btn brutal-btn-dark h-10 px-4 text-xs"
-                >
-                  <span>Open Research</span>
-                  <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                </a>
-
-                {primaryEntry.item?.availability === 'taken' && (
-                  <a
-                    href={`/domain-health-checker?domain=${encodeURIComponent(primaryEntry.domain)}`}
-                    className="brutal-btn brutal-btn-secondary h-10 px-3.5 text-xs"
-                  >
-                    <span>Health Check</span>
-                  </a>
-                )}
-              </div>
-            </div>
-          </section>
-        )}
+                </div>
+              )}
+            </section>
+          );
+        })()}
 
         {/* 4. Telemetry & Filter Console */}
         {hasResults && (
@@ -1069,7 +1492,7 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
                           href={`/domain-research?domain=${encodeURIComponent(domain)}`}
                           className="inline-flex h-7 min-w-[68px] items-center justify-center border border-[#111111]/35 bg-[#F7F6F2] px-2.5 font-mono text-[11px] font-bold text-[#111111] transition-colors hover:border-[#111111] hover:bg-[#111111] hover:text-[#B7F52A] dark:border-[#4A4A43] dark:bg-[#232320] dark:text-[#F5F4EF] dark:hover:border-[#B7F52A] dark:hover:bg-[#B7F52A] dark:hover:text-[#111111]"
                         >
-                          Research
+                          History
                         </a>
                       ) : (
                         <button

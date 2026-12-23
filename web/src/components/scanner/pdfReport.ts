@@ -130,7 +130,15 @@ export function buildAuditPrintHtml(
                 <td style="padding:5px 6px;border:1px solid #111111;">${escapeHtml(r.dns.status)} (${escapeHtml(r.dns.mailProvider ?? r.dns.a[0] ?? 'None')})</td>
                 <td style="padding:5px 6px;border:1px solid #111111;">SPF ${r.emailAuth.spf.lookupCount}/10 | p=${escapeHtml(r.emailAuth.dmarc.policy)}</td>
                 <td style="padding:5px 6px;border:1px solid #111111;">${r.ssl.daysRemaining !== null ? `${r.ssl.daysRemaining}d left` : escapeHtml(r.ssl.errorCode ?? 'N/A')}</td>
-                <td style="padding:5px 6px;border:1px solid #111111;">${r.security.dnsbl && r.security.dnsbl.hits.length > 0 ? 'BLACKLISTED' : escapeHtml(r.security.status)}</td>
+                <td style="padding:5px 6px;border:1px solid #111111;">${
+                  r.security.safeBrowsing?.status === 'flagged'
+                    ? 'GOOGLE FLAGGED'
+                    : r.security.dnsThreatFilters?.status === 'blocked'
+                      ? 'DNS BLOCKED'
+                      : r.security.dnsbl && r.security.dnsbl.hits.length > 0
+                        ? 'BLACKLISTED'
+                        : escapeHtml(r.security.status)
+                }</td>
                 <td style="padding:5px 6px;border:1px solid #111111;">${r.rdap.daysUntilExpiry !== null ? `${r.rdap.daysUntilExpiry}d left` : 'Hidden'}</td>
                 <td style="padding:5px 6px;border:1px solid #111111;">${r.redirect.loopDetected ? 'LOOP' : `${r.redirect.hopCount}h (${r.redirect.upgradesToHttps ? 'HTTPS' : 'HTTP'})`}</td>
               </tr>

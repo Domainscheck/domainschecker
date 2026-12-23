@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   Compass,
+  EyeOff,
   FileSearch,
+  HardDrive,
   HeartPulse,
   Network,
   Send,
@@ -35,8 +37,8 @@ export const TOOL_MODES: readonly ToolModeConfig[] = [
   },
   {
     id: 'research',
-    label: 'Research',
-    activeLabel: 'Research',
+    label: 'History',
+    activeLabel: 'History',
     href: '/domain-research',
     icon: FileSearch,
     placeholder: 'Enter a domain name',
@@ -244,6 +246,28 @@ export function ToolModePills({
         })}
       </div>
     </>
+  );
+}
+
+/**
+ * Ultra-thin 3-item privacy strip rendered directly under idle search boxes.
+ */
+export function SearchPrivacyStrip() {
+  return (
+    <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 font-mono text-[11px] font-normal text-[#52524E] dark:text-[#9B9A92]">
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+        <EyeOff className="h-3 w-3 shrink-0 opacity-80" strokeWidth={1.75} aria-hidden="true" />
+        <span>Not logged</span>
+      </span>
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+        <ShieldCheck className="h-3 w-3 shrink-0 opacity-80" strokeWidth={1.75} aria-hidden="true" />
+        <span>No registrar tracking</span>
+      </span>
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+        <HardDrive className="h-3 w-3 shrink-0 opacity-80" strokeWidth={1.75} aria-hidden="true" />
+        <span>Local-only saves</span>
+      </span>
+    </div>
   );
 }
 

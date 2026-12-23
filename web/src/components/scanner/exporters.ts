@@ -45,6 +45,8 @@ export function buildCsvReport(results: readonly DomainDiagnosticResult[]): stri
     'http_headers_missing',
     'mail_reputation_status',
     'threat_listed',
+    'google_safe_browsing',
+    'dns_threat_filters',
     'rdap_expiry_status',
     'expires_at',
     'days_until_expiry',
@@ -100,6 +102,16 @@ export function buildCsvReport(results: readonly DomainDiagnosticResult[]): stri
           : mailRep.status
         : '',
       r.security.threatIntel.listed ? r.security.threatIntel.sources.join('|') : 'NOT_LISTED',
+      r.security.safeBrowsing
+        ? r.security.safeBrowsing.status === 'flagged'
+          ? `FLAGGED (${r.security.safeBrowsing.threats.join('|')})`
+          : r.security.safeBrowsing.status.toUpperCase()
+        : 'NOT_CHECKED',
+      r.security.dnsThreatFilters
+        ? r.security.dnsThreatFilters.status === 'blocked'
+          ? `BLOCKED (${r.security.dnsThreatFilters.blockedBy.join('|')})`
+          : r.security.dnsThreatFilters.status.toUpperCase()
+        : 'NOT_CHECKED',
       r.rdap.expiryStatus ?? r.rdap.status,
       r.rdap.expiresAt ?? '',
       r.rdap.daysUntilExpiry ?? '',
@@ -171,7 +183,7 @@ export function buildMarkdownReport(results: readonly DomainDiagnosticResult[]):
       r.ssl.daysRemaining !== null
         ? `${statusTag(r.ssl.status)} ${r.ssl.daysRemaining}d (${r.ssl.protocol ?? 'TLS'})`
         : `${statusTag(r.ssl.status)} ${r.ssl.connectionState ?? r.ssl.errorCode ?? 'Unavailable'}`;
-    const secCol = `${statusTag(r.security.status)} ${r.security.dnssec.validationState ?? 'dnssec'}`;
+    const secCol = `${statusTag(r.security.status)} ${r.security.safeBrowsing?.status === 'flagged' ? 'GSB:FLAGGED' : r.security.dnsThreatFilters?.status === 'blocked' ? 'DNS:BLOCKED' : (r.security.dnssec.validationState ?? 'dnssec')}`;
     const rdapCol =
       r.rdap.daysUntilExpiry !== null
         ? `${statusTag(r.rdap.expiryStatus ?? r.rdap.status)} ${r.rdap.daysUntilExpiry}d`

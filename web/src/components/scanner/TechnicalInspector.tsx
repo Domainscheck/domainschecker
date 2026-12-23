@@ -438,6 +438,65 @@ export const TechnicalInspector = memo(function TechnicalInspector({
               </div>
             )}
 
+            {result.security.safeBrowsing && (
+              <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-xs font-bold uppercase">
+                    Google Safe Browsing ({result.security.safeBrowsing.provider})
+                  </span>
+                  <StatusPill
+                    status={
+                      result.security.safeBrowsing.status === 'flagged'
+                        ? 'FAIL'
+                        : result.security.safeBrowsing.status === 'clean'
+                          ? 'PASS'
+                          : 'UNAVAILABLE'
+                    }
+                    compact
+                  />
+                </div>
+                <p className="mt-1 font-mono text-xs text-[#2A2A28]">
+                  {result.security.safeBrowsing.note}
+                </p>
+                {result.security.safeBrowsing.threats.length > 0 && (
+                  <div className="mt-1 font-mono text-[11px] font-bold text-[#C81E1E]">
+                    Threats: {result.security.safeBrowsing.threats.join(', ')}
+                  </div>
+                )}
+                <a
+                  href={result.security.safeBrowsing.transparencyReportUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-1 inline-block font-mono text-[11px] font-semibold underline"
+                >
+                  Open Google Transparency Report
+                </a>
+              </div>
+            )}
+
+            {result.security.dnsThreatFilters && (
+              <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-xs font-bold uppercase">
+                    Public DNS Threat Filters (1.1.1.2 &amp; Quad9)
+                  </span>
+                  <StatusPill
+                    status={
+                      result.security.dnsThreatFilters.status === 'blocked'
+                        ? 'FAIL'
+                        : result.security.dnsThreatFilters.status === 'clean'
+                          ? 'PASS'
+                          : 'UNAVAILABLE'
+                    }
+                    compact
+                  />
+                </div>
+                <p className="mt-1 font-mono text-xs text-[#2A2A28]">
+                  {result.security.dnsThreatFilters.note}
+                </p>
+              </div>
+            )}
+
             <div className="border-2 border-[#111111] bg-[#F7F6F2] p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-mono text-xs font-bold uppercase">

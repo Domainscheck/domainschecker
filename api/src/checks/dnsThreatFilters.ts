@@ -1,0 +1,278 @@
+import { fetch } from 'undici';
+import { LruCache } from '../dsa/lruCache.js';
+
+export type DnsFilterProviderStatus = 'clean' | 'blocked' | 'not_applicable' | 'unavailable';
+
+export interface DnsFilterProviderResult {
+  provider: 'Cloudflare Security (1.1.1.2)' | 'Quad9 (9.9.9.9)';
+  status: DnsFilterProviderStatus;
+  note: string;
+}
+
+export interface DnsThreatFiltersResult {
+  status: 'clean' | 'blocked' | 'unavailable';
+  blockedBy: string[];
+  providers: DnsFilterProviderResult[];
+  checkedAt: string;
+  cached: boolean;
+  note: string;
+}
+
+interface DohJsonAnswer {
+  type?: number;
+  data?: string;
+}
+
+interface DohJsonResponse {
+  Status?: number;
+  Answer?: DohJsonAnswer[];
+  Authority?: Array<{ type?: number; data?: string }>;
+}
+
+export type DnsThreatFetcher = (
+  url: string,
+  init?: { signal?: AbortSignal; headers?: Record<string, string> }
+) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
+
+const FILTER_CACHE_MAX = 2_000;
+const FILTER_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const FILTER_TIMEOUT_MS = 2_000;
+
+const filterCache = new LruCache<string, DnsThreatFiltersResult>({
+  maxCapacity: FILTER_CACHE_MAX,
+  ttlMs: FILTER_CACHE_TTL_MS,
+  sweepIntervalMs: 5 * 60 * 1000,
+});
+
+const inFlightFilters = new Map<string, Promise<DnsThreatFiltersResult>>();
+
+async function defaultDohFetch(
+  url: string,
+  init?: { signal?: AbortSignal; headers?: Record<string, string> }
+): Promise<{ ok: boolean; status: number; json(): Promise<unknown> }> {
+  const res = await fetch(url, {
+    method: 'GET',
+    signal: init?.signal,
+    headers: {
+      accept: 'application/dns-json',
+      'user-agent': 'domainschecker.net/1.0 (+https://domainschecker.net)',
+      ...(init?.headers ?? {}),
+    },
+  });
+  return {
+    ok: res.ok,
+    status: res.status,
+    json: () => res.json(),
+  };
+}
+
+async function queryDoh(
+  url: string,
+  fetcher: DnsThreatFetcher
+): Promise<DohJsonResponse | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FILTER_TIMEOUT_MS);
+  timer.unref();
+  try {
+    const res = await fetcher(url, {
+      signal: controller.signal,
+      headers: { accept: 'application/dns-json' },
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as DohJsonResponse;
+    if (!data || typeof data.Status !== 'number') return null;
+    return data;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function getTypeAAnswers(resp: DohJsonResponse | null): string[] {
+  if (!resp || !Array.isArray(resp.Answer)) return [];
+  return resp.Answer
+    .filter((a) => a.type === 1 && typeof a.data === 'string')
+    .map((a) => a.data!.trim());
+}
+
+function isSinkholeIp(ip: string): boolean {
+  return ip === '0.0.0.0' || ip === '::';
+}
+
+export function clearDnsThreatFilterCacheForTest(): void {
+  filterCache.clear();
+  inFlightFilters.clear();
+}
+
+export async function checkDnsThreatFilters(
+  domain: string,
+  options?: { fetcher?: DnsThreatFetcher }
+): Promise<DnsThreatFiltersResult> {
+  const normalized = domain.trim().toLowerCase().replace(/\.+$/, '');
+  const checkedAt = new Date().toISOString();
+
+  if (!normalized || !normalized.includes('.')) {
+    return {
+      status: 'unavailable',
+      blockedBy: [],
+      providers: [
+        {
+          provider: 'Cloudflare Security (1.1.1.2)',
+          status: 'unavailable',
+          note: 'Invalid domain name.',
+        },
+        {
+          provider: 'Quad9 (9.9.9.9)',
+          status: 'unavailable',
+          note: 'Invalid domain name.',
+        },
+      ],
+      checkedAt,
+      cached: false,
+      note: 'Invalid domain name for DNS threat filter checks.',
+    };
+  }
+
+  const useCache = !options?.fetcher;
+  if (useCache) {
+    const cached = filterCache.get(normalized);
+    if (cached) {
+      return { ...cached, cached: true };
+    }
+    const existing = inFlightFilters.get(normalized);
+    if (existing) {
+      const shared = await existing;
+      return { ...shared, cached: true };
+    }
+  }
+
+  const run = async (): Promise<DnsThreatFiltersResult> => {
+    const fetcher = options?.fetcher ?? defaultDohFetch;
+    const enc = encodeURIComponent(normalized);
+
+    const [baseline, cfSec, quad9] = await Promise.all([
+      queryDoh(`https://cloudflare-dns.com/dns-query?name=${enc}&type=A`, fetcher),
+      queryDoh(`https://security.cloudflare-dns.com/dns-query?name=${enc}&type=A`, fetcher),
+      queryDoh(`https://dns.quad9.net:5053/dns-query?name=${enc}&type=A`, fetcher),
+    ]);
+
+    const baselineIps = getTypeAAnswers(baseline);
+    const hasRealA =
+      baseline !== null &&
+      baseline.Status === 0 &&
+      baselineIps.some((ip) => !isSinkholeIp(ip));
+    const baselineIsNxdomain = baseline !== null && baseline.Status === 3;
+    const baselineAllSinkhole =
+      baselineIps.length > 0 && baselineIps.every((ip) => isSinkholeIp(ip));
+
+    // Evaluate Cloudflare Security (1.1.1.2)
+    let cfResult: DnsFilterProviderResult;
+    if (!cfSec) {
+      cfResult = {
+        provider: 'Cloudflare Security (1.1.1.2)',
+        status: 'unavailable',
+        note: 'Cloudflare Security resolver did not respond in time.',
+      };
+    } else {
+      const cfIps = getTypeAAnswers(cfSec);
+      const cfSinkholed = cfSec.Status === 0 && cfIps.some((ip) => isSinkholeIp(ip));
+      if (cfSinkholed && !baselineAllSinkhole) {
+        cfResult = {
+          provider: 'Cloudflare Security (1.1.1.2)',
+          status: 'blocked',
+          note: 'Blocked by Cloudflare Security (1.1.1.2) malware and phishing filter.',
+        };
+      } else {
+        cfResult = {
+          provider: 'Cloudflare Security (1.1.1.2)',
+          status: 'clean',
+          note: 'Not blocked by Cloudflare Security (1.1.1.2).',
+        };
+      }
+    }
+
+    // Evaluate Quad9 (9.9.9.9) — strict false-positive guard
+    let q9Result: DnsFilterProviderResult;
+    if (!quad9) {
+      q9Result = {
+        provider: 'Quad9 (9.9.9.9)',
+        status: 'unavailable',
+        note: 'Quad9 threat resolver did not respond in time.',
+      };
+    } else {
+      const hasAuthority = Array.isArray(quad9.Authority) && quad9.Authority.length > 0;
+      if (hasRealA && quad9.Status === 3 && !hasAuthority) {
+        q9Result = {
+          provider: 'Quad9 (9.9.9.9)',
+          status: 'blocked',
+          note: 'Blocked by Quad9 (9.9.9.9) threat intelligence filter.',
+        };
+      } else if (!hasRealA && baselineIsNxdomain) {
+        q9Result = {
+          provider: 'Quad9 (9.9.9.9)',
+          status: 'not_applicable',
+          note: 'Domain has no active DNS A record to test against DNS sinkholes.',
+        };
+      } else {
+        q9Result = {
+          provider: 'Quad9 (9.9.9.9)',
+          status: 'clean',
+          note: 'Not blocked by Quad9 (9.9.9.9).',
+        };
+      }
+    }
+
+    const providers = [cfResult, q9Result];
+    const blockedBy = providers.filter((p) => p.status === 'blocked').map((p) => p.provider);
+    const anyAvailable = providers.some((p) => p.status !== 'unavailable');
+
+    let status: DnsThreatFiltersResult['status'];
+    let note: string;
+    if (blockedBy.length > 0) {
+      status = 'blocked';
+      note = `Blocked by ${blockedBy.join(' and ')}.`;
+    } else if (!anyAvailable) {
+      status = 'unavailable';
+      note = 'Public DNS threat filters did not respond in time.';
+    } else {
+      status = 'clean';
+      const activeClean = providers
+        .filter((p) => p.status === 'clean')
+        .map((p) => p.provider);
+      const naCount = providers.filter((p) => p.status === 'not_applicable').length;
+      if (activeClean.length > 0) {
+        note =
+          naCount > 0
+            ? `Not blocked by ${activeClean.join(', ')} (domain has no active A record for Quad9 sinkhole check).`
+            : `Not blocked by ${activeClean.join(' or ')}.`;
+      } else {
+        note = 'Domain has no active DNS A record to test against DNS sinkholes.';
+      }
+    }
+
+    const result: DnsThreatFiltersResult = {
+      status,
+      blockedBy,
+      providers,
+      checkedAt,
+      cached: false,
+      note,
+    };
+
+    if (useCache && result.status !== 'unavailable') {
+      filterCache.set(normalized, result);
+    }
+    return result;
+  };
+
+  if (!useCache) {
+    return await run();
+  }
+
+  const promise = run().finally(() => {
+    inFlightFilters.delete(normalized);
+  });
+  inFlightFilters.set(normalized, promise);
+  return await promise;
+}

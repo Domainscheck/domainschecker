@@ -1,0 +1,135 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import SafeBrowsingChecker from '../components/scanner/SafeBrowsingChecker';
+import StaticKnowledgeSection, {
+  type KnowledgeSection,
+  type RfcTableRow,
+} from '../components/StaticKnowledgeSection.astro';
+import type { FaqEntry } from '../components/SEOHead.astro';
+
+const sections: KnowledgeSection[] = [
+  {
+    heading: 'How Google Safe Browsing and DNS Threat Checks Work',
+    body: 'Most domain search tools only tell you if a name is available or taken. Before you buy an expired domain or link to a partner site, you need to know whether browsers or DNS resolvers block it. This tool checks Google Safe Browsing (via the commercial Google Web Risk API when configured), Cloudflare Security (1.1.1.2), Quad9 (9.9.9.9), URLhaus, and OpenPhish in one run.',
+    bullets: [
+      'When live Google Web Risk lookups are not configured on the server, each row shows a direct Google Transparency Report link so you can verify status with zero guesswork.',
+      'Quad9 (9.9.9.9) only reports a block when standard DNS (1.1.1.1) confirms the domain has real A records, preventing false positives on unregistered domains.',
+      'Paste up to 25 domains at once and export CSV or Markdown tables for client audits or pre-buy shortlists.',
+    ],
+  },
+  {
+    heading: 'What to Do if a Domain Is Flagged',
+    body: 'A flagged domain triggers red warning screens in Chrome, Safari, and Firefox, and gets dropped by security DNS resolvers on corporate and home networks. Do not launch a brand or send email from a flagged domain until the underlying cause is resolved.',
+    bullets: [
+      'If you are buying a domain: walk away or confirm with the seller why it was flagged before paying.',
+      'If you own the domain: audit server files, CMS plugins, and user accounts for injected phishing pages or malware scripts.',
+      'After removing the threat, request a review in Google Search Console under Security Issues and contact any blocking DNS resolver.',
+    ],
+  },
+];
+
+const tableRows: RfcTableRow[] = [
+  {
+    code: 'MALWARE',
+    severity: 'FAIL',
+    rfc: 'Google',
+    meaning: 'Google lists the domain for hosting or distributing malicious software.',
+    fix: 'Clean compromised files on the server and request review in Google Search Console.',
+  },
+  {
+    code: 'SOCIAL_ENGINEERING',
+    severity: 'FAIL',
+    rfc: 'Google',
+    meaning: 'Google lists the domain for phishing or deceptive login pages.',
+    fix: 'Remove deceptive pages, rotate admin credentials, and request review in Search Console.',
+  },
+  {
+    code: 'UNWANTED_SOFTWARE',
+    severity: 'FAIL',
+    rfc: 'Google',
+    meaning: 'Downloads served from this domain violate browser unwanted software policies.',
+    fix: 'Audit distributed binaries and installers, then submit a review request.',
+  },
+  {
+    code: 'Cloudflare 1.1.1.2 Block',
+    severity: 'FAIL',
+    rfc: 'DNS Filter',
+    meaning: 'Cloudflare Security resolver sinkholed the domain to 0.0.0.0.',
+    fix: 'Inspect site content for abuse, then report remediation via Cloudflare Radar.',
+  },
+  {
+    code: 'Quad9 9.9.9.9 Block',
+    severity: 'FAIL',
+    rfc: 'DNS Filter',
+    meaning: 'Quad9 blocked an active domain that resolves normally on 1.1.1.1.',
+    fix: 'Check Quad9 domain lookup for the upstream threat feed and request delisting after cleanup.',
+  },
+  {
+    code: 'URLhaus / OpenPhish',
+    severity: 'FAIL',
+    rfc: 'Threat Feed',
+    meaning: 'The domain matches an active entry on URLhaus malware or OpenPhish phishing feeds.',
+    fix: 'Remove malicious URLs and contact the feed maintainer to verify cleanup.',
+  },
+];
+
+const faqs: FaqEntry[] = [
+  {
+    question: 'Is this the official Google Safe Browsing check?',
+    answer:
+      'For commercial accuracy and Terms of Service compliance, this tool uses Google Web Risk API (which queries the same Chrome Safe Browsing threat lists) when configured, and always provides direct links to the official Google Transparency Report.',
+  },
+  {
+    question: 'What if the Google Safe Browsing column says VERIFY?',
+    answer:
+      'That means live Google Web Risk API queries are not configured or reached a temporary quota limit on the server. We never guess a clean result. Click the Google link in that row to open Google Transparency Report directly.',
+  },
+  {
+    question: 'Why check Cloudflare 1.1.1.2 and Quad9 alongside Google?',
+    answer:
+      'Google Safe Browsing protects browsers, while Cloudflare Security and Quad9 block malware and phishing at the DNS layer. Checking all layers catches threats before one list catches up to another.',
+  },
+  {
+    question: 'Can I check multiple domains at once?',
+    answer:
+      'Yes. Paste up to 25 domains separated by newlines, commas, or spaces to run checks in parallel and export the table to CSV or Markdown.',
+  },
+];
+---
+
+<BaseLayout
+  activePath="/safe-browsing-checker"
+  title="Safe Browsing & Threat Checker | domainschecker.net"
+  description="Check up to 25 domains against Google Safe Browsing (Web Risk), Cloudflare 1.1.1.2, Quad9 9.9.9.9, URLhaus, and OpenPhish. Export CSV or Markdown."
+  canonicalPath="/safe-browsing-checker"
+  appName="domainschecker.net Safe Browsing and Domain Reputation Checker"
+  faqs={faqs}
+  breadcrumbs={[
+    { name: 'Home', path: '/' },
+    { name: 'Safe Browsing Checker', path: '/safe-browsing-checker' },
+  ]}
+>
+  <section class="mb-6">
+    <div class="flex flex-wrap items-center gap-2">
+      <span class="brutal-badge status-PASS">UP TO 25 DOMAINS</span>
+      <span class="brutal-badge bg-white">NO SIGNUP REQUIRED</span>
+    </div>
+    <h1 class="mt-3 text-3xl leading-[1.06] sm:text-5xl">
+      Safe Browsing &amp; Domain Reputation Checker
+    </h1>
+    <p class="mt-2 max-w-3xl text-base leading-relaxed text-[#2A2A28]">
+      Check whether Google Safe Browsing, Cloudflare Security (1.1.1.2), Quad9 (9.9.9.9), URLhaus, or OpenPhish flag a domain for malware or phishing before you buy, click, or deploy.
+    </p>
+  </section>
+
+  <SafeBrowsingChecker client:load />
+
+  <StaticKnowledgeSection
+    activePath="/safe-browsing-checker"
+    sections={sections}
+    tableTitle="Safe Browsing and Threat Filter Signals"
+    tableIntro="What each threat label means and the exact next step when a domain is flagged."
+    tableRows={tableRows}
+    faqs={faqs}
+  />
+</BaseLayout>

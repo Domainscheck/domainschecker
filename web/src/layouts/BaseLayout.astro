@@ -21,6 +21,7 @@ const isGuidesActive =
   activePath === '/guides' ||
   activePath.startsWith('/guides/') ||
   activePath === '/mxtoolbox-alternative';
+const isSafeBrowsingActive = activePath === '/safe-browsing-checker';
 const primaryToolRoutes = TOOL_ROUTES.filter((r) => r.path !== '/domain-monitoring');
 const monitoringRoute = TOOL_ROUTES.find((r) => r.path === '/domain-monitoring');
 const isMonitoringActive = activePath === '/domain-monitoring';
@@ -65,6 +66,18 @@ const isMonitoringActive = activePath === '/domain-monitoring';
         <!-- Minimal Top Nav + Theme Toggle -->
         <div class="flex items-center gap-1.5 sm:gap-2.5">
           <nav aria-label="Primary navigation" class="hidden items-center gap-3 sm:flex">
+            <a
+              href="/safe-browsing-checker"
+              aria-current={isSafeBrowsingActive ? 'page' : undefined}
+              class={`inline-flex h-8 items-center justify-center whitespace-nowrap border-b-2 px-2 font-mono text-xs leading-none transition-colors duration-150 ${
+                isSafeBrowsingActive
+                  ? 'border-[#111111] font-semibold text-[#111111] dark:border-[#B7F52A] dark:text-[#F5F4EF]'
+                  : 'border-transparent font-medium text-[#52524E] hover:text-[#111111] dark:text-[#9B9A92] dark:hover:text-[#F5F4EF]'
+              }`}
+            >
+              Safe Browsing
+            </a>
+
             <a
               href="/guides"
               aria-current={isGuidesActive ? 'page' : undefined}
@@ -690,7 +703,7 @@ const isMonitoringActive = activePath === '/domain-monitoring';
               researchLink.href = '/domain-research?domain=' + encodeURIComponent(domain);
               researchLink.className =
                 'underline underline-offset-2 hover:text-[#111111] dark:hover:text-[#B7F52A]';
-              researchLink.textContent = 'Research';
+              researchLink.textContent = 'History';
               links.appendChild(researchLink);
 
               var healthLink = document.createElement('a');

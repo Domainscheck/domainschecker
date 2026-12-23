@@ -5,6 +5,7 @@ import { sanitizeDomain } from '../dsa/sanitizer.js';
 import { runWorkerPool } from '../dsa/workerPool.js';
 import { detectPrimaryMailProvider } from '../data/mxProviders.js';
 import { rdapIndex } from '../data/rdapIndex.js';
+import { safeBrowsing, type SafeBrowsingResult } from '../data/safeBrowsing.js';
 import { isPrivateOrReservedIp, pinnedRequest } from '../utils/networkGuard.js';
 import {
   checkFastAvailability,
@@ -15,6 +16,9 @@ import {
   type VerificationSource,
   type WaybackHistoryInfo,
 } from './availability.js';
+import { checkCertHistory, type CertHistoryInfo } from './certHistory.js';
+import { checkDnsThreatFilters, type DnsThreatFiltersResult } from './dnsThreatFilters.js';
+import { computePreBuyVerdict, type PreBuyVerdict } from './preBuyVerdict.js';
 import { checkRdap, normalizeRdapTarget } from './rdap.js';
 
 const RESEARCH_CACHE_MAX = 1_000;
@@ -110,6 +114,10 @@ export interface DomainResearchResult {
   registration: ResearchRegistrationInfo;
   history: WaybackHistoryInfo;
   safety: SafetySummary;
+  safeBrowsing?: SafeBrowsingResult;
+  dnsThreatFilters?: DnsThreatFiltersResult;
+  certHistory?: CertHistoryInfo;
+  preBuyVerdict?: PreBuyVerdict;
   dns: ResearchDnsSummary;
   preview: SitePreviewInfo;
   nameScore: DomainNameScore;
@@ -686,34 +694,47 @@ export async function runDomainResearch(domain: string): Promise<DomainResearchR
       .filter((t) => t !== tld)
       .map((t) => `${sld}.${t}`);
 
-    const [fast, rdapRes, historyRes, preview, dnsSummary, altResults, extResults] =
-      await Promise.all([
-        checkFastAvailability(domain, { isPrimary: true }),
-        checkRdap(domain),
-        lookupDomainHistory(domain),
-        fetchSitePreview(domain),
-        checkResearchDns(domain),
-        runWorkerPool(altCandidates, ALT_CONCURRENCY, async (candidate) => {
-          const item = await checkFastAvailability(candidate);
-          return {
-            domain: candidate,
-            tld: splitApexParts(candidate).tld,
-            availability: item.availability,
-            verificationSource: item.verificationSource,
-            registrar: item.registrar,
-          } satisfies AlternativeDomainItem;
-        }),
-        runWorkerPool(siblingDomains, ALT_CONCURRENCY, async (sib) => {
-          const item = await checkFastAvailability(sib);
-          return {
-            domain: sib,
-            tld: splitApexParts(sib).tld,
-            availability: item.availability,
-            verificationSource: item.verificationSource,
-            registrar: item.registrar,
-          } satisfies AlternativeDomainItem;
-        }),
-      ]);
+    const [
+      fast,
+      rdapRes,
+      historyRes,
+      preview,
+      dnsSummary,
+      altResults,
+      extResults,
+      sbResult,
+      dnsFilterResult,
+      certHistory,
+    ] = await Promise.all([
+      checkFastAvailability(domain, { isPrimary: true }),
+      checkRdap(domain),
+      lookupDomainHistory(domain),
+      fetchSitePreview(domain),
+      checkResearchDns(domain),
+      runWorkerPool(altCandidates, ALT_CONCURRENCY, async (candidate) => {
+        const item = await checkFastAvailability(candidate);
+        return {
+          domain: candidate,
+          tld: splitApexParts(candidate).tld,
+          availability: item.availability,
+          verificationSource: item.verificationSource,
+          registrar: item.registrar,
+        } satisfies AlternativeDomainItem;
+      }),
+      runWorkerPool(siblingDomains, ALT_CONCURRENCY, async (sib) => {
+        const item = await checkFastAvailability(sib);
+        return {
+          domain: sib,
+          tld: splitApexParts(sib).tld,
+          availability: item.availability,
+          verificationSource: item.verificationSource,
+          registrar: item.registrar,
+        } satisfies AlternativeDomainItem;
+      }),
+      safeBrowsing.check(domain),
+      checkDnsThreatFilters(domain),
+      checkCertHistory(domain),
+    ]);
 
     const rdapBase = rdapIndex.getRdapBaseUrl(domain);
     const whoisServer = rdapIndex.getWhoisServer(domain);
@@ -735,6 +756,32 @@ export async function runDomainResearch(domain: string): Promise<DomainResearchR
       .slice()
       .sort((a, b) => rankAvailability(a.availability) - rankAvailability(b.availability));
 
+    const preBuyVerdict = computePreBuyVerdict({
+      safety: fast.safety,
+      safeBrowsing: sbResult,
+      dnsThreatFilters: dnsFilterResult,
+      history: historyRes.history,
+      certHistory,
+    });
+
+    const isThreatFlagged =
+      fast.safety.status === 'flagged' ||
+      sbResult.status === 'flagged' ||
+      dnsFilterResult.status === 'blocked';
+    const rawNameScore = computeDomainNameScore(
+      domain,
+      isThreatFlagged ? 'flagged' : fast.safety.status
+    );
+    const nameScore: DomainNameScore =
+      sbResult.status === 'flagged' || dnsFilterResult.status === 'blocked'
+        ? {
+            ...rawNameScore,
+            overall: Math.min(rawNameScore.overall, 25),
+            label: 'Weak',
+            note: 'Capped at 25 because Google Safe Browsing or a public DNS threat filter flagged this domain.',
+          }
+        : rawNameScore;
+
     const result: DomainResearchResult = {
       domain,
       sld,
@@ -747,9 +794,13 @@ export async function runDomainResearch(domain: string): Promise<DomainResearchR
       registration,
       history: historyRes.history,
       safety: fast.safety,
+      safeBrowsing: sbResult,
+      dnsThreatFilters: dnsFilterResult,
+      certHistory,
+      preBuyVerdict,
       dns: dnsSummary,
       preview,
-      nameScore: computeDomainNameScore(domain, fast.safety.status),
+      nameScore,
       alternatives: sortedAlternatives,
       extensions: extResults,
       googleSearchUrl: `https://www.google.com/search?q=site:${encodeURIComponent(domain)}`,

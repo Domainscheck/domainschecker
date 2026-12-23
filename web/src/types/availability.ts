@@ -1,8 +1,12 @@
+import type { DnsThreatFiltersResult, SafeBrowsingResult } from './diagnostics';
+
 export type AvailabilityState = 'available' | 'taken' | 'unknown';
 export type AvailabilityGroupId = 'popular' | 'business' | 'tech' | 'shop' | 'creative';
 export type VerificationSource = 'RDAP' | 'WHOIS' | 'DNS' | 'NONE';
 export type WaybackStatus = 'found' | 'none' | 'unavailable';
 export type ThreatStatus = 'flagged' | 'clean' | 'unavailable';
+export type CertHistoryStatus = 'found' | 'none' | 'unavailable';
+export type PreBuyVerdictLevel = 'clean' | 'review' | 'high_risk' | 'incomplete';
 
 export interface WaybackHistoryInfo {
   status: WaybackStatus;
@@ -10,8 +14,46 @@ export interface WaybackHistoryInfo {
   lastYear: number | null;
   archivedMonths: number;
   capped: boolean;
+  totalCaptures?: number;
+  redirectRatio?: number | null;
+  suspiciousPathCount?: number;
+  suspiciousSignals?: string[];
   note: string;
   waybackUrl: string;
+}
+
+export interface CertHistoryInfo {
+  status: CertHistoryStatus;
+  totalCerts: number;
+  firstYear: number | null;
+  lastYear: number | null;
+  uniqueSubdomainCount: number;
+  sampleSubdomains: string[];
+  hasSubdomainBurst: boolean;
+  note: string;
+  crtShUrl: string;
+  checkedAt: string;
+  cached: boolean;
+}
+
+export interface PreBuyVerdict {
+  level: PreBuyVerdictLevel;
+  label: 'Clean' | 'Review history' | 'High risk' | 'Incomplete checks';
+  summary: string;
+  reasons: string[];
+  checksCompleted: number;
+  checksTotal: number;
+}
+
+export interface PreBuyAuditBundle {
+  domain: string;
+  safety?: SafetySummary;
+  safeBrowsing: SafeBrowsingResult;
+  dnsThreatFilters: DnsThreatFiltersResult;
+  history: WaybackHistoryInfo;
+  certHistory: CertHistoryInfo;
+  verdict: PreBuyVerdict;
+  checkedAt?: string;
 }
 
 export interface SafetySummary {
@@ -67,6 +109,15 @@ export type AvailabilityStreamEvent =
       type: 'history';
       domain: string;
       history: WaybackHistoryInfo;
+    }
+  | {
+      type: 'prebuy';
+      domain: string;
+      history: WaybackHistoryInfo;
+      safeBrowsing: SafeBrowsingResult;
+      dnsThreatFilters: DnsThreatFiltersResult;
+      certHistory: CertHistoryInfo;
+      verdict: PreBuyVerdict;
     }
   | {
       type: 'done';

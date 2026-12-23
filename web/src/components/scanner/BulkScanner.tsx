@@ -14,6 +14,7 @@ import {
   ArrowDown,
   ArrowRight,
   ArrowUpDown,
+  Building2,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -32,6 +33,7 @@ import {
   Square,
   X,
 } from 'lucide-react';
+import { lookupKnownBrand, type KnownBrandInfo } from '../../data/knownBrands';
 import type {
   CheckStatus,
   DiagnosticFocus,
@@ -550,6 +552,7 @@ export default function BulkScanner({
   const [agencyContact, setAgencyContact] = useState('');
   const [selectedDomain, setSelectedDomain] = useState<string | null>(null);
   const [modalInitialTab, setModalInitialTab] = useState<DrawerTab | null>(null);
+  const [corporateGate, setCorporateGate] = useState<{ domain: string; brand: KnownBrandInfo } | null>(null);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [extraction, setExtraction] = useState<ExtractionResult>(EMPTY_EXTRACTION);
@@ -571,7 +574,8 @@ export default function BulkScanner({
 
   const supportsDkim = defaultFocus === 'overview' || defaultFocus === 'email';
   const modeConfig = getToolModeConfig(defaultFocus);
-  const isActive = results.length > 0 || scanning || inputMode === 'bulk' || Boolean(errorBanner);
+  const isActive =
+    results.length > 0 || scanning || inputMode === 'bulk' || Boolean(errorBanner) || Boolean(corporateGate);
   const activeDomainForLinks = results[0]?.domain ?? extraction.valid[0] ?? input.trim();
 
   // Toggle centered idle hero shell <-> compact active layout scoped to this island's section
@@ -596,6 +600,7 @@ export default function BulkScanner({
 
     const params = new URLSearchParams(window.location.search);
     const preset = params.get('domains') ?? params.get('domain');
+    const skipCorporateGate = params.get('owned') === '1' || params.get('inspect') === '1';
     if (preset && preset.trim()) {
       const parts = preset
         .split(/[\s,;]+/)
@@ -609,13 +614,30 @@ export default function BulkScanner({
         setResults([]);
         setScanDurationMs(null);
         setTotalExpected(0);
-        pendingAutoScanRef.current = normalized;
+        const matchedBrand =
+          parts.length === 1 && !skipCorporateGate ? lookupKnownBrand(parts[0]!) : null;
+        if (matchedBrand) {
+          const cleanHost = parts[0]!
+            .trim()
+            .toLowerCase()
+            .replace(/^https?:\/\//, '')
+            .split(/[/?#]/)[0]!
+            .replace(/:\d+$/, '')
+            .replace(/^www\./, '')
+            .replace(/\.+$/, '');
+          setCorporateGate({ domain: cleanHost, brand: matchedBrand });
+          pendingAutoScanRef.current = null;
+        } else {
+          setCorporateGate(null);
+          pendingAutoScanRef.current = normalized;
+        }
         setHydratedMode(defaultFocus);
         return;
       }
     }
 
     // Always open bare tool routes in the centered idle command box (only auto-run via ?domain= / ?domains=)
+    setCorporateGate(null);
     setInput('');
     setInputMode('single');
     setExtraction(EMPTY_EXTRACTION);
@@ -976,18 +998,34 @@ export default function BulkScanner({
   }
 
   const startScan = useCallback(
-    async (overrideInput?: string, opts?: { preserveOtherResults?: boolean }) => {
+    async (
+      overrideInput?: string,
+      opts?: { preserveOtherResults?: boolean; bypassCorporateGate?: boolean }
+    ) => {
       const rawPayload = overrideInput ?? input;
       const liveExtracted = extractDomains(rawPayload, MAX_FREE_DOMAINS);
       setExtraction(liveExtracted);
       setLastSubmittedPayload(rawPayload);
 
       if (liveExtracted.valid.length === 0) {
+        setCorporateGate(null);
         setErrorBanner(
           'Please enter a valid domain name including its ending (like example.com or mysite.org).'
         );
         return;
       }
+
+      if (liveExtracted.valid.length === 1 && !opts?.bypassCorporateGate) {
+        const matchedBrand = lookupKnownBrand(liveExtracted.valid[0]!);
+        if (matchedBrand) {
+          setCorporateGate({ domain: liveExtracted.valid[0]!, brand: matchedBrand });
+          setResults([]);
+          setErrorBanner(null);
+          return;
+        }
+      }
+
+      setCorporateGate(null);
 
       if (quotaExhausted) {
         return;
@@ -1225,6 +1263,7 @@ export default function BulkScanner({
 
   function handleClear() {
     pendingAutoScanRef.current = null;
+    setCorporateGate(null);
     setInput('');
     setExtraction(EMPTY_EXTRACTION);
     setPasteWarning(null);
@@ -1891,6 +1930,61 @@ export default function BulkScanner({
         ref={resultsSectionRef}
         className={isActive ? 'scroll-mt-24 space-y-5' : 'hidden'}
       >
+        {/* CORPORATE DOMAIN GATE */}
+        {corporateGate && !scanning && (
+          <section
+            aria-label={`Corporate domain notice for ${corporateGate.domain}`}
+            className="brutal-card results-reveal-enter space-y-4 border-l-[6px] border-l-[#111111] p-5 sm:p-6 dark:border-l-[#B7F52A]"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="brutal-badge gap-1 border-[#111111] bg-[#111111] text-[#F7F6F2] dark:border-[#4A4A43] dark:bg-[#232320] dark:text-[#F5F4EF]">
+                <Building2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span>ESTABLISHED CORPORATE DOMAIN</span>
+              </span>
+              <span className="font-mono text-[11px] uppercase tracking-wider text-[#52524E]">
+                {corporateGate.brand.category}
+              </span>
+            </div>
+
+            <div className="space-y-1.5">
+              <h2 className="font-display text-2xl font-bold leading-tight tracking-tight text-[#111111] sm:text-3xl dark:text-[#F5F4EF]">
+                {corporateGate.domain} belongs to {corporateGate.brand.brand}.
+              </h2>
+              <p className="max-w-2xl text-sm leading-relaxed text-[#2A2A28] dark:text-[#D6D5CE]">
+                Domain health checks are designed to troubleshoot websites and email settings you
+                control. Because {corporateGate.domain} is an established{' '}
+                {corporateGate.brand.brand} website, you are unlikely to be its owner and cannot
+                apply configuration fixes here.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={handleClear}
+                className="brutal-btn brutal-btn-primary h-10 px-4 text-xs"
+              >
+                <span>Check your own domain</span>
+              </button>
+              <a
+                href={`/domain-research?domain=${encodeURIComponent(corporateGate.domain)}`}
+                className="brutal-btn brutal-btn-secondary h-10 px-4 text-xs"
+              >
+                <span>Check History</span>
+              </a>
+              <button
+                type="button"
+                onClick={() =>
+                  void startScan(corporateGate.domain, { bypassCorporateGate: true })
+                }
+                className="cursor-pointer px-2 py-2 font-mono text-xs font-semibold text-[#52524E] underline underline-offset-4 hover:text-[#111111] dark:text-[#9B9A92] dark:hover:text-[#B7F52A]"
+              >
+                Inspect public technical records anyway
+              </button>
+            </div>
+          </section>
+        )}
+
         {/* STEP 2: LIVE CATEGORY PROGRESS CARD */}
         {scanning && (
           <div
@@ -1986,7 +2080,9 @@ export default function BulkScanner({
         )}
 
         {/* SINGLE-DOMAIN REPORT */}
-        {results.length === 1 && !scanning && (
+        {results.length === 1 && !scanning && (() => {
+          const singleBrand = lookupKnownBrand(results[0]!.domain);
+          return (
           <div className="results-reveal-enter space-y-4">
             {focus === 'overview' ? (
               <DomainHealthReport
@@ -1997,21 +2093,38 @@ export default function BulkScanner({
                 onDownloadCsv={() => downloadCsvReport(results)}
                 onTogglePdf={() => setPdfPanelOpen((prev) => !prev)}
                 pdfPanelOpen={pdfPanelOpen}
+                brandContext={singleBrand}
               />
             ) : (
-              <FocusedSingleReport
-                result={results[0]!}
-                previousResult={previousResultsByDomain[results[0]!.domain] ?? null}
-                isScanning={scanning}
-                focus={focus}
-                copiedMarkdown={copiedMarkdown}
-                pdfPanelOpen={pdfPanelOpen}
-                onRecheck={handleRecheckDomain}
-                onTogglePdf={() => setPdfPanelOpen((prev) => !prev)}
-                onDownloadCsv={() => downloadCsvReport(results)}
-                onCopySummary={handleCopyMarkdown}
-                onOpenReport={handleSelectRow}
-              />
+              <>
+                {singleBrand && (
+                  <div className="flex items-start gap-3 border-2 border-[#111111] border-l-[6px] border-l-[#111111] bg-white px-4 py-3 text-xs sm:text-sm dark:border-[#353530] dark:border-l-[#B7F52A] dark:bg-[#1A1A18]">
+                    <Building2
+                      className="mt-0.5 h-4 w-4 shrink-0 text-[#111111] dark:text-[#B7F52A]"
+                      aria-hidden="true"
+                    />
+                    <span className="text-[#2A2A28] dark:text-[#D6D5CE]">
+                      <strong className="font-semibold text-[#111111] dark:text-[#F5F4EF]">
+                        Public lookup for {results[0]!.domain} ({singleBrand.brand}).
+                      </strong>{' '}
+                      Showing publicly visible records for reference only.
+                    </span>
+                  </div>
+                )}
+                <FocusedSingleReport
+                  result={results[0]!}
+                  previousResult={previousResultsByDomain[results[0]!.domain] ?? null}
+                  isScanning={scanning}
+                  focus={focus}
+                  copiedMarkdown={copiedMarkdown}
+                  pdfPanelOpen={pdfPanelOpen}
+                  onRecheck={handleRecheckDomain}
+                  onTogglePdf={() => setPdfPanelOpen((prev) => !prev)}
+                  onDownloadCsv={() => downloadCsvReport(results)}
+                  onCopySummary={handleCopyMarkdown}
+                  onOpenReport={handleSelectRow}
+                />
+              </>
             )}
 
             {pdfPanelOpen && (
@@ -2072,7 +2185,8 @@ export default function BulkScanner({
               </div>
             )}
           </div>
-        )}
+          );
+        })()}
 
         {/* BULK RESULTS (2+ domains) */}
         {results.length > 1 && (

@@ -3,6 +3,7 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowDown,
+  Building2,
   CalendarClock,
   Check,
   CheckCircle2,
@@ -19,6 +20,7 @@ import {
   RefreshCw,
   Share2,
 } from 'lucide-react';
+import type { KnownBrandInfo } from '../../data/knownBrands';
 import type { CheckStatus, DomainDiagnosticResult } from '../../types/diagnostics';
 import { FixRecordBlock, ScopeNoticeCallout } from './FixRecordBlock';
 import {
@@ -46,6 +48,7 @@ export interface DomainHealthReportProps {
   initialTechTab?: TechnicalTab;
   defaultTechOpen?: boolean;
   inModal?: boolean;
+  brandContext?: KnownBrandInfo | null;
 }
 
 function formatScanTime(iso: string): string {
@@ -352,6 +355,7 @@ export const DomainHealthReport = memo(function DomainHealthReport({
   initialTechTab = 'dns',
   defaultTechOpen = false,
   inModal = false,
+  brandContext = null,
 }: DomainHealthReportProps) {
   const [techOpen, setTechOpen] = useState(defaultTechOpen);
   const [techTab, setTechTab] = useState<TechnicalTab>(initialTechTab);
@@ -482,6 +486,25 @@ export const DomainHealthReport = memo(function DomainHealthReport({
 
   return (
     <div className="space-y-6">
+      {brandContext && (
+        <div className="flex items-start gap-3 border-2 border-[#111111] border-l-[6px] border-l-[#111111] bg-white px-4 py-3.5 text-sm dark:border-[#353530] dark:border-l-[#B7F52A] dark:bg-[#1A1A18]">
+          <Building2
+            className="mt-0.5 h-5 w-5 shrink-0 text-[#111111] dark:text-[#B7F52A]"
+            aria-hidden="true"
+          />
+          <div>
+            <div className="font-bold text-[#111111] dark:text-[#F5F4EF]">
+              Public technical lookup for {result.domain} ({brandContext.brand})
+            </div>
+            <p className="mt-0.5 text-xs leading-relaxed text-[#2A2A28] sm:text-sm dark:text-[#D6D5CE]">
+              This is an established corporate website ({brandContext.category}). These results show
+              publicly visible DNS, SSL, and email settings for reference only, not settings for you
+              to change.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* ==================================================================
           1. OVERALL DOMAIN STATUS
           ================================================================== */}
@@ -527,10 +550,18 @@ export const DomainHealthReport = memo(function DomainHealthReport({
           id={`${headingId}-overall`}
           className="mt-4 font-display text-2xl font-bold leading-tight tracking-tight text-[#111111] sm:text-3xl"
         >
-          {plan.overallVerdict}
+          {brandContext
+            ? plan.criticalCount > 0
+              ? `Public scan found ${plan.criticalCount} critical finding${plan.criticalCount === 1 ? '' : 's'} on ${result.domain}.`
+              : plan.warningCount > 0
+                ? `Public scan found ${plan.warningCount} warning${plan.warningCount === 1 ? '' : 's'} on ${result.domain}.`
+                : `No major public configuration issues detected on ${result.domain}.`
+            : plan.overallVerdict}
         </h2>
         <p className="mt-2 max-w-3xl text-sm leading-relaxed text-[#2A2A28] sm:text-base">
-          {plan.nextStepSummary}
+          {brandContext
+            ? `External checks completed for ${brandContext.brand} (${brandContext.category}). Expand any section below to view public records.`
+            : plan.nextStepSummary}
         </p>
 
         {/* Honest Incomplete Banner if important checks weren't run */}

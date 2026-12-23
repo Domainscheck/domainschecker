@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { lookupKnownBrand } from '../../data/knownBrands';
 import type { DomainDiagnosticResult } from '../../types/diagnostics';
 import { DomainHealthReport } from './DomainHealthReport';
 import { downloadCsvReport } from './exporters';
@@ -206,6 +207,7 @@ export const ResultDrawer = memo(function ResultDrawer({
             onTogglePdf={() => printAuditPdfReport([result])}
             initialTechTab={initialTab}
             defaultTechOpen={openTechnical}
+            brandContext={lookupKnownBrand(result.domain)}
             inModal
           />
         </div>

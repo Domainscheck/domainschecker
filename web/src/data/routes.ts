@@ -18,10 +18,17 @@ export const TOOL_ROUTES: readonly RouteMeta[] = [
   },
   {
     path: '/domain-research',
-    shortLabel: 'Research',
+    shortLabel: 'History',
     title: 'Domain Research',
-    badge: 'RESEARCH',
+    badge: 'HISTORY',
     summary: 'Preview live sites, inspect registration and archive history, score names, and find alternatives.',
+  },
+  {
+    path: '/safe-browsing-checker',
+    shortLabel: 'Safe Browsing',
+    title: 'Safe Browsing & Threat Checker',
+    badge: 'SAFETY',
+    summary: 'Check domains against Google Safe Browsing (Web Risk), Cloudflare 1.1.1.2, Quad9, URLhaus, and OpenPhish.',
   },
   {
     path: '/domain-health-checker',

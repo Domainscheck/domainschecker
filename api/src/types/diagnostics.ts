@@ -448,6 +448,43 @@ export interface ThreatIntelResult {
   limitations: string[];
 }
 
+export type SafeBrowsingStatus = 'clean' | 'flagged' | 'unavailable';
+export type SafeBrowsingProvider = 'google_web_risk' | 'google_safe_browsing' | 'none';
+export type SafeBrowsingThreatType =
+  | 'MALWARE'
+  | 'SOCIAL_ENGINEERING'
+  | 'UNWANTED_SOFTWARE'
+  | 'SOCIAL_ENGINEERING_EXTENDED_COVERAGE';
+
+export interface SafeBrowsingResult {
+  status: SafeBrowsingStatus;
+  provider: SafeBrowsingProvider;
+  threats: SafeBrowsingThreatType[];
+  checkedUrls: string[];
+  expireTime: string | null;
+  transparencyReportUrl: string;
+  checkedAt: string;
+  cached: boolean;
+  note: string;
+}
+
+export type DnsFilterProviderStatus = 'clean' | 'blocked' | 'not_applicable' | 'unavailable';
+
+export interface DnsFilterProviderResult {
+  provider: 'Cloudflare Security (1.1.1.2)' | 'Quad9 (9.9.9.9)';
+  status: DnsFilterProviderStatus;
+  note: string;
+}
+
+export interface DnsThreatFiltersResult {
+  status: 'clean' | 'blocked' | 'unavailable';
+  blockedBy: string[];
+  providers: DnsFilterProviderResult[];
+  checkedAt: string;
+  cached: boolean;
+  note: string;
+}
+
 export interface SecurityCheckResult {
   status: CheckStatus;
   durationMs: number;
@@ -476,6 +513,8 @@ export interface SecurityCheckResult {
   dnsbl: DnsblResult;
   mailReputation: DnsblResult;
   threatIntel: ThreatIntelResult;
+  safeBrowsing?: SafeBrowsingResult;
+  dnsThreatFilters?: DnsThreatFiltersResult;
   notes: string[];
   limitations: string[];
   error?: string;

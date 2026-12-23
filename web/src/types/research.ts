@@ -1,9 +1,12 @@
 import type {
   AvailabilityState,
+  CertHistoryInfo,
+  PreBuyVerdict,
   SafetySummary,
   VerificationSource,
   WaybackHistoryInfo,
 } from './availability';
+import type { DnsThreatFiltersResult, SafeBrowsingResult } from './diagnostics';
 
 export interface SitePreviewInfo {
   reachable: boolean;
@@ -69,6 +72,10 @@ export interface DomainResearchResult {
   registration: ResearchRegistrationInfo;
   history: WaybackHistoryInfo;
   safety: SafetySummary;
+  safeBrowsing?: SafeBrowsingResult;
+  dnsThreatFilters?: DnsThreatFiltersResult;
+  certHistory?: CertHistoryInfo;
+  preBuyVerdict?: PreBuyVerdict;
   dns: ResearchDnsSummary;
   preview: SitePreviewInfo;
   nameScore: DomainNameScore;

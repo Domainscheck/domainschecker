@@ -13,8 +13,11 @@
 /monitoring /domain-monitoring 301
 /health /domain-health-checker 301
 /research /domain-research 301
+/safe-browsing /safe-browsing-checker 301
+/reputation /safe-browsing-checker 301
 /blog /guides 301
 /domain-research/ /domain-research 301
+/safe-browsing-checker/ /safe-browsing-checker 301
 /domain-health-checker/ /domain-health-checker 301
 /bulk-dns-checker/ /bulk-dns-checker 301
 /bulk-ssl-checker/ /bulk-ssl-checker 301

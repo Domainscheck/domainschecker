@@ -393,24 +393,66 @@ export function evaluateDomainScoring(bundle: DiagnosticModulesBundle): ScoringS
   ]);
 
   // E. Security Intelligence
-  const securityIntelligence = evaluateCategory('securityIntelligence', [
+  const sbStatus: CheckStatus | null = security.safeBrowsing
+    ? security.safeBrowsing.status === 'flagged'
+      ? 'FAIL'
+      : security.safeBrowsing.status === 'clean'
+        ? 'PASS'
+        : 'UNAVAILABLE'
+    : null;
+  const dnsFilterStatus: CheckStatus | null = security.dnsThreatFilters
+    ? security.dnsThreatFilters.status === 'blocked'
+      ? 'FAIL'
+      : security.dnsThreatFilters.status === 'clean'
+        ? 'PASS'
+        : 'UNAVAILABLE'
+    : null;
+
+  const intelSpecs: WeightedCheckSpec[] = [
     {
       id: 'threat-intel',
       checkName: 'Public Malware & Phishing Feeds',
       status: security.threatIntel.status,
-      weight: 60,
+      weight: 35,
       optional: false,
       reasonIfDeducted: security.threatIntel.note ?? 'Domain matched public threat intelligence feed',
     },
+    ...(sbStatus !== null
+      ? [
+          {
+            id: 'google-safe-browsing',
+            checkName: 'Google Safe Browsing (Web Risk)',
+            status: sbStatus,
+            weight: 30,
+            optional: true,
+            reasonIfDeducted:
+              security.safeBrowsing?.note ?? 'Flagged by Google Safe Browsing',
+          } satisfies WeightedCheckSpec,
+        ]
+      : []),
+    ...(dnsFilterStatus !== null
+      ? [
+          {
+            id: 'dns-threat-filters',
+            checkName: 'Public DNS Threat Filters',
+            status: dnsFilterStatus,
+            weight: 20,
+            optional: true,
+            reasonIfDeducted:
+              security.dnsThreatFilters?.note ?? 'Blocked by public DNS threat filter',
+          } satisfies WeightedCheckSpec,
+        ]
+      : []),
     {
       id: 'mail-reputation',
       checkName: 'Mail Server Reputation (DNSBL)',
       status: security.mailReputation.status,
-      weight: 40,
+      weight: 15,
       optional: true,
       reasonIfDeducted: security.mailReputation.note,
     },
-  ]);
+  ];
+  const securityIntelligence = evaluateCategory('securityIntelligence', intelSpecs);
 
   const categories: Record<CategoryKey, CategoryScore> = {
     domainConfiguration,
@@ -919,6 +961,77 @@ export function buildDiagnosticFindings(bundle: DiagnosticModulesBundle): Diagno
     testedAt: security.threatIntel.checkedAt,
     limitations: security.threatIntel.limitations,
   });
+
+  if (security.safeBrowsing) {
+    const sbCheckStatus: CheckStatus =
+      security.safeBrowsing.status === 'flagged'
+        ? 'FAIL'
+        : security.safeBrowsing.status === 'clean'
+          ? 'PASS'
+          : 'UNAVAILABLE';
+    findings.push({
+      id: 'intel-safe-browsing',
+      checkName: 'Google Safe Browsing (Web Risk)',
+      category: 'securityIntelligence',
+      status: sbCheckStatus,
+      severity: severityFor(sbCheckStatus, sbCheckStatus !== 'FAIL'),
+      shortExplanation: security.safeBrowsing.note,
+      technicalEvidence: [
+        `Provider: ${security.safeBrowsing.provider}`,
+        ...(security.safeBrowsing.threats.length > 0
+          ? [`Threats: ${security.safeBrowsing.threats.join(', ')}`]
+          : []),
+        ...(security.safeBrowsing.expireTime
+          ? [`Cache expiry: ${security.safeBrowsing.expireTime}`]
+          : []),
+        `Report: ${security.safeBrowsing.transparencyReportUrl}`,
+      ],
+      whyItMatters:
+        'Chrome, Safari, and Firefox use Google Safe Browsing to show full-screen red warning pages for malware and phishing domains.',
+      recommendedAction:
+        security.safeBrowsing.status === 'flagged'
+          ? 'Clean compromised files immediately, then request a review in Google Search Console under Security Issues.'
+          : security.safeBrowsing.status === 'unavailable'
+            ? 'Open the Google Transparency Report link directly to confirm status.'
+            : 'No action needed.',
+      actionType: security.safeBrowsing.status === 'flagged' ? 'necessary' : 'none',
+      testedAt: security.safeBrowsing.checkedAt,
+      limitations: [
+        'Uses Google Web Risk API (commercial-permitted Safe Browsing database) when configured.',
+      ],
+    });
+  }
+
+  if (security.dnsThreatFilters) {
+    const dfCheckStatus: CheckStatus =
+      security.dnsThreatFilters.status === 'blocked'
+        ? 'FAIL'
+        : security.dnsThreatFilters.status === 'clean'
+          ? 'PASS'
+          : 'UNAVAILABLE';
+    findings.push({
+      id: 'intel-dns-filters',
+      checkName: 'Public DNS Threat Filters (1.1.1.2 & Quad9)',
+      category: 'securityIntelligence',
+      status: dfCheckStatus,
+      severity: severityFor(dfCheckStatus, dfCheckStatus !== 'FAIL'),
+      shortExplanation: security.dnsThreatFilters.note,
+      technicalEvidence: security.dnsThreatFilters.providers.map(
+        (p) => `${p.provider}: ${p.status} (${p.note})`
+      ),
+      whyItMatters:
+        'Networks running Cloudflare Security (1.1.1.2) or Quad9 (9.9.9.9) DNS resolvers block access to listed malware and phishing domains.',
+      recommendedAction:
+        security.dnsThreatFilters.status === 'blocked'
+          ? 'Audit the domain for malware or phishing, remove the threat, and submit a review request to the blocking DNS provider.'
+          : 'No action needed.',
+      actionType: security.dnsThreatFilters.status === 'blocked' ? 'necessary' : 'none',
+      testedAt: security.dnsThreatFilters.checkedAt,
+      limitations: [
+        'DNS sinkhole checks require an active A record for Quad9 block detection.',
+      ],
+    });
+  }
 
   findings.push({
     id: 'intel-mail-reputation',
