@@ -42,6 +42,8 @@ export interface SafeBrowsingDeps {
   webRiskApiKey?: string;
   safeBrowsingApiKey?: string;
   allowNonCommercial?: boolean;
+  dailyCap?: number;
+  monthlyCap?: number;
   nowMs?: () => number;
 }
 
@@ -59,10 +61,27 @@ interface SafeBrowsingV4Response {
   }>;
 }
 
-const SAFE_BROWSING_CACHE_MAX = 2_000;
-const SAFE_BROWSING_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const SAFE_BROWSING_CACHE_MAX = 3_000;
+const SAFE_BROWSING_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours for clean results
 const SAFE_BROWSING_TIMEOUT_MS = 2_500;
 const CIRCUIT_OPEN_DURATION_MS = 5 * 60 * 1000; // 5 minutes cooldown on 429/quota errors
+const DEFAULT_DAILY_CAP = 2_500;
+const DEFAULT_MONTHLY_CAP = 85_000; // Safely below Google Web Risk 100,000/month free tier
+
+function parsePositiveIntEnv(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function getUtcDayKey(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+function getUtcMonthKey(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 7);
+}
 
 const WEB_RISK_THREAT_TYPES: readonly SafeBrowsingThreatType[] = [
   'MALWARE',
@@ -180,14 +199,57 @@ function resolveConfig(deps?: SafeBrowsingDeps): {
 export class SafeBrowsingClient {
   private readonly cache: LruCache<string, SafeBrowsingResult>;
   private readonly inFlight = new Map<string, Promise<SafeBrowsingResult>>();
+  private readonly defaultDailyCap: number;
+  private readonly defaultMonthlyCap: number;
   private circuitOpenUntilMs = 0;
+  private currentDayKey = getUtcDayKey(Date.now());
+  private currentMonthKey = getUtcMonthKey(Date.now());
+  private dailyUsed = 0;
+  private monthlyUsed = 0;
 
-  constructor(options?: { maxCapacity?: number; ttlMs?: number }) {
+  constructor(options?: {
+    maxCapacity?: number;
+    ttlMs?: number;
+    dailyCap?: number;
+    monthlyCap?: number;
+  }) {
     this.cache = new LruCache<string, SafeBrowsingResult>({
       maxCapacity: options?.maxCapacity ?? SAFE_BROWSING_CACHE_MAX,
       ttlMs: options?.ttlMs ?? SAFE_BROWSING_CACHE_TTL_MS,
       sweepIntervalMs: 5 * 60 * 1000,
     });
+    this.defaultDailyCap =
+      options?.dailyCap ?? parsePositiveIntEnv('GOOGLE_WEB_RISK_DAILY_CAP', DEFAULT_DAILY_CAP);
+    this.defaultMonthlyCap =
+      options?.monthlyCap ??
+      parsePositiveIntEnv('GOOGLE_WEB_RISK_MONTHLY_CAP', DEFAULT_MONTHLY_CAP);
+  }
+
+  private syncBudgetWindows(nowMs: number): void {
+    const dayKey = getUtcDayKey(nowMs);
+    if (dayKey !== this.currentDayKey) {
+      this.currentDayKey = dayKey;
+      this.dailyUsed = 0;
+    }
+    const monthKey = getUtcMonthKey(nowMs);
+    if (monthKey !== this.currentMonthKey) {
+      this.currentMonthKey = monthKey;
+      this.monthlyUsed = 0;
+    }
+  }
+
+  public isCached(domain: string): boolean {
+    const normalized = normalizeDomainKey(domain);
+    if (!normalized) return false;
+    const cfg = resolveConfig();
+    if (cfg.provider === 'none') return true;
+    const cached = this.cache.get(normalized);
+    if (!cached || cached.provider !== cfg.provider) return false;
+    if (isFlaggedEntryExpired(cached, Date.now())) {
+      this.cache.delete(normalized);
+      return false;
+    }
+    return true;
   }
 
   public status(): {
@@ -195,13 +257,23 @@ export class SafeBrowsingClient {
     provider: SafeBrowsingProvider;
     circuitOpen: boolean;
     cacheSize: number;
+    dailyUsed: number;
+    dailyCap: number;
+    monthlyUsed: number;
+    monthlyCap: number;
   } {
+    const nowMs = Date.now();
+    this.syncBudgetWindows(nowMs);
     const cfg = resolveConfig();
     return {
       configured: cfg.provider !== 'none',
       provider: cfg.provider,
-      circuitOpen: Date.now() < this.circuitOpenUntilMs,
+      circuitOpen: nowMs < this.circuitOpenUntilMs,
       cacheSize: this.cache.stats().size,
+      dailyUsed: this.dailyUsed,
+      dailyCap: this.defaultDailyCap,
+      monthlyUsed: this.monthlyUsed,
+      monthlyCap: this.defaultMonthlyCap,
     };
   }
 
@@ -209,6 +281,11 @@ export class SafeBrowsingClient {
     this.cache.clear();
     this.inFlight.clear();
     this.circuitOpenUntilMs = 0;
+    this.dailyUsed = 0;
+    this.monthlyUsed = 0;
+    const nowMs = Date.now();
+    this.currentDayKey = getUtcDayKey(nowMs);
+    this.currentMonthKey = getUtcMonthKey(nowMs);
   }
 
   public async check(domain: string, deps?: SafeBrowsingDeps): Promise<SafeBrowsingResult> {
@@ -247,8 +324,8 @@ export class SafeBrowsingClient {
       };
     }
 
-    const useCache = !deps?.fetcher;
-    if (useCache) {
+    const cacheAllowed = !deps?.fetcher;
+    if (cacheAllowed) {
       const cached = this.cache.get(normalized);
       if (cached && cached.provider === cfg.provider) {
         if (!isFlaggedEntryExpired(cached, nowMs)) {
@@ -276,10 +353,32 @@ export class SafeBrowsingClient {
 
     const key = `${cfg.provider}:${normalized}`;
     const existing = this.inFlight.get(key);
-    if (existing && useCache) {
+    if (existing && cacheAllowed) {
       const shared = await existing;
       return { ...shared, cached: true };
     }
+
+    // Hard daily / monthly budget guardrail (prevents surprise Google Cloud bills)
+    this.syncBudgetWindows(nowMs);
+    const dailyCap = deps?.dailyCap ?? this.defaultDailyCap;
+    const monthlyCap = deps?.monthlyCap ?? this.defaultMonthlyCap;
+    if (this.dailyUsed >= dailyCap || this.monthlyUsed >= monthlyCap) {
+      return {
+        status: 'unavailable',
+        provider: cfg.provider,
+        threats: [],
+        checkedUrls: [`https://${normalized}/`],
+        expireTime: null,
+        transparencyReportUrl,
+        checkedAt,
+        cached: false,
+        note: 'Server Google Safe Browsing safety cap reached for now. Free threat filters remain active; open Google Transparency Report to verify directly.',
+      };
+    }
+
+    // Increment strictly right before an actual outbound HTTP call
+    this.dailyUsed++;
+    this.monthlyUsed++;
 
     const run = async (): Promise<SafeBrowsingResult> => {
       const fetcher = deps?.fetcher ?? defaultSafeBrowsingFetch;
@@ -288,13 +387,13 @@ export class SafeBrowsingClient {
           ? await this.queryWebRisk(normalized, cfg.apiKey, transparencyReportUrl, fetcher, nowFn)
           : await this.querySafeBrowsingV4(normalized, cfg.apiKey, transparencyReportUrl, fetcher, nowFn);
 
-      if (useCache && result.status !== 'unavailable') {
+      if (cacheAllowed && result.status !== 'unavailable') {
         this.cache.set(normalized, result);
       }
       return result;
     };
 
-    if (!useCache) {
+    if (!cacheAllowed) {
       return await run();
     }
 

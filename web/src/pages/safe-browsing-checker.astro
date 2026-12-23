@@ -10,11 +10,11 @@ import type { FaqEntry } from '../components/SEOHead.astro';
 const sections: KnowledgeSection[] = [
   {
     heading: 'How Google Safe Browsing and DNS Threat Checks Work',
-    body: 'Most domain search tools only tell you if a name is available or taken. Before you buy an expired domain or link to a partner site, you need to know whether browsers or DNS resolvers block it. This tool checks Google Safe Browsing (via the commercial Google Web Risk API when configured), Cloudflare Security (1.1.1.2), Quad9 (9.9.9.9), URLhaus, and OpenPhish in one run.',
+    body: 'Most domain search tools only tell you if a name is available or taken. Before you buy an expired domain or link to a partner site, you need to know whether browsers, DNS filters, or phishing blocklists flag it. This tool checks 7 live engines in one run: Google Safe Browsing (via the commercial Google Web Risk API when configured), Cloudflare Security (1.1.1.2), Quad9 (9.9.9.9), AdGuard Security DNS, Phishing Army, OpenPhish, and URLhaus.',
     bullets: [
-      'When live Google Web Risk lookups are not configured on the server, each row shows a direct Google Transparency Report link so you can verify status with zero guesswork.',
+      'When live Google Web Risk lookups are unavailable or hit daily server safety caps, free DNS filters and phishing feeds remain active and every row links directly to Google Transparency Report and VirusTotal.',
       'Quad9 (9.9.9.9) only reports a block when standard DNS (1.1.1.1) confirms the domain has real A records, preventing false positives on unregistered domains.',
-      'Paste up to 25 domains at once and export CSV or Markdown tables for client audits or pre-buy shortlists.',
+      'Enter 1 domain for a visual 7-engine report card, or paste up to 25 domains at once and export CSV or Markdown tables.',
     ],
   },
   {
@@ -65,10 +65,17 @@ const tableRows: RfcTableRow[] = [
     fix: 'Check Quad9 domain lookup for the upstream threat feed and request delisting after cleanup.',
   },
   {
-    code: 'URLhaus / OpenPhish',
+    code: 'AdGuard Security DNS',
+    severity: 'FAIL',
+    rfc: 'DNS Filter',
+    meaning: 'AdGuard Security resolver sinkholed the domain to 0.0.0.0.',
+    fix: 'Audit the site for malware or phishing, then submit a review request to AdGuard.',
+  },
+  {
+    code: 'Phishing Army / Feeds',
     severity: 'FAIL',
     rfc: 'Threat Feed',
-    meaning: 'The domain matches an active entry on URLhaus malware or OpenPhish phishing feeds.',
+    meaning: 'The domain matches an active entry on Phishing Army, URLhaus, or OpenPhish.',
     fix: 'Remove malicious URLs and contact the feed maintainer to verify cleanup.',
   },
 ];
@@ -85,9 +92,14 @@ const faqs: FaqEntry[] = [
       'That means live Google Web Risk API queries are not configured or reached a temporary quota limit on the server. We never guess a clean result. Click the Google link in that row to open Google Transparency Report directly.',
   },
   {
-    question: 'Why check Cloudflare 1.1.1.2 and Quad9 alongside Google?',
+    question: 'Does a clean result guarantee there are no Google penalties?',
     answer:
-      'Google Safe Browsing protects browsers, while Cloudflare Security and Quad9 block malware and phishing at the DNS layer. Checking all layers catches threats before one list catches up to another.',
+      'No. No public tool can see private Google Search Console manual penalties or ranking drops. Before buying a domain, also check old Wayback Machine screenshots and run a Google site: search.',
+  },
+  {
+    question: 'Why check Cloudflare 1.1.1.2, Quad9, AdGuard, and Phishing Army alongside Google?',
+    answer:
+      'Google Safe Browsing protects browsers, while DNS filters and community phishing feeds block threats independently. Checking 7 layers catches flags faster and keeps protection active even if Google hits a rate limit.',
   },
   {
     question: 'Can I check multiple domains at once?',
@@ -118,7 +130,7 @@ const faqs: FaqEntry[] = [
       Safe Browsing &amp; Domain Reputation Checker
     </h1>
     <p class="mt-2 max-w-3xl text-base leading-relaxed text-[#2A2A28]">
-      Check whether Google Safe Browsing, Cloudflare Security (1.1.1.2), Quad9 (9.9.9.9), URLhaus, or OpenPhish flag a domain for malware or phishing before you buy, click, or deploy.
+      Check whether Google Safe Browsing, Cloudflare (1.1.1.2), Quad9 (9.9.9.9), AdGuard Security DNS, Phishing Army, OpenPhish, or URLhaus flag a domain for malware or phishing.
     </p>
   </section>
 

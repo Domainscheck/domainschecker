@@ -471,7 +471,7 @@ export interface SafeBrowsingResult {
 export type DnsFilterProviderStatus = 'clean' | 'blocked' | 'not_applicable' | 'unavailable';
 
 export interface DnsFilterProviderResult {
-  provider: 'Cloudflare Security (1.1.1.2)' | 'Quad9 (9.9.9.9)';
+  provider: 'Cloudflare Security (1.1.1.2)' | 'Quad9 (9.9.9.9)' | 'AdGuard Security DNS';
   status: DnsFilterProviderStatus;
   note: string;
 }

@@ -53,12 +53,14 @@ export interface PreBuyAuditBundle {
   history: WaybackHistoryInfo;
   certHistory: CertHistoryInfo;
   verdict: PreBuyVerdict;
+  virusTotalUrl?: string;
   checkedAt?: string;
 }
 
 export interface SafetySummary {
   status: ThreatStatus;
   sources: string[];
+  feedsChecked?: string[];
   note: string;
 }
 

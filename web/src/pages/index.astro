@@ -10,20 +10,20 @@ import type { FaqEntry } from '../components/SEOHead.astro';
 const sections: KnowledgeSection[] = [
   {
     heading: 'How to Check if a Domain Has a Bad History Before Buying',
-    body: 'Search tells you right away which extensions are open. Before registering an expired or dropped domain, click History Check to open Domain Research and see what used to live there, whether Google still indexes old pages, and whether public safety lists flag it.',
+    body: 'Search tells you right away whether a domain is Available or Taken. When you find an available name you want to buy, click Check history & reputation directly inside the result to inspect blacklists, malware and phishing lists, past SSL certificates, and archived website snapshots.',
     bullets: [
-      'Open Past Snapshots in Domain Research to see what the site sold or posted in earlier years.',
+      'Review every provider result clearly: Clean means verified safe on that list, while No response means an external source did not answer in time.',
+      'Open Wayback snapshots when a past website is found to see what the site sold or posted in earlier years.',
       'Run a Google site: search to confirm old spam pages are not still sitting in search results.',
-      'Check public safety warning lists for active malware or phishing listings.',
     ],
   },
   {
     heading: 'What to Look for in Past Snapshots',
-    body: 'Open at least three different years of archived captures when Past Snapshots shows earlier pages. Red flags are usually obvious within seconds once you look at the real screenshots.',
+    body: 'Open at least three different years of archived captures when Wayback Machine shows earlier pages. Red flags are usually obvious within seconds once you look at the real screenshots.',
     bullets: [
       'Sudden language switches (for example, a local business blog turning into casino, loan, or pharmacy pages).',
       'Parked pages stuffed with hundreds of unrelated outbound links.',
-      'No past snapshots does not guarantee zero prior use, because some sites block archiving crawlers.',
+      'No past snapshots does not guarantee zero prior use, because previous owners can block archiving crawlers.',
     ],
   },
 ];
@@ -34,14 +34,14 @@ const tableRows: RfcTableRow[] = [
     severity: 'PASS',
     rfc: 'Registry',
     meaning: 'No active registration was found for this domain.',
-    fix: 'Check past history before registering it at your registrar.',
+    fix: 'Click Check history & reputation before registering it at your registrar.',
   },
   {
     code: 'Taken',
     severity: 'WARN',
     rfc: 'Registry',
     meaning: 'The domain is already registered or actively in use.',
-    fix: 'Try another extension, or inspect its DNS and SSL health if you own it.',
+    fix: 'Try another name or pick an available extension below.',
   },
   {
     code: 'Verify at registrar',
@@ -55,21 +55,21 @@ const tableRows: RfcTableRow[] = [
     severity: 'WARN',
     rfc: 'Archive',
     meaning: 'Previous website snapshots exist from one or more past years.',
-    fix: 'Open History Check and inspect Past Snapshots for spam topics before buying.',
+    fix: 'Open Wayback snapshots and inspect old pages for spam topics before buying.',
   },
   {
-    code: 'No past snapshots',
+    code: 'No archived site',
     severity: 'PASS',
     rfc: 'Archive',
     meaning: 'No archived pages were found in public history records for this domain.',
-    fix: 'Also click Check Google index in Domain Research to confirm no old pages appear in search results.',
+    fix: 'Also click Check Google index to confirm no old pages appear in search results.',
   },
   {
-    code: 'Flagged on safety list',
+    code: 'Flagged',
     severity: 'FAIL',
     rfc: 'Safety',
-    meaning: 'The domain matches an entry on a public malware or phishing warning list.',
-    fix: 'Avoid buying this domain until you know why it was listed.',
+    meaning: 'The domain matches an entry on a public malware, phishing, or abuse list.',
+    fix: 'Avoid buying this domain unless you know why it was listed.',
   },
 ];
 
@@ -77,22 +77,22 @@ const faqs: FaqEntry[] = [
   {
     question: 'Is this domain availability check always accurate?',
     answer:
-      'It checks live registry and DNS records for 18 popular extensions immediately, plus Business, Tech, Shop, and Creative groups (78 total) on demand or any of 1,200+ extensions by typing the full domain. When a registry does not confirm status, we show "Verify at registrar" instead of guessing.',
+      'It checks live registry and DNS records for popular extensions immediately, and supports checking more extensions on demand or typing any full domain directly. When a registry does not confirm status, we show "Verify at registrar" instead of guessing.',
   },
   {
-    question: 'Does "No past snapshots" mean a domain was never used?',
+    question: 'Does "No archived site" mean a domain was never used?',
     answer:
       'No. A site owner can block archiving or use a domain only for email. Treat zero snapshots as a helpful sign, not a guarantee.',
   },
   {
-    question: 'What does this free checker not check?',
+    question: 'What is the difference between Clean and No response?',
     answer:
-      'It does not check Google manual penalties, backlink spam scores, or private aftermarket auctions.',
+      'Clean means the provider responded and found no listing for the domain. No response means an external source did not answer in time, so we never label it clean.',
   },
   {
-    question: 'Where did the DNS, SSL, SPF, and DMARC tools go?',
+    question: 'What does this free checker not check?',
     answer:
-      'Every technical tool is still free and live. Open Health Check in the top menu or go to /domain-health-checker to inspect DNS, MX, SPF, DMARC, SSL certificates, domain expiry, and redirects.',
+      'It does not check private Google Search Console manual penalties, past ranking drops, or private aftermarket auctions.',
   },
 ];
 ---
@@ -116,7 +116,7 @@ const faqs: FaqEntry[] = [
         Domains Checker
       </h1>
       <p class="mx-auto mt-4 max-w-xl text-balance text-base leading-relaxed text-[#2A2A28] sm:text-lg">
-        Find available domains across 78 extensions, and expose spammy history, blacklists, and baggage before you buy.
+        Check if a domain is available, then inspect its history and reputation before you buy.
       </p>
     </div>
 

@@ -3,6 +3,8 @@ import type { ThreatIntelMatch } from '../types/diagnostics.js';
 
 const URLHAUS_HOSTFILE_URL = 'https://urlhaus.abuse.ch/downloads/hostfile/';
 const OPENPHISH_FEED_URL = 'https://openphish.com/feed.txt';
+const PHISHING_ARMY_URL = 'https://phishing.army/download/phishing_army_blocklist.txt';
+const MAX_FEED_BYTES = 15 * 1024 * 1024; // 15 MB safety guard for Render 512 MB RAM
 const REFRESH_INTERVAL_MS = 12 * 60 * 60 * 1000;
 
 export interface ThreatLookupResult {
@@ -29,14 +31,22 @@ function getParentDomains(host: string): string[] {
 class ThreatIntelIndex {
   private urlhausDomains = new Set<string>();
   private openphishDomains = new Map<string, string>(); // hostname -> sample URL
+  private phishingArmyDomains = new Set<string>();
   private urlhausLoaded = false;
   private openphishLoaded = false;
+  private phishingArmyLoaded = false;
   private lastUpdated: string | null = null;
+  private initPromise: Promise<void> | null = null;
   private refreshTimer: ReturnType<typeof setInterval> | null = null;
 
   public async initialize(skipRemote = false): Promise<void> {
     if (skipRemote) return;
-    await this.refresh();
+    if (!this.initPromise) {
+      this.initPromise = this.refresh().finally(() => {
+        this.initPromise = null;
+      });
+    }
+    await this.initPromise;
     if (!this.refreshTimer) {
       this.refreshTimer = setInterval(() => {
         void this.refresh();
@@ -45,9 +55,29 @@ class ThreatIntelIndex {
     }
   }
 
+  public async waitForReady(timeoutMs = 2_500): Promise<void> {
+    if (this.status().loaded || !this.initPromise) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      await Promise.race([
+        this.initPromise,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, timeoutMs);
+          timer.unref();
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   public async refresh(): Promise<void> {
-    const [uhOk, opOk] = await Promise.all([this.fetchUrlhaus(), this.fetchOpenphish()]);
-    if (uhOk || opOk) {
+    const [uhOk, opOk, paOk] = await Promise.all([
+      this.fetchUrlhaus(),
+      this.fetchOpenphish(),
+      this.fetchPhishingArmy(),
+    ]);
+    if (uhOk || opOk || paOk) {
       this.lastUpdated = new Date().toISOString();
     }
   }
@@ -144,8 +174,51 @@ class ThreatIntelIndex {
     }
   }
 
+  private async fetchPhishingArmy(): Promise<boolean> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    timer.unref();
+    try {
+      const res = await fetch(PHISHING_ARMY_URL, {
+        method: 'GET',
+        signal: controller.signal,
+        redirect: 'follow',
+        headers: {
+          'user-agent': 'domainschecker.net/1.0 (+https://domainschecker.net)',
+        },
+      });
+      if (!res.ok) {
+        await res.body?.cancel();
+        return false;
+      }
+      const contentLen = Number.parseInt(res.headers.get('content-length') ?? '0', 10);
+      if (Number.isFinite(contentLen) && contentLen > MAX_FEED_BYTES) {
+        await res.body?.cancel();
+        return false;
+      }
+      const text = await res.text();
+      if (text.length > MAX_FEED_BYTES) return false;
+      const nextSet = new Set<string>();
+      for (const rawLine of text.split(/\r?\n/)) {
+        const line = rawLine.trim().toLowerCase().replace(/\.+$/, '');
+        if (!line || line.startsWith('#') || !line.includes('.')) continue;
+        nextSet.add(line);
+      }
+      if (nextSet.size > 0) {
+        this.phishingArmyDomains = nextSet;
+        this.phishingArmyLoaded = true;
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   /**
-   * O(1) lookup against pre-loaded URLhaus & OpenPhish indexes.
+   * O(1) lookup against pre-loaded URLhaus, OpenPhish, and Phishing Army indexes.
    * Distinguishes exact host/URL matches from parent-domain matches and records feed freshness.
    */
   public check(domain: string): ThreatLookupResult {
@@ -154,6 +227,7 @@ class ThreatIntelIndex {
     const feedsChecked: string[] = [];
     if (this.urlhausLoaded) feedsChecked.push('URLhaus');
     if (this.openphishLoaded) feedsChecked.push('OpenPhish');
+    if (this.phishingArmyLoaded) feedsChecked.push('Phishing Army');
 
     const loaded = feedsChecked.length > 0;
     const feedAgeMinutes =
@@ -240,6 +314,36 @@ class ThreatIntelIndex {
       }
     }
 
+    // Phishing Army domain list check (exact host, then parent domain)
+    if (this.phishingArmyLoaded) {
+      if (this.phishingArmyDomains.has(normalized)) {
+        sources.push('Phishing Army');
+        matches.push({
+          feed: 'Phishing Army',
+          matchType: 'exact_host',
+          matchedIndicator: normalized,
+          confirmedBySource: true,
+          feedLastUpdated: this.lastUpdated,
+          checkedAt,
+        });
+      } else {
+        for (const parent of parents) {
+          if (this.phishingArmyDomains.has(parent)) {
+            sources.push('Phishing Army');
+            matches.push({
+              feed: 'Phishing Army',
+              matchType: 'parent_domain',
+              matchedIndicator: parent,
+              confirmedBySource: true,
+              feedLastUpdated: this.lastUpdated,
+              checkedAt,
+            });
+            break;
+          }
+        }
+      }
+    }
+
     return {
       loaded: true,
       listed: matches.length > 0,
@@ -258,7 +362,8 @@ class ThreatIntelIndex {
   public seedForTest(
     urlhaus: readonly string[],
     openphish: readonly string[],
-    lastUpdated = new Date().toISOString()
+    lastUpdated = new Date().toISOString(),
+    phishingArmy?: readonly string[]
   ): void {
     this.urlhausDomains = new Set(urlhaus.map((d) => d.toLowerCase().replace(/\.+$/, '')));
     this.openphishDomains = new Map();
@@ -276,8 +381,12 @@ class ThreatIntelIndex {
       const host = trimmed.toLowerCase().replace(/\.+$/, '');
       if (host) this.openphishDomains.set(host, host);
     }
+    this.phishingArmyDomains = new Set(
+      (phishingArmy ?? []).map((d) => d.toLowerCase().replace(/\.+$/, ''))
+    );
     this.urlhausLoaded = true;
     this.openphishLoaded = true;
+    this.phishingArmyLoaded = Array.isArray(phishingArmy);
     this.lastUpdated = lastUpdated;
   }
 
@@ -285,12 +394,14 @@ class ThreatIntelIndex {
     loaded: boolean;
     urlhausCount: number;
     openphishCount: number;
+    phishingArmyCount: number;
     lastUpdated: string | null;
   } {
     return {
-      loaded: this.urlhausLoaded || this.openphishLoaded,
+      loaded: this.urlhausLoaded || this.openphishLoaded || this.phishingArmyLoaded,
       urlhausCount: this.urlhausDomains.size,
       openphishCount: this.openphishDomains.size,
+      phishingArmyCount: this.phishingArmyDomains.size,
       lastUpdated: this.lastUpdated,
     };
   }

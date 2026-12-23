@@ -71,6 +71,7 @@ describe('Domain Availability & History Check', () => {
     assert.equal(avail.verificationSource, 'RDAP');
     assert.equal(avail.history.status, 'none');
     assert.equal(avail.safety.status, 'clean');
+    assert.deepEqual(avail.safety.feedsChecked, ['URLhaus', 'OpenPhish']);
 
     // 2. RDAP 404 + active DNS = taken (DNS)
     const dnsTaken = await checkSingleAvailability('delayed-rdap.com', {

@@ -10,19 +10,19 @@ import {
   AlertCircle,
   ArrowRight,
   Bookmark,
-  Building2,
   Check,
   Copy,
-  ExternalLink,
   Loader2,
   RefreshCw,
   Search,
-  ShieldAlert,
   ShieldCheck,
   X,
 } from 'lucide-react';
 import { lookupKnownBrand } from '../../data/knownBrands';
-import { SearchPrivacyStrip, ToolModePills, ToolModeStrip } from './toolModes';
+import AiNamingAssistantPlaceholder from './AiNamingAssistantPlaceholder';
+import { ProviderLogo, type ProviderId } from './ProviderLogos';
+import ReputationReport from './ReputationReport';
+import { SearchPrivacyStrip } from './toolModes';
 import type {
   AvailabilityGroupId,
   AvailabilityState,
@@ -36,7 +36,7 @@ interface AvailabilityCheckerProps {
   apiBaseUrl?: string;
 }
 
-type StatusFilter = 'all' | 'available' | 'unknown' | 'taken';
+type StatusFilter = 'all' | 'available' | 'taken' | 'unknown';
 
 const EXTENSION_GROUPS: ReadonlyArray<{
   id: AvailabilityGroupId;
@@ -50,7 +50,15 @@ const EXTENSION_GROUPS: ReadonlyArray<{
   { id: 'creative', label: 'Creative', count: 15 },
 ] as const;
 
-const TOTAL_CURATED_TLDS = 78;
+const TRUST_STRIP_PROVIDERS: ReadonlyArray<{ id: ProviderId; label: string }> = [
+  { id: 'cloudflare', label: 'Cloudflare Security' },
+  { id: 'adguard', label: 'AdGuard DNS' },
+  { id: 'openphish', label: 'OpenPhish' },
+  { id: 'phishing_army', label: 'Phishing Army' },
+  { id: 'wayback', label: 'Wayback Machine' },
+  { id: 'cert_transparency', label: 'Certificate Transparency' },
+  { id: 'google', label: 'Google Safe Browsing' },
+];
 
 const SAVED_STORAGE_KEY = 'dc_saved_domains_v1';
 const DEBOUNCE_MS = 450;
@@ -110,6 +118,12 @@ function primaryDomainColorClass(state: AvailabilityState | null): string {
   return 'text-[#52524E] dark:text-[#9B9A92]';
 }
 
+function formatRegistrationYear(iso: string | null): string | null {
+  if (!iso) return null;
+  const year = iso.slice(0, 4);
+  return /^\d{4}$/.test(year) ? year : null;
+}
+
 export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerProps) {
   const rawApiBase = apiBaseUrl ?? (import.meta.env.PUBLIC_API_URL as string | undefined);
   const resolvedApiBase = (
@@ -124,16 +138,21 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
   const [primaryDomainKey, setPrimaryDomainKey] = useState<string | null>(null);
   const [selectedDomain, setSelectedDomain] = useState<string | null>(null);
   const [itemsByDomain, setItemsByDomain] = useState<Record<string, DomainAvailabilityItem>>({});
-  const [durationMs, setDurationMs] = useState<number | null>(null);
   const [lastSearched, setLastSearched] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [groupDomains, setGroupDomains] = useState<Partial<Record<AvailabilityGroupId, string[]>>>({});
-  const [activeCategory, setActiveCategory] = useState<'all' | AvailabilityGroupId>('all');
   const [loadingGroup, setLoadingGroup] = useState<AvailabilityGroupId | null>(null);
   const [copiedPrimary, setCopiedPrimary] = useState(false);
-  const [ownershipByDomain, setOwnershipByDomain] = useState<Record<string, 'owner' | 'buyer'>>({});
   const [preBuyByDomain, setPreBuyByDomain] = useState<Record<string, PreBuyAuditBundle>>({});
   const [preBuyLoadingDomain, setPreBuyLoadingDomain] = useState<string | null>(null);
+  const [preBuyErrorByDomain, setPreBuyErrorByDomain] = useState<Record<string, string>>({});
+  const preBuyTimestampRef = useRef<Record<string, number>>({});
+
+  // Placeholder state tracking repeated taken searches for the future AI naming assistant
+  const [consecutiveTakenCount, setConsecutiveTakenCount] = useState(0);
+  const [recentTakenQueries, setRecentTakenQueries] = useState<string[]>([]);
+  const searchRunIdRef = useRef(0);
+  const countedRunIdRef = useRef(0);
 
   const [savedDomains, setSavedDomains] = useState<SavedDomainEntry[]>([]);
 
@@ -142,12 +161,12 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
   const coldStartRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const primaryCardRef = useRef<HTMLElement | null>(null);
   const skipNextDebounceRef = useRef(false);
 
   const hasResults = expectedDomains.length > 0;
-  const isActive = query.trim().length > 0 || hasResults || streaming;
+  const isActive = hasResults || streaming;
 
-  // Toggle idle centered hero <-> active results on this island's ancestor #dc-hero-shell
   useEffect(() => {
     const shell = rootRef.current?.closest('#dc-hero-shell');
     if (shell) {
@@ -208,20 +227,76 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
     }
   }, []);
 
+  const handleClearInput = useCallback(() => {
+    abortRef.current?.abort();
+    groupAbortRef.current?.abort();
+    setQuery('');
+    setExpectedDomains([]);
+    setGroupDomains({});
+    setLoadingGroup(null);
+    setItemsByDomain({});
+    setPrimaryDomainKey(null);
+    setSelectedDomain(null);
+    setError(null);
+    setStreaming(false);
+    setStatusFilter('all');
+    setPreBuyLoadingDomain(null);
+    setPreBuyErrorByDomain({});
+    setLastSearched('');
+    inputRef.current?.focus();
+  }, []);
+
+  const handleFocusNewSearch = useCallback(() => {
+    handleClearInput();
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    requestAnimationFrame(() => {
+      inputRef.current?.focus();
+    });
+  }, [handleClearInput]);
+
   const fetchPreBuyForDomain = useCallback(
-    async (domain: string) => {
-      if (!domain || preBuyByDomain[domain] || preBuyLoadingDomain === domain) return;
+    async (domain: string, opts?: { force?: boolean }) => {
+      if (!domain || preBuyLoadingDomain === domain) return;
+      const existing = preBuyByDomain[domain];
+      const fetchedAt = preBuyTimestampRef.current[domain] ?? 0;
+      const cacheFresh = Boolean(existing) && Date.now() - fetchedAt < 15 * 60 * 1000;
+      if (!opts?.force && cacheFresh) {
+        return;
+      }
+
       setPreBuyLoadingDomain(domain);
+      setPreBuyErrorByDomain((prev) => {
+        const next = { ...prev };
+        delete next[domain];
+        return next;
+      });
       try {
         const res = await fetch(
           `${resolvedApiBase}/api/v1/prebuy?domain=${encodeURIComponent(domain)}`,
           { method: 'GET' }
         );
-        if (!res.ok) return;
+        if (!res.ok) {
+          let message =
+            'Could not complete the history and reputation check right now. Try again in a moment.';
+          try {
+            const payload = (await res.json()) as { message?: string };
+            if (payload.message) message = payload.message;
+          } catch {
+            // keep default message
+          }
+          setPreBuyErrorByDomain((prev) => ({ ...prev, [domain]: message }));
+          return;
+        }
         const data = (await res.json()) as PreBuyAuditBundle;
+        preBuyTimestampRef.current[domain] = Date.now();
         setPreBuyByDomain((prev) => ({ ...prev, [domain]: data }));
       } catch {
-        // Ignore transient network errors for lazy tile audit
+        setPreBuyErrorByDomain((prev) => ({
+          ...prev,
+          [domain]: 'Could not reach the server. Check your connection and try again.',
+        }));
       } finally {
         setPreBuyLoadingDomain((prev) => (prev === domain ? null : prev));
       }
@@ -229,19 +304,19 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
     [preBuyByDomain, preBuyLoadingDomain, resolvedApiBase]
   );
 
-  const handleSelectExtension = useCallback(
-    (domain: string) => {
-      setSelectedDomain(domain);
-      void fetchPreBuyForDomain(domain);
-    },
-    [fetchPreBuyForDomain]
-  );
+  // Selecting an extension stays fast and free: deeper checks run only when clicked.
+  const handleSelectExtension = useCallback((domain: string) => {
+    setSelectedDomain(domain);
+    requestAnimationFrame(() => {
+      primaryCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  }, []);
 
   const runSearch = useCallback(
     async (rawInput: string) => {
       const trimmed = rawInput.trim();
       if (!trimmed) {
-        setError('Enter a domain or brand name.');
+        setError('Enter a domain or name.');
         return;
       }
 
@@ -249,19 +324,17 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
       groupAbortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
+      const runId = ++searchRunIdRef.current;
 
       setStreaming(true);
       setLoadingGroup(null);
       setError(null);
       setColdStartNotice(false);
-      setDurationMs(null);
       setLastSearched(trimmed);
       setStatusFilter('all');
-      setActiveCategory('all');
       setGroupDomains({});
-      setOwnershipByDomain({});
-      setPreBuyByDomain({});
       setPreBuyLoadingDomain(null);
+      setPreBuyErrorByDomain({});
 
       if (coldStartRef.current) clearTimeout(coldStartRef.current);
       coldStartRef.current = setTimeout(() => {
@@ -306,9 +379,11 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
 
         const decoder = new TextDecoder();
         let buffer = '';
+        let currentPrimary: string | null = null;
 
         const handleEvent = (ev: AvailabilityStreamEvent) => {
           if (ev.type === 'meta') {
+            currentPrimary = ev.primaryDomain;
             setExpectedDomains(ev.domains);
             setGroupDomains({ popular: ev.domains });
             setPrimaryDomainKey(ev.primaryDomain);
@@ -316,6 +391,21 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
             setItemsByDomain({});
           } else if (ev.type === 'availability') {
             setItemsByDomain((prev) => ({ ...prev, [ev.data.domain]: ev.data }));
+            if (
+              ev.data.domain === currentPrimary &&
+              countedRunIdRef.current !== runId
+            ) {
+              countedRunIdRef.current = runId;
+              if (ev.data.availability === 'taken') {
+                setConsecutiveTakenCount((c) => c + 1);
+                setRecentTakenQueries((prev) => {
+                  const next = [ev.data.domain, ...prev.filter((d) => d !== ev.data.domain)];
+                  return next.slice(0, 5);
+                });
+              } else if (ev.data.availability === 'available') {
+                setConsecutiveTakenCount(0);
+              }
+            }
           } else if (ev.type === 'history') {
             setItemsByDomain((prev) => {
               const existing = prev[ev.domain];
@@ -342,21 +432,6 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
                 verdict: ev.verdict,
               },
             }));
-            setItemsByDomain((prev) => {
-              const existing = prev[ev.domain];
-              if (!existing) return prev;
-              return {
-                ...prev,
-                [ev.domain]: {
-                  ...existing,
-                  history: ev.history,
-                  historyPending: false,
-                  historyLoaded: true,
-                },
-              };
-            });
-          } else if (ev.type === 'done') {
-            setDurationMs(ev.durationMs);
           }
         };
 
@@ -396,11 +471,8 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
   );
 
   const loadExtensionGroup = useCallback(
-    async (group: AvailabilityGroupId, opts?: { keepAllView?: boolean }) => {
-      if (group === 'popular' || groupDomains[group]) {
-        setActiveCategory(opts?.keepAllView ? 'all' : group);
-        return;
-      }
+    async (group: AvailabilityGroupId) => {
+      if (group === 'popular' || groupDomains[group]) return;
       const baseQuery = (lastSearched || query).trim();
       if (!baseQuery) return;
 
@@ -410,9 +482,6 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
 
       setLoadingGroup(group);
       setError(null);
-      if (!opts?.keepAllView) {
-        setActiveCategory(group);
-      }
 
       try {
         const res = await fetch(
@@ -513,18 +582,15 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
       groupAbortRef.current?.abort();
       setExpectedDomains([]);
       setGroupDomains({});
-      setActiveCategory('all');
       setLoadingGroup(null);
       setItemsByDomain({});
       setPrimaryDomainKey(null);
       setSelectedDomain(null);
       setError(null);
-      setDurationMs(null);
       setStreaming(false);
       setStatusFilter('all');
-      setOwnershipByDomain({});
-      setPreBuyByDomain({});
       setPreBuyLoadingDomain(null);
+      setPreBuyErrorByDomain({});
       return;
     }
 
@@ -533,35 +599,26 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
     }
 
     const timer = setTimeout(() => {
+      if (trimmed.toLowerCase() === lastSearched.toLowerCase() && expectedDomains.length > 0) {
+        return;
+      }
       void runSearch(trimmed);
     }, DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [query, runSearch]);
+  }, [query, runSearch, lastSearched, expectedDomains.length]);
 
   const handleSubmit = (e: SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const trimmed = query.trim();
+    if (
+      trimmed &&
+      trimmed.toLowerCase() === lastSearched.toLowerCase() &&
+      expectedDomains.length > 0 &&
+      !error
+    ) {
+      return;
+    }
     void runSearch(query);
-  };
-
-  const handleClearInput = () => {
-    abortRef.current?.abort();
-    groupAbortRef.current?.abort();
-    setQuery('');
-    setExpectedDomains([]);
-    setGroupDomains({});
-    setActiveCategory('all');
-    setLoadingGroup(null);
-    setItemsByDomain({});
-    setPrimaryDomainKey(null);
-    setSelectedDomain(null);
-    setError(null);
-    setDurationMs(null);
-    setStreaming(false);
-    setStatusFilter('all');
-    setOwnershipByDomain({});
-    setPreBuyByDomain({});
-    setPreBuyLoadingDomain(null);
-    inputRef.current?.focus();
   };
 
   const orderedItems = useMemo(
@@ -572,20 +629,12 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
     [expectedDomains, itemsByDomain]
   );
 
-  const categoryScopedItems = useMemo(() => {
-    if (activeCategory === 'all') return orderedItems;
-    const targetDomains = groupDomains[activeCategory];
-    if (!targetDomains) return [];
-    const targetSet = new Set(targetDomains);
-    return orderedItems.filter((e) => targetSet.has(e.domain));
-  }, [orderedItems, activeCategory, groupDomains]);
-
   const counts = useMemo(() => {
     let available = 0;
     let taken = 0;
     let unknown = 0;
     let resolved = 0;
-    for (const entry of categoryScopedItems) {
+    for (const entry of orderedItems) {
       if (!entry.item) continue;
       resolved++;
       if (entry.item.availability === 'available') available++;
@@ -593,18 +642,18 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
       else unknown++;
     }
     return {
-      total: categoryScopedItems.length,
+      total: orderedItems.length,
       resolved,
       available,
       taken,
       unknown,
     };
-  }, [categoryScopedItems]);
+  }, [orderedItems]);
 
   const filteredItems = useMemo(() => {
-    if (statusFilter === 'all') return categoryScopedItems;
-    return categoryScopedItems.filter((e) => e.item?.availability === statusFilter);
-  }, [categoryScopedItems, statusFilter]);
+    if (statusFilter === 'all') return orderedItems;
+    return orderedItems.filter((e) => e.item?.availability === statusFilter);
+  }, [orderedItems, statusFilter]);
 
   const nextUnloadedGroup = useMemo(
     () => EXTENSION_GROUPS.find((g) => g.id !== 'popular' && !groupDomains[g.id]) ?? null,
@@ -621,814 +670,527 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
     return orderedItems[0]!;
   }, [orderedItems, selectedDomain, primaryDomainKey]);
 
+  const otherAvailableCount = useMemo(() => {
+    if (!primaryEntry) return 0;
+    return orderedItems.filter(
+      (e) => e.domain !== primaryEntry.domain && e.item?.availability === 'available'
+    ).length;
+  }, [orderedItems, primaryEntry]);
+
+  const baseName = useMemo(() => {
+    const src = primaryDomainKey ?? lastSearched;
+    const idx = src.indexOf('.');
+    return idx > 0 ? src.slice(0, idx) : src;
+  }, [primaryDomainKey, lastSearched]);
+
   /* =========================================================================
-     STATE A: IDLE (Top folder-tab strip + framed Neo-Brutalist input bar)
+     UNIFIED PERSISTENT INPUT TREE (Prevents unmount/focus loss on keystrokes)
      ========================================================================= */
-  if (!isActive) {
-    return (
-      <div ref={rootRef} className="mx-auto w-full max-w-3xl">
-        <div className="dc-command-box">
-          <ToolModePills activeMode="search" currentDomain={query.trim()} />
-          <form onSubmit={handleSubmit} noValidate>
-            <label htmlFor="domain-availability-input" className="sr-only">
-              Type a domain or brand idea...
-            </label>
-            <div className="flex flex-col border-2 border-[#111111] bg-white shadow-[4px_4px_0px_#111111] sm:flex-row dark:border-[#353530] dark:bg-[#1A1A18] dark:shadow-[4px_4px_0px_#000000] dark:focus-within:border-[#B7F52A]">
-              <div className="relative min-w-0 flex-1">
-                <input
-                  ref={inputRef}
-                  id="domain-availability-input"
-                  type="text"
-                  value={query}
-                  onChange={(e) => {
-                    setQuery(e.target.value);
-                    if (error) setError(null);
-                  }}
-                  placeholder="Type a domain or brand idea..."
-                  spellCheck={false}
-                  autoComplete="off"
-                  autoFocus
-                  className="h-14 w-full border-0 bg-transparent px-4 pr-10 font-mono text-base text-[#111111] placeholder:text-[#52524E]/75 focus:outline-none sm:text-lg dark:text-[#F5F4EF] dark:placeholder:text-[#7D7C74]"
-                />
+  return (
+    <div
+      ref={rootRef}
+      className={isActive ? 'mx-auto w-full max-w-4xl space-y-6' : 'mx-auto w-full max-w-2xl'}
+    >
+      {/* Persistent Search Form (never unmounts between idle and active states) */}
+      <div className={isActive ? undefined : 'dc-command-box'}>
+        <form onSubmit={handleSubmit} noValidate>
+          <label htmlFor="domain-availability-input" className="sr-only">
+            Search a domain name
+          </label>
+          <div
+            className={`flex items-stretch border-2 border-[#111111] bg-white dark:border-[#353530] dark:bg-[#1A1A18] dark:focus-within:border-[#B7F52A] ${
+              isActive
+                ? 'flex-row'
+                : 'flex-col shadow-[4px_4px_0px_#111111] sm:flex-row dark:shadow-[4px_4px_0px_#000000]'
+            }`}
+          >
+            <div className="relative min-w-0 flex-1">
+              <Search
+                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#52524E]"
+                aria-hidden="true"
+              />
+              <input
+                ref={inputRef}
+                id="domain-availability-input"
+                type="text"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  if (error) setError(null);
+                }}
+                placeholder="Search a domain name"
+                spellCheck={false}
+                autoComplete="off"
+                autoFocus
+                className={`w-full border-0 bg-transparent pl-10 pr-16 font-mono text-[#111111] placeholder:text-[#52524E]/75 focus:outline-none dark:text-[#F5F4EF] dark:placeholder:text-[#7D7C74] ${
+                  isActive ? 'h-12 text-sm sm:text-base' : 'h-14 text-base sm:text-lg'
+                }`}
+              />
+              <div className="absolute right-2.5 top-1/2 flex -translate-y-1/2 items-center gap-1">
+                {streaming && (
+                  <Loader2
+                    className="h-4 w-4 animate-spin text-[#52524E]"
+                    aria-label="Checking extensions"
+                  />
+                )}
                 {query.length > 0 && (
                   <button
                     type="button"
                     onClick={handleClearInput}
                     aria-label="Clear search"
-                    className="absolute right-3 top-1/2 flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center text-[#52524E] hover:text-[#111111] dark:hover:text-[#F5F4EF]"
+                    className="flex h-7 w-7 cursor-pointer items-center justify-center text-[#52524E] transition-colors hover:text-[#111111] dark:hover:text-[#F5F4EF]"
                   >
                     <X className="h-4 w-4" aria-hidden="true" />
                   </button>
                 )}
               </div>
-
-              <button
-                type="submit"
-                className="inline-flex h-14 shrink-0 cursor-pointer items-center justify-center gap-2 border-t-2 border-[#111111] bg-[#B7F52A] px-6 font-display text-sm font-bold text-[#111111] transition-colors hover:bg-[#C6F854] sm:border-t-0 sm:border-l-2 sm:text-base dark:border-[#B7F52A]"
-              >
-                <span>Run a check</span>
-                <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-              </button>
             </div>
-          </form>
-        </div>
 
-        <SearchPrivacyStrip />
-
-        {error && (
-          <div
-            role="alert"
-            className="mt-4 flex items-start gap-2 border-2 border-[#111111] border-l-[6px] border-l-[#C81E1E] bg-white p-3 text-sm text-[#111111] dark:border-[#353530] dark:border-l-[#DC2626] dark:bg-[#1A1A18]"
-          >
-            <AlertCircle
-              className="mt-0.5 h-4 w-4 shrink-0 text-[#C81E1E] dark:text-[#FCA5A5]"
-              aria-hidden="true"
-            />
-            <span>{error}</span>
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  /* =========================================================================
-     STATE B: ACTIVE AVAILABILITY VIEW (Hardware rail + Verdict card + 2-col tiles)
-     ========================================================================= */
-  const pctAvail = counts.total > 0 ? (counts.available / counts.total) * 100 : 0;
-  const pctUnknown = counts.total > 0 ? (counts.unknown / counts.total) * 100 : 0;
-  const pctTaken = counts.total > 0 ? (counts.taken / counts.total) * 100 : 0;
-
-  return (
-    <div ref={rootRef} className="w-full space-y-5">
-      {/* 1. Hardware Rail Switcher */}
-      <ToolModeStrip
-        activeMode="search"
-        currentDomain={primaryEntry?.domain ?? query.trim()}
-      />
-
-      {/* 2. Framed Query Bar */}
-      <div className="flex flex-wrap items-center gap-3">
-        <form onSubmit={handleSubmit} noValidate className="flex min-w-0 flex-1 max-w-2xl items-stretch">
-          <label htmlFor="domain-availability-input" className="sr-only">
-            Type a domain or brand idea...
-          </label>
-          <div className="relative min-w-0 flex-1">
-            <Search
-              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#52524E]"
-              aria-hidden="true"
-            />
-            <input
-              ref={inputRef}
-              id="domain-availability-input"
-              type="text"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                if (error) setError(null);
-              }}
-              placeholder="Type a domain or brand idea..."
-              spellCheck={false}
-              autoComplete="off"
-              autoFocus
-              className="h-11 w-full border-2 border-[#111111] bg-white pl-10 pr-16 font-mono text-sm text-[#111111] placeholder:text-[#52524E]/75 focus:outline-none sm:text-base dark:border-[#353530] dark:bg-[#1A1A18] dark:text-[#F5F4EF] dark:focus:border-[#B7F52A]"
-            />
-            <div className="absolute right-2.5 top-1/2 flex -translate-y-1/2 items-center gap-1">
-              {streaming && (
-                <Loader2
-                  className="h-4 w-4 animate-spin text-[#52524E]"
-                  aria-label="Checking extensions"
-                />
+            <button
+              type="submit"
+              className={`inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 bg-[#B7F52A] font-display font-bold text-[#111111] transition-colors hover:bg-[#C6F854] dark:border-[#B7F52A] ${
+                isActive
+                  ? 'h-12 border-l-2 border-[#111111] px-5 text-sm'
+                  : 'h-14 border-t-2 border-[#111111] px-6 text-sm sm:border-t-0 sm:border-l-2 sm:text-base'
+              }`}
+            >
+              {isActive ? (
+                <span>Check</span>
+              ) : (
+                <>
+                  <span>Check domain</span>
+                  <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                </>
               )}
-              {query.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleClearInput}
-                  aria-label="Clear search"
-                  className="flex h-7 w-7 cursor-pointer items-center justify-center text-[#52524E] transition-colors hover:text-[#111111] dark:hover:text-[#F5F4EF]"
-                >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </button>
-              )}
-            </div>
+            </button>
           </div>
-          <button
-            type="submit"
-            className="inline-flex h-11 shrink-0 cursor-pointer items-center border-2 border-l-0 border-[#111111] bg-[#B7F52A] px-4 font-display text-xs font-bold text-[#111111] hover:bg-[#C6F854] sm:text-sm dark:border-[#B7F52A]"
-          >
-            Check
-          </button>
         </form>
       </div>
 
-        {/* Cold-Start Transparency Notice */}
-        {coldStartNotice && (
-          <div className="flex items-center gap-2 border-2 border-[#111111] bg-[#FFD026] px-4 py-2.5 text-xs font-bold text-[#111111] dark:border-[#F5C423]">
-            <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
-            <span>Waking up server. First check can take 30 to 50 seconds.</span>
-          </div>
-        )}
+      {/* Idle Privacy Strip & 2-Step Hint */}
+      {!isActive && (
+        <>
+          <SearchPrivacyStrip />
+          <p className="mt-5 text-center font-mono text-xs text-[#52524E] dark:text-[#9B9A92]">
+            1. Check availability instantly &nbsp;&rarr;&nbsp; 2. Inspect history &amp; reputation before you buy
+          </p>
+        </>
+      )}
 
-        {/* Error Banner */}
-        {error && !streaming && (
-          <div
-            role="alert"
-            className="flex flex-col gap-3 border-2 border-[#111111] border-l-[6px] border-l-[#C81E1E] bg-white p-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#353530] dark:border-l-[#DC2626] dark:bg-[#1A1A18]"
-          >
-            <div className="flex items-start gap-2.5 text-sm text-[#111111]">
-              <AlertCircle
-                className="mt-0.5 h-5 w-5 shrink-0 text-[#C81E1E] dark:text-[#FCA5A5]"
-                aria-hidden="true"
-              />
-              <div>
-                <div className="font-semibold">Could not complete check</div>
-                <p className="mt-0.5 text-xs text-[#2A2A28] sm:text-sm">{error}</p>
-              </div>
+      {/* Cold-Start Transparency Notice */}
+      {coldStartNotice && (
+        <div
+          className={`flex items-center gap-2 border-2 border-[#111111] bg-[#FFD026] px-4 py-2.5 text-xs font-bold text-[#111111] dark:border-[#F5C423] ${
+            isActive ? '' : 'mt-4'
+          }`}
+        >
+          <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+          <span>Waking up server. First check can take 30 to 50 seconds.</span>
+        </div>
+      )}
+
+      {/* Error Banner */}
+      {error && !streaming && (
+        <div
+          role="alert"
+          className={`flex flex-col gap-3 border-2 border-[#111111] border-l-[6px] border-l-[#C81E1E] bg-white p-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#353530] dark:border-l-[#DC2626] dark:bg-[#1A1A18] ${
+            isActive ? '' : 'mt-4'
+          }`}
+        >
+          <div className="flex items-start gap-2.5 text-sm text-[#111111]">
+            <AlertCircle
+              className="mt-0.5 h-5 w-5 shrink-0 text-[#C81E1E] dark:text-[#FCA5A5]"
+              aria-hidden="true"
+            />
+            <div>
+              <div className="font-semibold">Could not complete check</div>
+              <p className="mt-0.5 text-xs text-[#2A2A28] sm:text-sm">{error}</p>
             </div>
-            {lastSearched && (
-              <button
-                type="button"
-                onClick={() => void runSearch(lastSearched)}
-                className="brutal-btn brutal-btn-secondary min-h-[36px] shrink-0 px-3.5 text-xs"
-              >
-                <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Try again</span>
-              </button>
-            )}
           </div>
-        )}
-
-        {/* 3. Primary Verdict Card (Context-aware for Open / Corporate / Taken domains) */}
-        {primaryEntry && (() => {
-          const primaryState = primaryEntry.item?.availability ?? null;
-          const primaryBrand = primaryState !== 'available' ? lookupKnownBrand(primaryEntry.domain) : null;
-          const ownershipChoice = ownershipByDomain[primaryEntry.domain];
-
-          return (
-            <section
-              aria-label={`Primary verdict for ${primaryEntry.domain}`}
-              className={`brutal-card p-5 sm:p-6 ${
-                primaryState === 'available'
-                  ? 'border-l-[6px] border-l-[#2A7A00] dark:border-l-[#B7F52A]'
-                  : primaryState === 'taken'
-                    ? primaryBrand
-                      ? 'border-l-[6px] border-l-[#111111] dark:border-l-[#B7F52A]'
-                      : 'border-l-[6px] border-l-[#C81E1E] dark:border-l-[#DC2626]'
-                    : 'border-l-[6px] border-l-[#C98A00] dark:border-l-[#F5C423]'
-              }`}
+          {lastSearched && (
+            <button
+              type="button"
+              onClick={() => void runSearch(lastSearched)}
+              className="brutal-btn brutal-btn-secondary min-h-[36px] shrink-0 px-3.5 text-xs"
             >
-              <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                <div className="min-w-0 space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {primaryEntry.item ? (
-                      <span
-                        className={`brutal-badge ${
-                          primaryState === 'available'
-                            ? 'status-PASS'
-                            : primaryState === 'taken'
-                              ? 'status-FAIL'
-                              : 'status-WARN'
-                        }`}
-                      >
-                        {primaryState === 'available'
-                          ? 'OPEN'
+              <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Try again</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Initial Loading Card (before first stream event arrives) */}
+      {streaming && !primaryEntry && (
+        <div className="brutal-card flex items-center gap-3 p-5 text-sm font-medium text-[#111111] dark:text-[#F5F4EF]">
+          <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+          <span>Checking availability for {lastSearched}...</span>
+        </div>
+      )}
+
+      {/* 2. Primary Domain Result Card */}
+      {primaryEntry && (() => {
+        const item = primaryEntry.item;
+        const primaryState = item?.availability ?? null;
+        const primaryBrand = primaryState === 'taken' ? lookupKnownBrand(primaryEntry.domain) : null;
+        const prebuy = preBuyByDomain[primaryEntry.domain];
+        const isPreBuyLoading = preBuyLoadingDomain === primaryEntry.domain;
+        const preBuyError = preBuyErrorByDomain[primaryEntry.domain];
+        const registeredYear = formatRegistrationYear(item?.createdAt ?? null);
+        const regMetaParts: string[] = [];
+        if (item?.registrar) regMetaParts.push(`Registered at ${item.registrar}`);
+        if (registeredYear) regMetaParts.push(`Since ${registeredYear}`);
+
+        return (
+          <section
+            ref={primaryCardRef}
+            aria-label={`Result for ${primaryEntry.domain}`}
+            className={`brutal-card scroll-mt-24 p-5 sm:p-6 ${
+              primaryState === 'available'
+                ? 'border-l-[6px] border-l-[#2A7A00] dark:border-l-[#B7F52A]'
+                : primaryState === 'taken'
+                  ? 'border-l-[6px] border-l-[#C81E1E] dark:border-l-[#DC2626]'
+                  : 'border-l-[6px] border-l-[#C98A00] dark:border-l-[#F5C423]'
+            }`}
+          >
+            {/* Header Row: Status Badge + Domain Name + Save/Copy */}
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+              <div className="min-w-0 space-y-2">
+                <div>
+                  {item ? (
+                    <span
+                      className={`brutal-badge ${
+                        primaryState === 'available'
+                          ? 'status-PASS'
                           : primaryState === 'taken'
-                            ? 'REGISTERED'
-                            : 'UNCONFIRMED'}
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5 font-mono text-xs text-[#52524E]">
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                        <span>Checking...</span>
-                      </span>
-                    )}
-                    {primaryState === 'taken' && primaryBrand && (
-                      <span className="brutal-badge gap-1 border-[#111111] bg-[#111111] text-[#F7F6F2] dark:border-[#4A4A43] dark:bg-[#232320] dark:text-[#F5F4EF]">
-                        <Building2 className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        <span>ESTABLISHED BRAND</span>
-                      </span>
-                    )}
-                    <span className="font-mono text-[11px] uppercase tracking-wider text-[#52524E]">
-                      {primaryState === 'taken' && primaryBrand
-                        ? primaryBrand.category
-                        : 'Selected domain'}
-                    </span>
-                  </div>
-
-                  <h2
-                    className={`break-all font-mono text-2xl font-bold leading-tight tracking-tight sm:text-4xl ${primaryDomainColorClass(
-                      primaryState
-                    )}`}
-                  >
-                    {primaryEntry.domain}
-                  </h2>
-
-                  {primaryEntry.item && (
-                    <p className="text-xs leading-relaxed text-[#2A2A28] sm:text-sm dark:text-[#D6D5CE]">
-                      {primaryState === 'available' ? (
-                        'No active registration found. Confirm pricing at a registrar, or check History for past snapshots before buying.'
-                      ) : primaryState === 'taken' && primaryBrand ? (
-                        <>
-                          <strong className="font-semibold text-[#111111] dark:text-[#F5F4EF]">
-                            {primaryEntry.domain} belongs to {primaryBrand.brand}.
-                          </strong>{' '}
-                          This is an established brand and isn&apos;t available to register.
-                          Technical checks are collapsed below.
-                        </>
-                      ) : primaryState === 'taken' ? (
-                        <>
-                          <strong className="font-semibold text-[#111111] dark:text-[#F5F4EF]">
-                            Sorry, {primaryEntry.domain} is already registered.
-                          </strong>{' '}
-                          Confirm whether you own this domain below to unlock site health checks, or
-                          browse other open extensions.
-                        </>
-                      ) : (
-                        'Status could not be confirmed automatically. Verify directly at a registrar.'
-                      )}
-                    </p>
-                  )}
-
-                  {primaryState === 'taken' && primaryBrand && (
-                    <div className="pt-1">
-                      <a
-                        href={`/domain-health-checker?domain=${encodeURIComponent(primaryEntry.domain)}&inspect=1`}
-                        className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-[#52524E] underline underline-offset-4 hover:text-[#111111] dark:text-[#9B9A92] dark:hover:text-[#B7F52A]"
-                      >
-                        <span>View public DNS &amp; SSL &rarr;</span>
-                      </a>
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex shrink-0 flex-wrap items-center gap-2">
-                  {primaryEntry.item && (
-                    <button
-                      type="button"
-                      aria-pressed={savedSet.has(primaryEntry.item.domain)}
-                      onClick={() => toggleSaveDomain(primaryEntry.item!)}
-                      className={`brutal-btn h-10 px-3.5 text-xs ${
-                        savedSet.has(primaryEntry.item.domain)
-                          ? 'brutal-btn-primary'
-                          : 'brutal-btn-secondary'
+                            ? 'status-FAIL'
+                            : 'status-WARN'
                       }`}
                     >
-                      <Bookmark
-                        className={`h-3.5 w-3.5 shrink-0 ${
-                          savedSet.has(primaryEntry.item.domain) ? 'fill-current' : ''
-                        }`}
-                        aria-hidden="true"
-                      />
-                      <span>{savedSet.has(primaryEntry.item.domain) ? 'Saved' : 'Save'}</span>
-                    </button>
+                      {primaryState === 'available'
+                        ? 'AVAILABLE'
+                        : primaryState === 'taken'
+                          ? 'TAKEN'
+                          : 'VERIFY AT REGISTRAR'}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 font-mono text-xs text-[#52524E]">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      <span>Checking availability...</span>
+                    </span>
                   )}
-
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyPrimary(primaryEntry.domain)}
-                    className="brutal-btn brutal-btn-secondary h-10 px-3.5 text-xs"
-                  >
-                    {copiedPrimary ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 shrink-0 text-[#2A7A00] dark:text-[#B7F52A]" aria-hidden="true" />
-                        <span>Copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span>Copy</span>
-                      </>
-                    )}
-                  </button>
-
-                  <a
-                    href={`/domain-research?domain=${encodeURIComponent(primaryEntry.domain)}`}
-                    className="brutal-btn brutal-btn-dark h-10 px-4 text-xs"
-                  >
-                    <span>Check History</span>
-                    <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  </a>
                 </div>
+
+                <h2
+                  className={`break-all font-mono text-2xl font-bold leading-tight tracking-tight sm:text-4xl ${primaryDomainColorClass(
+                    primaryState
+                  )}`}
+                >
+                  {primaryEntry.domain}
+                </h2>
               </div>
 
-              {/* Pre-Buy Risk & Reputation Truth Bar (Surfaced directly on /) */}
-              {primaryEntry.item && (() => {
-                const prebuy = preBuyByDomain[primaryEntry.domain];
-                const isPreBuyLoading =
-                  !prebuy && (streaming || preBuyLoadingDomain === primaryEntry.domain);
-                const reportUrl =
-                  prebuy?.safeBrowsing.transparencyReportUrl ??
-                  `https://transparencyreport.google.com/safe-browsing/search?url=${encodeURIComponent(primaryEntry.domain)}`;
-                const waybackUrl =
-                  prebuy?.history.waybackUrl ??
-                  primaryEntry.item.history.waybackUrl ??
-                  `https://web.archive.org/web/*/${encodeURIComponent(primaryEntry.domain)}`;
-                const crtShUrl =
-                  prebuy?.certHistory.crtShUrl ??
-                  `https://ctlogs.dev/search?q=${encodeURIComponent(primaryEntry.domain)}`;
+              <div className="flex shrink-0 items-center gap-2">
+                {item && (
+                  <button
+                    type="button"
+                    aria-pressed={savedSet.has(item.domain)}
+                    onClick={() => toggleSaveDomain(item)}
+                    className={`brutal-btn h-10 px-3.5 text-xs ${
+                      savedSet.has(item.domain) ? 'brutal-btn-primary' : 'brutal-btn-secondary'
+                    }`}
+                  >
+                    <Bookmark
+                      className={`h-3.5 w-3.5 shrink-0 ${
+                        savedSet.has(item.domain) ? 'fill-current' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span>{savedSet.has(item.domain) ? 'Saved' : 'Save'}</span>
+                  </button>
+                )}
 
-                const verdictBadgeClass =
-                  prebuy?.verdict.level === 'high_risk'
-                    ? 'status-FAIL'
-                    : prebuy?.verdict.level === 'review'
-                      ? 'status-WARN'
-                      : prebuy?.verdict.level === 'clean'
-                        ? 'status-PASS'
-                        : 'status-UNAVAILABLE';
-
-                const sb = prebuy?.safeBrowsing;
-                const df = prebuy?.dnsThreatFilters;
-                const hist = prebuy?.history ?? primaryEntry.item.history;
-                const ct = prebuy?.certHistory;
-
-                return (
-                  <div className="mt-4 border-t-2 border-[#111111]/15 pt-4 dark:border-[#353530]">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {prebuy?.verdict.level === 'high_risk' ? (
-                          <ShieldAlert className="h-4 w-4 shrink-0 text-[#C81E1E] dark:text-[#F85149]" aria-hidden="true" />
-                        ) : (
-                          <ShieldCheck className="h-4 w-4 shrink-0 text-[#2A7A00] dark:text-[#B7F52A]" aria-hidden="true" />
-                        )}
-                        <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#111111] dark:text-[#F5F4EF]">
-                          Pre-Buy Risk &amp; Reputation
-                        </span>
-                        {prebuy ? (
-                          <span className={`brutal-badge ${verdictBadgeClass}`}>
-                            {prebuy.verdict.label}
-                          </span>
-                        ) : isPreBuyLoading ? (
-                          <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[#52524E]">
-                            <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                            <span>Checking reputation &amp; history...</span>
-                          </span>
-                        ) : null}
-                      </div>
-
-                      <a
-                        href={`/safe-browsing-checker?domain=${encodeURIComponent(primaryEntry.domain)}`}
-                        className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-[#52524E] underline underline-offset-4 hover:text-[#111111] dark:text-[#9B9A92] dark:hover:text-[#B7F52A]"
-                      >
-                        <span>Full Safe Browsing check</span>
-                        <ArrowRight className="h-3 w-3" aria-hidden="true" />
-                      </a>
-                    </div>
-
-                    {prebuy && (
-                      <p className="mt-1.5 text-xs text-[#2A2A28] dark:text-[#D6D5CE]">
-                        {prebuy.verdict.summary}
-                      </p>
-                    )}
-
-                    <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                      {/* 1. Google Safe Browsing */}
-                      <a
-                        href={reportUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={`flex flex-col justify-between gap-1 border-2 p-2.5 transition-colors hover:border-[#111111] dark:hover:border-[#B7F52A] ${
-                          sb?.status === 'flagged'
-                            ? 'border-[#C81E1E] bg-[#FF4D4D]/10 dark:border-[#DC2626]'
-                            : 'border-[#111111]/20 bg-[#F7F6F2] dark:border-[#353530] dark:bg-[#232320]'
-                        }`}
-                      >
-                        <span className="flex items-center justify-between gap-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#52524E]">
-                          <span>Google Safe Browsing</span>
-                          <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        </span>
-                        <span
-                          className={`font-mono text-xs font-bold ${
-                            sb?.status === 'flagged'
-                              ? 'text-[#C81E1E] dark:text-[#FCA5A5]'
-                              : sb?.status === 'clean'
-                                ? 'text-[#2A7A00] dark:text-[#B7F52A]'
-                                : 'text-[#111111] dark:text-[#E5E4DE]'
-                          }`}
-                        >
-                          {sb?.status === 'flagged'
-                            ? `FLAGGED (${sb.threats.length})`
-                            : sb?.status === 'clean'
-                              ? 'Clean'
-                              : isPreBuyLoading
-                                ? 'Checking...'
-                                : 'Verify on Google'}
-                        </span>
-                      </a>
-
-                      {/* 2. DNS Threat Filters + URLhaus/OpenPhish */}
-                      <div
-                        className={`flex flex-col justify-between gap-1 border-2 p-2.5 ${
-                          df?.status === 'blocked' || primaryEntry.item.safety.status === 'flagged'
-                            ? 'border-[#C81E1E] bg-[#FF4D4D]/10 dark:border-[#DC2626]'
-                            : 'border-[#111111]/20 bg-[#F7F6F2] dark:border-[#353530] dark:bg-[#232320]'
-                        }`}
-                      >
-                        <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#52524E]">
-                          Threat Filters &amp; Feeds
-                        </span>
-                        <span
-                          className={`font-mono text-xs font-bold ${
-                            df?.status === 'blocked' || primaryEntry.item.safety.status === 'flagged'
-                              ? 'text-[#C81E1E] dark:text-[#FCA5A5]'
-                              : df?.status === 'clean'
-                                ? 'text-[#2A7A00] dark:text-[#B7F52A]'
-                                : 'text-[#111111] dark:text-[#E5E4DE]'
-                          }`}
-                        >
-                          {primaryEntry.item.safety.status === 'flagged'
-                            ? `Flagged (${primaryEntry.item.safety.sources.join(', ')})`
-                            : df?.status === 'blocked'
-                              ? `Blocked (${df.blockedBy.length})`
-                              : df?.status === 'clean'
-                                ? 'Clean (1.1.1.2 + Quad9)'
-                                : isPreBuyLoading
-                                  ? 'Checking...'
-                                  : 'Unavailable'}
-                        </span>
-                      </div>
-
-                      {/* 3. Wayback Archive */}
-                      <a
-                        href={waybackUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={`flex flex-col justify-between gap-1 border-2 p-2.5 transition-colors hover:border-[#111111] dark:hover:border-[#B7F52A] ${
-                          (hist.suspiciousPathCount ?? 0) >= 3
-                            ? 'border-[#C81E1E] bg-[#FF4D4D]/10 dark:border-[#DC2626]'
-                            : hist.status === 'found'
-                              ? 'border-[#C98A00]/70 bg-[#FFD026]/15 dark:border-[#F5C423]/60'
-                              : 'border-[#111111]/20 bg-[#F7F6F2] dark:border-[#353530] dark:bg-[#232320]'
-                        }`}
-                      >
-                        <span className="flex items-center justify-between gap-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#52524E]">
-                          <span>Wayback Archive</span>
-                          <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        </span>
-                        <span className="font-mono text-xs font-bold text-[#111111] dark:text-[#F5F4EF]">
-                          {(hist.suspiciousPathCount ?? 0) >= 3
-                            ? `${hist.suspiciousPathCount} spam paths`
-                            : hist.status === 'found'
-                              ? hist.firstYear && hist.lastYear
-                                ? hist.firstYear === hist.lastYear
-                                  ? `Archived ${hist.firstYear}`
-                                  : `${hist.firstYear} to ${hist.lastYear}`
-                                : 'Past site found'
-                              : hist.status === 'none'
-                                ? 'No snapshots'
-                                : isPreBuyLoading
-                                  ? 'Checking...'
-                                  : 'Open archive'}
-                        </span>
-                      </a>
-
-                      {/* 4. SSL Cert Transparency History (ctlogs.dev) */}
-                      <a
-                        href={crtShUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={`flex flex-col justify-between gap-1 border-2 p-2.5 transition-colors hover:border-[#111111] dark:hover:border-[#B7F52A] ${
-                          ct?.hasSubdomainBurst
-                            ? 'border-[#C98A00]/70 bg-[#FFD026]/15 dark:border-[#F5C423]/60'
-                            : 'border-[#111111]/20 bg-[#F7F6F2] dark:border-[#353530] dark:bg-[#232320]'
-                        }`}
-                      >
-                        <span className="flex items-center justify-between gap-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#52524E]">
-                          <span>SSL Cert History</span>
-                          <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        </span>
-                        <span className="font-mono text-xs font-bold text-[#111111] dark:text-[#F5F4EF]">
-                          {ct?.status === 'found'
-                            ? `${ct.totalCerts} certs${ct.uniqueSubdomainCount > 0 ? ` · ${ct.uniqueSubdomainCount} subs` : ''}`
-                            : ct?.status === 'none'
-                              ? '0 past certs'
-                              : isPreBuyLoading
-                                ? 'Checking...'
-                                : 'Open CT logs'}
-                        </span>
-                      </a>
-                    </div>
-                  </div>
-                );
-              })()}
-
-              {/* Context-aware ownership & next-step strip for non-corporate registered domains */}
-              {primaryState === 'taken' && !primaryBrand && (
-                <div className="mt-4 flex flex-col gap-3 border-t-2 border-[#111111]/12 pt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between dark:border-[#353530]">
-                  {!ownershipChoice ? (
+                <button
+                  type="button"
+                  onClick={() => void handleCopyPrimary(primaryEntry.domain)}
+                  className="brutal-btn brutal-btn-secondary h-10 px-3.5 text-xs"
+                >
+                  {copiedPrimary ? (
                     <>
-                      <span className="text-xs font-bold text-[#111111] sm:text-sm dark:text-[#F5F4EF]">
-                        Is this your domain?
-                      </span>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setOwnershipByDomain((prev) => ({
-                              ...prev,
-                              [primaryEntry.domain]: 'owner',
-                            }))
-                          }
-                          className="brutal-btn brutal-btn-primary h-9 px-3.5 text-xs"
-                        >
-                          <span>Yes, this is my domain</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setOwnershipByDomain((prev) => ({
-                              ...prev,
-                              [primaryEntry.domain]: 'buyer',
-                            }))
-                          }
-                          className="brutal-btn brutal-btn-secondary h-9 px-3.5 text-xs"
-                        >
-                          <span>No, I am looking to buy</span>
-                        </button>
-                      </div>
-                    </>
-                  ) : ownershipChoice === 'owner' ? (
-                    <>
-                      <div className="flex flex-wrap items-center gap-2.5 text-xs">
-                        <span className="font-bold text-[#111111] dark:text-[#F5F4EF]">
-                          Owner tools for {primaryEntry.domain}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setOwnershipByDomain((prev) => {
-                              const next = { ...prev };
-                              delete next[primaryEntry.domain];
-                              return next;
-                            })
-                          }
-                          className="cursor-pointer font-mono text-[11px] font-semibold text-[#52524E] underline underline-offset-2 hover:text-[#111111] dark:text-[#9B9A92] dark:hover:text-[#F5F4EF]"
-                        >
-                          Change
-                        </button>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <a
-                          href={`/domain-health-checker?domain=${encodeURIComponent(primaryEntry.domain)}&owned=1`}
-                          className="brutal-btn brutal-btn-primary h-9 px-3.5 text-xs"
-                        >
-                          <span>Run Health Check</span>
-                          <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        </a>
-                        <a
-                          href={`/bulk-dns-checker?domain=${encodeURIComponent(primaryEntry.domain)}&owned=1`}
-                          className="brutal-btn brutal-btn-secondary h-9 px-3 text-xs"
-                        >
-                          <span>DNS &amp; MX</span>
-                        </a>
-                        <a
-                          href={`/bulk-ssl-checker?domain=${encodeURIComponent(primaryEntry.domain)}&owned=1`}
-                          className="brutal-btn brutal-btn-secondary h-9 px-3 text-xs"
-                        >
-                          <span>SSL Certs</span>
-                        </a>
-                        <a
-                          href={`/bulk-spf-dmarc-checker?domain=${encodeURIComponent(primaryEntry.domain)}&owned=1`}
-                          className="brutal-btn brutal-btn-secondary h-9 px-3 text-xs"
-                        >
-                          <span>SPF &amp; DMARC</span>
-                        </a>
-                        <a
-                          href={`/domain-redirect-checker?domain=${encodeURIComponent(primaryEntry.domain)}&owned=1`}
-                          className="brutal-btn brutal-btn-secondary h-9 px-3 text-xs"
-                        >
-                          <span>Redirects</span>
-                        </a>
-                      </div>
+                      <Check
+                        className="h-3.5 w-3.5 shrink-0 text-[#2A7A00] dark:text-[#B7F52A]"
+                        aria-hidden="true"
+                      />
+                      <span>Copied</span>
                     </>
                   ) : (
                     <>
-                      <div className="flex flex-wrap items-center gap-2.5 text-xs">
-                        <span className="font-medium text-[#2A2A28] dark:text-[#D6D5CE]">
-                          Showing available extensions below.
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setOwnershipByDomain((prev) => ({
-                              ...prev,
-                              [primaryEntry.domain]: 'owner',
-                            }))
-                          }
-                          className="cursor-pointer font-mono text-[11px] font-semibold text-[#52524E] underline underline-offset-2 hover:text-[#111111] dark:text-[#9B9A92] dark:hover:text-[#F5F4EF]"
-                        >
-                          Actually, I own this
-                        </button>
-                      </div>
-                      <a
-                        href={`/domain-health-checker?domain=${encodeURIComponent(primaryEntry.domain)}&inspect=1`}
-                        className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-[#52524E] underline underline-offset-4 hover:text-[#111111] dark:text-[#9B9A92] dark:hover:text-[#B7F52A]"
-                      >
-                        <span>View public DNS &amp; SSL &rarr;</span>
-                      </a>
+                      <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>Copy</span>
                     </>
                   )}
-                </div>
-              )}
-            </section>
-          );
-        })()}
+                </button>
+              </div>
+            </div>
 
-        {/* 4. Telemetry & Filter Console */}
-        {hasResults && (
-          <div className="border-2 border-[#111111] bg-white p-3.5 space-y-3 dark:border-[#353530] dark:bg-[#1A1A18]">
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="font-mono text-xs font-bold uppercase tracking-wider text-[#111111] dark:text-[#F5F4EF]">
-                  {streaming || loadingGroup
-                    ? `CHECKING ${counts.resolved}/${counts.total}`
-                    : `${counts.total} CHECKED · ${counts.available} OPEN · ${counts.taken} REGISTERED`}
-                </span>
-                {durationMs !== null && !streaming && !loadingGroup && activeCategory === 'all' && (
-                  <span className="font-mono text-[11px] tabular-nums text-[#52524E]">
-                    ({(durationMs / 1000).toFixed(1)}s)
-                  </span>
+            {/* AVAILABLE: Natural next step to check history & reputation */}
+            {item && primaryState === 'available' && (
+              <div className="mt-4 space-y-4">
+                <p className="text-sm text-[#2A2A28] dark:text-[#D6D5CE]">
+                  This domain is available to register.
+                </p>
+
+                {!prebuy && !isPreBuyLoading && (
+                  <div className="border-2 border-[#111111] bg-[#F7F6F2] p-4 sm:p-5 dark:border-[#353530] dark:bg-[#232320]">
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="space-y-1">
+                        <h3 className="font-display text-base font-bold text-[#111111] dark:text-[#F5F4EF]">
+                          Found a name you like? Check its history and reputation before you buy.
+                        </h3>
+                        <p className="text-xs leading-relaxed text-[#2A2A28] dark:text-[#D6D5CE]">
+                          Check for past spam, malware or phishing blacklists, and archived websites before you pay.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void fetchPreBuyForDomain(primaryEntry.domain)}
+                        className="brutal-btn brutal-btn-primary h-11 shrink-0 px-5 text-sm"
+                      >
+                        <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>Check history &amp; reputation</span>
+                      </button>
+                    </div>
+
+                    <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-[#111111]/12 pt-3 dark:border-white/10">
+                      <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#52524E] dark:text-[#9B9A92]">
+                        Checks across
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {TRUST_STRIP_PROVIDERS.map((p) => (
+                          <span
+                            key={p.id}
+                            title={p.label}
+                            className="inline-flex h-6 w-6 items-center justify-center border border-[#111111]/15 bg-white dark:border-[#353530] dark:bg-[#141412]"
+                          >
+                            <ProviderLogo provider={p.id} className="h-4 w-4" />
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
                 )}
               </div>
+            )}
 
-              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter extensions by status">
+            {/* TAKEN: Blunt message + Try another name */}
+            {item && primaryState === 'taken' && (
+              <div className="mt-4 space-y-4">
+                <div className="space-y-1">
+                  <p className="text-sm font-medium text-[#111111] dark:text-[#F5F4EF]">
+                    {primaryBrand
+                      ? `${primaryEntry.domain} is taken (belongs to ${primaryBrand.brand}). Try another name.`
+                      : `${primaryEntry.domain} is already taken. Try another name.`}
+                  </p>
+                  {regMetaParts.length > 0 && (
+                    <p className="font-mono text-xs text-[#52524E] dark:text-[#9B9A92]">
+                      {regMetaParts.join(' · ')}
+                    </p>
+                  )}
+                  {otherAvailableCount > 0 && (
+                    <p className="text-xs text-[#2A2A28] dark:text-[#D6D5CE]">
+                      {otherAvailableCount}{' '}
+                      {otherAvailableCount === 1
+                        ? 'other extension is available below.'
+                        : 'other extensions are available below.'}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={handleFocusNewSearch}
+                    className="brutal-btn brutal-btn-primary h-10 px-4 text-xs sm:text-sm"
+                  >
+                    <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>Try another name</span>
+                  </button>
+
+                  {!prebuy && !isPreBuyLoading && (
+                    <button
+                      type="button"
+                      onClick={() => void fetchPreBuyForDomain(primaryEntry.domain)}
+                      className="brutal-btn brutal-btn-secondary h-10 px-4 text-xs"
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>Check history &amp; reputation anyway</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* UNKNOWN: Verify at registrar */}
+            {item && primaryState === 'unknown' && (
+              <div className="mt-4 space-y-4">
+                <p className="text-sm text-[#2A2A28] dark:text-[#D6D5CE]">
+                  We could not confirm whether {primaryEntry.domain} is available. Check directly at a registrar before making plans.
+                </p>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={handleFocusNewSearch}
+                    className="brutal-btn brutal-btn-primary h-10 px-4 text-xs sm:text-sm"
+                  >
+                    <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>Try another name</span>
+                  </button>
+                  {!prebuy && !isPreBuyLoading && (
+                    <button
+                      type="button"
+                      onClick={() => void fetchPreBuyForDomain(primaryEntry.domain)}
+                      className="brutal-btn brutal-btn-secondary h-10 px-4 text-xs"
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>Check history &amp; reputation</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Inline Reputation Loading State */}
+            {isPreBuyLoading && (
+              <div className="mt-5 flex items-center gap-2.5 border-t-2 border-[#111111]/15 pt-5 text-sm font-medium text-[#111111] dark:border-[#353530] dark:text-[#F5F4EF]">
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+                <span>
+                  Checking blacklists, spam history, and past websites for {primaryEntry.domain}...
+                </span>
+              </div>
+            )}
+
+            {/* Inline Reputation Error State */}
+            {preBuyError && !isPreBuyLoading && (
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t-2 border-[#111111]/15 pt-4 text-xs text-[#C81E1E] dark:border-[#353530] dark:text-[#FCA5A5]">
+                <span>{preBuyError}</span>
                 <button
                   type="button"
-                  aria-pressed={statusFilter === 'all'}
-                  onClick={() => setStatusFilter('all')}
-                  className={`inline-flex cursor-pointer items-center gap-1.5 border-2 px-2.5 py-1 font-mono text-[11px] font-bold transition-colors ${
-                    statusFilter === 'all'
-                      ? 'border-[#111111] bg-[#111111] text-[#B7F52A] dark:border-[#B7F52A] dark:bg-[#B7F52A] dark:text-[#111111]'
-                      : 'border-[#111111]/20 bg-[#F7F6F2] text-[#2A2A28] hover:border-[#111111] dark:border-[#353530] dark:bg-[#232320] dark:text-[#D6D5CE]'
-                  }`}
+                  onClick={() => void fetchPreBuyForDomain(primaryEntry.domain, { force: true })}
+                  className="brutal-btn brutal-btn-secondary h-8 px-3 text-[11px]"
                 >
-                  <span>All</span>
-                  <span className="tabular-nums">{counts.total}</span>
+                  Try again
                 </button>
+              </div>
+            )}
 
-                <button
-                  type="button"
-                  aria-pressed={statusFilter === 'available'}
-                  onClick={() => setStatusFilter('available')}
-                  className={`inline-flex cursor-pointer items-center gap-1.5 border-2 px-2.5 py-1 font-mono text-[11px] font-bold transition-colors ${
-                    statusFilter === 'available'
-                      ? 'border-[#111111] bg-[#B7F52A] text-[#111111] dark:border-[#B7F52A]'
-                      : 'border-[#111111]/20 bg-[#F7F6F2] text-[#2A2A28] hover:border-[#111111] dark:border-[#353530] dark:bg-[#232320] dark:text-[#D6D5CE]'
-                  }`}
-                >
-                  <span>Open</span>
-                  <span className="tabular-nums">{counts.available}</span>
-                </button>
+            {/* Plain-Language Reputation Report */}
+            {prebuy && !isPreBuyLoading && (
+              <ReputationReport
+                domain={primaryEntry.domain}
+                bundle={prebuy}
+                safetyFallback={item?.safety}
+                googleSearchUrl={item?.googleSearchUrl}
+                rechecking={isPreBuyLoading}
+                onRecheck={() => void fetchPreBuyForDomain(primaryEntry.domain, { force: true })}
+              />
+            )}
+          </section>
+        );
+      })()}
 
+      {/* Placeholder slot for future AI naming assistant (renders null while disabled) */}
+      <AiNamingAssistantPlaceholder
+        consecutiveTakenCount={consecutiveTakenCount}
+        recentTakenQueries={recentTakenQueries}
+        onSelectSuggestion={(name) => {
+          setQuery(name);
+          void runSearch(name);
+        }}
+      />
+
+      {/* 3. Simplified Other Extensions Section */}
+      {hasResults && (
+        <section aria-label="Other extensions" className="space-y-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="font-display text-lg font-bold text-[#111111] dark:text-[#F5F4EF]">
+                {baseName ? `Extensions for ${baseName}` : 'Other extensions'}
+              </h2>
+              <p className="font-mono text-xs text-[#52524E] dark:text-[#9B9A92]">
+                {streaming || loadingGroup
+                  ? `Checking ${counts.resolved}/${counts.total}...`
+                  : counts.unknown > 0
+                    ? `${counts.available} available · ${counts.taken} taken · ${counts.unknown} unverified`
+                    : `${counts.available} available · ${counts.taken} taken`}
+              </p>
+            </div>
+
+            <div
+              className="flex flex-wrap items-center gap-1.5"
+              role="group"
+              aria-label="Filter extensions by status"
+            >
+              <button
+                type="button"
+                aria-pressed={statusFilter === 'all'}
+                onClick={() => setStatusFilter('all')}
+                className={`inline-flex cursor-pointer items-center gap-1 border-2 px-2.5 py-1 font-mono text-[11px] font-bold transition-colors ${
+                  statusFilter === 'all'
+                    ? 'border-[#111111] bg-[#111111] text-[#B7F52A] dark:border-[#B7F52A] dark:bg-[#B7F52A] dark:text-[#111111]'
+                    : 'border-[#111111]/20 bg-white text-[#2A2A28] hover:border-[#111111] dark:border-[#353530] dark:bg-[#1A1A18] dark:text-[#D6D5CE]'
+                }`}
+              >
+                <span>All</span>
+                <span className="tabular-nums">({counts.total})</span>
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={statusFilter === 'available'}
+                onClick={() => setStatusFilter('available')}
+                className={`inline-flex cursor-pointer items-center gap-1 border-2 px-2.5 py-1 font-mono text-[11px] font-bold transition-colors ${
+                  statusFilter === 'available'
+                    ? 'border-[#111111] bg-[#B7F52A] text-[#111111] dark:border-[#B7F52A]'
+                    : 'border-[#111111]/20 bg-white text-[#2A2A28] hover:border-[#111111] dark:border-[#353530] dark:bg-[#1A1A18] dark:text-[#D6D5CE]'
+                }`}
+              >
+                <span>Available</span>
+                <span className="tabular-nums">({counts.available})</span>
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={statusFilter === 'taken'}
+                onClick={() => setStatusFilter('taken')}
+                className={`inline-flex cursor-pointer items-center gap-1 border-2 px-2.5 py-1 font-mono text-[11px] font-bold transition-colors ${
+                  statusFilter === 'taken'
+                    ? 'border-[#C81E1E] bg-[#C81E1E] text-white dark:border-[#DC2626] dark:bg-[#DC2626]'
+                    : 'border-[#111111]/20 bg-white text-[#2A2A28] hover:border-[#111111] dark:border-[#353530] dark:bg-[#1A1A18] dark:text-[#D6D5CE]'
+                }`}
+              >
+                <span>Taken</span>
+                <span className="tabular-nums">({counts.taken})</span>
+              </button>
+
+              {counts.unknown > 0 && (
                 <button
                   type="button"
                   aria-pressed={statusFilter === 'unknown'}
                   onClick={() => setStatusFilter('unknown')}
-                  className={`inline-flex cursor-pointer items-center gap-1.5 border-2 px-2.5 py-1 font-mono text-[11px] font-bold transition-colors ${
+                  className={`inline-flex cursor-pointer items-center gap-1 border-2 px-2.5 py-1 font-mono text-[11px] font-bold transition-colors ${
                     statusFilter === 'unknown'
                       ? 'border-[#111111] bg-[#FFD026] text-[#111111] dark:border-[#F5C423] dark:bg-[#F5C423]'
-                      : 'border-[#111111]/20 bg-[#F7F6F2] text-[#2A2A28] hover:border-[#111111] dark:border-[#353530] dark:bg-[#232320] dark:text-[#D6D5CE]'
+                      : 'border-[#111111]/20 bg-white text-[#2A2A28] hover:border-[#111111] dark:border-[#353530] dark:bg-[#1A1A18] dark:text-[#D6D5CE]'
                   }`}
                 >
-                  <span>Unconfirmed</span>
-                  <span className="tabular-nums">{counts.unknown}</span>
+                  <span>Unverified</span>
+                  <span className="tabular-nums">({counts.unknown})</span>
                 </button>
-
-                <button
-                  type="button"
-                  aria-pressed={statusFilter === 'taken'}
-                  onClick={() => setStatusFilter('taken')}
-                  className={`inline-flex cursor-pointer items-center gap-1.5 border-2 px-2.5 py-1 font-mono text-[11px] font-bold transition-colors ${
-                    statusFilter === 'taken'
-                      ? 'border-[#C81E1E] bg-[#C81E1E] text-white dark:border-[#DC2626] dark:bg-[#DC2626]'
-                      : 'border-[#111111]/20 bg-[#F7F6F2] text-[#2A2A28] hover:border-[#111111] dark:border-[#353530] dark:bg-[#232320] dark:text-[#D6D5CE]'
-                  }`}
-                >
-                  <span>Registered</span>
-                  <span className="tabular-nums">{counts.taken}</span>
-                </button>
-              </div>
-            </div>
-
-            <div
-              className="flex h-2.5 w-full overflow-hidden border-2 border-[#111111] bg-[#F7F6F2] dark:border-[#353530] dark:bg-[#141412]"
-              aria-hidden="true"
-            >
-              {pctAvail > 0 && (
-                <div
-                  className="h-full bg-[#2A7A00] transition-all duration-200 dark:bg-[#B7F52A]"
-                  style={{ width: `${pctAvail}%` }}
-                />
               )}
-              {pctUnknown > 0 && (
-                <div
-                  className="h-full bg-[#C98A00] transition-all duration-200 dark:bg-[#F5C423]"
-                  style={{ width: `${pctUnknown}%` }}
-                />
-              )}
-              {pctTaken > 0 && (
-                <div
-                  className="h-full bg-[#C81E1E] transition-all duration-200 dark:bg-[#DC2626]"
-                  style={{ width: `${pctTaken}%` }}
-                />
-              )}
-            </div>
-
-            <div
-              role="tablist"
-              aria-label="Extension categories"
-              className="flex flex-wrap items-center gap-1.5 border-t border-[#111111]/10 pt-2.5 dark:border-[#353530]"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeCategory === 'all'}
-                onClick={() => setActiveCategory('all')}
-                className={`inline-flex cursor-pointer items-center gap-1.5 border px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors ${
-                  activeCategory === 'all'
-                    ? 'border-[#111111] bg-[#111111] text-[#B7F52A] dark:border-[#B7F52A] dark:bg-[#B7F52A] dark:text-[#111111]'
-                    : 'border-[#111111]/20 bg-[#F7F6F2] text-[#2A2A28] hover:border-[#111111] dark:border-[#353530] dark:bg-[#232320] dark:text-[#D6D5CE]'
-                }`}
-              >
-                <span>All loaded</span>
-                <span className="tabular-nums">({orderedItems.length})</span>
-              </button>
-
-              {EXTENSION_GROUPS.map((group) => {
-                const isLoaded = Boolean(groupDomains[group.id]);
-                const isLoadingThis = loadingGroup === group.id;
-                const isSelected = activeCategory === group.id;
-                return (
-                  <button
-                    key={group.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={isSelected}
-                    disabled={streaming || (loadingGroup !== null && !isLoadingThis)}
-                    onClick={() => void loadExtensionGroup(group.id)}
-                    className={`inline-flex cursor-pointer items-center gap-1.5 border px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors disabled:opacity-50 ${
-                      isSelected
-                        ? 'border-[#111111] bg-[#B7F52A] text-[#111111] dark:border-[#B7F52A]'
-                        : isLoaded
-                          ? 'border-[#111111]/35 bg-white text-[#111111] hover:border-[#111111] dark:border-[#4A4A43] dark:bg-[#232320] dark:text-[#F5F4EF]'
-                          : 'border-dashed border-[#111111]/30 bg-transparent text-[#52524E] hover:border-solid hover:border-[#111111] hover:text-[#111111] dark:border-[#4A4A43] dark:text-[#9B9A92] dark:hover:border-[#B7F52A] dark:hover:text-[#F5F4EF]'
-                    }`}
-                  >
-                    {isLoadingThis && (
-                      <Loader2 className="h-3 w-3 shrink-0 animate-spin" aria-hidden="true" />
-                    )}
-                    <span>{group.label}</span>
-                    <span className="tabular-nums opacity-75">
-                      {isLoaded ? groupDomains[group.id]?.length ?? group.count : `+${group.count}`}
-                    </span>
-                  </button>
-                );
-              })}
             </div>
           </div>
-        )}
 
-        {/* 5. 2-Column Framed Neo-Brutalist Extension Cards */}
-        {hasResults && (
-          filteredItems.length === 0 ? (
+          {filteredItems.length === 0 ? (
             <div className="border-2 border-dashed border-[#111111]/25 bg-white p-6 text-center text-sm text-[#52524E] dark:border-[#353530] dark:bg-[#1A1A18]">
               No extensions match this filter yet.
             </div>
@@ -1476,29 +1238,30 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
 
                     <div className="flex shrink-0 items-center gap-1.5">
                       {!item ? (
-                        <span className="inline-flex h-7 w-16 items-center justify-center border border-[#111111]/20 font-mono text-[11px] text-[#52524E] dark:border-[#353530]">
+                        <span className="inline-flex h-7 w-20 items-center justify-center border border-[#111111]/20 font-mono text-[11px] text-[#52524E] dark:border-[#353530]">
                           <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
                         </span>
                       ) : item.availability === 'available' ? (
                         <button
                           type="button"
                           onClick={() => handleSelectExtension(domain)}
-                          className="inline-flex h-7 min-w-[68px] cursor-pointer items-center justify-center border border-[#111111] bg-[#B7F52A] px-2.5 font-mono text-[11px] font-bold text-[#111111] transition-colors hover:bg-[#C6F854] dark:border-[#B7F52A]"
+                          className="inline-flex h-7 min-w-[78px] cursor-pointer items-center justify-center border border-[#111111] bg-[#B7F52A] px-2.5 font-mono text-[11px] font-bold text-[#111111] transition-colors hover:bg-[#C6F854] dark:border-[#B7F52A]"
                         >
-                          Open
+                          Available
                         </button>
                       ) : item.availability === 'taken' ? (
-                        <a
-                          href={`/domain-research?domain=${encodeURIComponent(domain)}`}
-                          className="inline-flex h-7 min-w-[68px] items-center justify-center border border-[#111111]/35 bg-[#F7F6F2] px-2.5 font-mono text-[11px] font-bold text-[#111111] transition-colors hover:border-[#111111] hover:bg-[#111111] hover:text-[#B7F52A] dark:border-[#4A4A43] dark:bg-[#232320] dark:text-[#F5F4EF] dark:hover:border-[#B7F52A] dark:hover:bg-[#B7F52A] dark:hover:text-[#111111]"
+                        <button
+                          type="button"
+                          onClick={() => handleSelectExtension(domain)}
+                          className="inline-flex h-7 min-w-[78px] cursor-pointer items-center justify-center border border-[#111111]/25 bg-[#F7F6F2] px-2.5 font-mono text-[11px] font-semibold text-[#52524E] transition-colors hover:border-[#111111] hover:text-[#111111] dark:border-[#4A4A43] dark:bg-[#232320] dark:text-[#9B9A92] dark:hover:text-[#F5F4EF]"
                         >
-                          History
-                        </a>
+                          Taken
+                        </button>
                       ) : (
                         <button
                           type="button"
                           onClick={() => handleSelectExtension(domain)}
-                          className="inline-flex h-7 min-w-[68px] cursor-pointer items-center justify-center border border-[#9A6700]/60 bg-[#FFD026]/25 px-2.5 font-mono text-[11px] font-bold text-[#7A5600] transition-colors hover:bg-[#FFD026] hover:text-[#111111] dark:border-[#F5C423]/50 dark:bg-[#F5C423]/15 dark:text-[#FCD34D] dark:hover:bg-[#F5C423] dark:hover:text-[#111111]"
+                          className="inline-flex h-7 min-w-[78px] cursor-pointer items-center justify-center border border-[#9A6700]/60 bg-[#FFD026]/25 px-2.5 font-mono text-[11px] font-bold text-[#7A5600] transition-colors hover:bg-[#FFD026] hover:text-[#111111] dark:border-[#F5C423]/50 dark:bg-[#F5C423]/15 dark:text-[#FCD34D] dark:hover:bg-[#F5C423] dark:hover:text-[#111111]"
                         >
                           Verify
                         </button>
@@ -1526,44 +1289,32 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
                 );
               })}
             </ul>
-          )
-        )}
+          )}
 
-        {/* 6. Load More Extensions Bar */}
-        {hasResults && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t-2 border-[#111111]/15 pt-4 text-xs text-[#52524E] dark:border-[#353530]">
-            <span className="font-mono tabular-nums">
-              Showing {orderedItems.length} of {TOTAL_CURATED_TLDS} curated extensions. Type any full domain (like name.de) to check 1,200+ more.
-            </span>
-
-            {nextUnloadedGroup && (
+          {nextUnloadedGroup && (
+            <div className="flex justify-center pt-2">
               <button
                 type="button"
                 disabled={streaming || loadingGroup !== null}
-                onClick={() => void loadExtensionGroup(nextUnloadedGroup.id, { keepAllView: true })}
+                onClick={() => void loadExtensionGroup(nextUnloadedGroup.id)}
                 className="brutal-btn brutal-btn-secondary h-9 px-4 text-xs disabled:opacity-55"
               >
                 {loadingGroup === nextUnloadedGroup.id ? (
                   <>
                     <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
-                    <span>Loading {nextUnloadedGroup.label}...</span>
+                    <span>Checking {nextUnloadedGroup.label}...</span>
                   </>
                 ) : (
                   <span>
-                    Check +{nextUnloadedGroup.count} {nextUnloadedGroup.label} extensions
+                    Check more extensions (+{nextUnloadedGroup.count} {nextUnloadedGroup.label})
                   </span>
                 )}
               </button>
-            )}
-          </div>
-        )}
+            </div>
+          )}
+        </section>
+      )}
 
-        {/* Placeholder while typing non-auto-searchable string */}
-        {!hasResults && !streaming && !error && (
-          <p className="text-sm text-[#52524E]">
-            Press Enter or finish typing a valid domain or brand name to check 18 extensions.
-          </p>
-        )}
     </div>
   );
 }

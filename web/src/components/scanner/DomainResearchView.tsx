@@ -14,7 +14,6 @@ import {
   Check,
   Copy,
   ExternalLink,
-  Gauge,
   Globe,
   History,
   Layers,
@@ -22,13 +21,13 @@ import {
   Monitor,
   RefreshCw,
   Search,
-  Sparkles,
   X,
 } from 'lucide-react';
 import { lookupKnownBrand } from '../../data/knownBrands';
 import type { AvailabilityState, SavedDomainEntry, VerificationSource } from '../../types/availability';
 import type { AlternativeDomainItem, DomainResearchResult } from '../../types/research';
-import { SearchPrivacyStrip, ToolModePills, ToolModeStrip } from './toolModes';
+import ReputationReport from './ReputationReport';
+import { SearchPrivacyStrip } from './toolModes';
 
 interface DomainResearchViewProps {
   apiBaseUrl?: string;
@@ -66,12 +65,6 @@ function primaryDomainColorClass(state: AvailabilityState): string {
   return 'text-[#9A6700] dark:text-[#F5C423]';
 }
 
-function statusDotClass(state: AvailabilityState): string {
-  if (state === 'available') return 'bg-[#2A7A00] dark:bg-[#B7F52A]';
-  if (state === 'taken') return 'bg-[#C81E1E] dark:bg-[#F85149]';
-  return 'bg-[#C98A00] dark:bg-[#F5C423]';
-}
-
 function formatDateLabel(iso: string | null): string {
   if (!iso) return 'Not shared';
   try {
@@ -94,19 +87,6 @@ function shortHistoryLabel(data: DomainResearchResult): string {
   }
   if (data.history.status === 'none') return 'No past snapshots';
   return 'Snapshots timed out';
-}
-
-function scoreBarColor(val: number): string {
-  if (val >= 80) return 'bg-[#2A7A00] dark:bg-[#B7F52A]';
-  if (val >= 60) return 'bg-[#C98A00] dark:bg-[#F5C423]';
-  return 'bg-[#C81E1E] dark:bg-[#F85149]';
-}
-
-function scoreBadgeClass(label: DomainResearchResult['nameScore']['label']): string {
-  if (label === 'Strong') return 'status-PASS';
-  if (label === 'Good') return 'status-PASS';
-  if (label === 'Fair') return 'status-WARN';
-  return 'status-FAIL';
 }
 
 export default function DomainResearchView({ apiBaseUrl }: DomainResearchViewProps) {
@@ -133,7 +113,6 @@ export default function DomainResearchView({ apiBaseUrl }: DomainResearchViewPro
   const coldStartRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const alternativesSectionRef = useRef<HTMLDivElement | null>(null);
 
   const isActive = loading || Boolean(result) || Boolean(error);
 
@@ -290,6 +269,16 @@ export default function DomainResearchView({ apiBaseUrl }: DomainResearchViewPro
 
   const handleSubmit = (e: SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const cleaned = query
+      .trim()
+      .toLowerCase()
+      .replace(/^https?:\/\//, '')
+      .split(/[/?#]/)[0]
+      ?.replace(/^www\./, '')
+      .replace(/\.+$/, '');
+    if (cleaned && result && result.domain === cleaned && !error) {
+      return;
+    }
     void runResearch(query);
   };
 
@@ -324,7 +313,6 @@ export default function DomainResearchView({ apiBaseUrl }: DomainResearchViewPro
     return (
       <div ref={rootRef} className="mx-auto w-full max-w-3xl">
         <div className="dc-command-box">
-          <ToolModePills activeMode="research" currentDomain={query.trim()} />
           <form onSubmit={handleSubmit} noValidate>
             <label htmlFor="domain-research-input" className="sr-only">
               Enter a domain name
@@ -388,10 +376,7 @@ export default function DomainResearchView({ apiBaseUrl }: DomainResearchViewPro
 
   return (
     <div ref={rootRef} className="w-full space-y-5">
-      {/* 1. Hardware Rail Switcher */}
-      <ToolModeStrip activeMode="research" currentDomain={result?.domain ?? query.trim()} />
-
-      {/* 2. Framed Query Bar */}
+      {/* 1. Framed Query Bar */}
       <div className="flex flex-wrap items-center gap-3">
         <form onSubmit={handleSubmit} noValidate className="flex min-w-0 flex-1 max-w-2xl items-stretch">
           <label htmlFor="domain-research-input" className="sr-only">
@@ -438,6 +423,17 @@ export default function DomainResearchView({ apiBaseUrl }: DomainResearchViewPro
               <span>Inspect</span>
             )}
           </button>
+          {result && !loading && (
+            <button
+              type="button"
+              onClick={() => void runResearch(result.domain)}
+              aria-label={`Refresh research for ${result.domain}`}
+              title="Refresh research"
+              className="inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center border-2 border-l-0 border-[#111111] bg-white text-[#111111] hover:bg-[#F7F6F2] dark:border-[#353530] dark:bg-[#1A1A18] dark:text-[#F5F4EF] dark:hover:bg-[#232320]"
+            >
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
         </form>
       </div>
 
@@ -496,11 +492,6 @@ export default function DomainResearchView({ apiBaseUrl }: DomainResearchViewPro
         {/* Research Summary Layout */}
         {result && !loading && (() => {
           const knownBrand = result.availability !== 'available' ? lookupKnownBrand(result.domain) : null;
-          const scrollToAlternatives = () => {
-            requestAnimationFrame(() => {
-              alternativesSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            });
-          };
 
           return (
           <div className="results-reveal-enter space-y-5">
@@ -530,10 +521,10 @@ export default function DomainResearchView({ apiBaseUrl }: DomainResearchViewPro
                       }`}
                     >
                       {result.availability === 'available'
-                        ? 'OPEN'
+                        ? 'AVAILABLE'
                         : result.availability === 'taken'
-                          ? 'REGISTERED'
-                          : 'UNCONFIRMED'}
+                          ? 'TAKEN'
+                          : 'VERIFY AT REGISTRAR'}
                     </span>
                     {knownBrand && (
                       <span className="brutal-badge gap-1 border-[#111111] bg-[#111111] text-[#F7F6F2] dark:border-[#4A4A43] dark:bg-[#232320] dark:text-[#F5F4EF]">
@@ -541,9 +532,6 @@ export default function DomainResearchView({ apiBaseUrl }: DomainResearchViewPro
                         <span>ESTABLISHED BRAND</span>
                       </span>
                     )}
-                    <span className={`brutal-badge ${scoreBadgeClass(result.nameScore.label)}`}>
-                      SCORE {result.nameScore.overall}/100 · {result.nameScore.label}
-                    </span>
                   </div>
 
                   <h2
@@ -560,8 +548,7 @@ export default function DomainResearchView({ apiBaseUrl }: DomainResearchViewPro
                         <strong className="font-semibold text-[#111111] dark:text-[#F5F4EF]">
                           {result.domain} belongs to {knownBrand.brand} ({knownBrand.category}).
                         </strong>{' '}
-                        Showing public website preview, registration details, and similar available
-                        names.
+                        Showing public website preview, registration details, and history checks.
                       </>
                     ) : (
                       result.availabilityReason
@@ -630,23 +617,15 @@ export default function DomainResearchView({ apiBaseUrl }: DomainResearchViewPro
                 </div>
               </div>
 
-              {/* Context-aware ownership & next-step strip for registered domains */}
+              {/* Context-aware ownership & next-step strip for taken domains */}
               {result.availability === 'taken' && (
                 <div className="mt-4 flex flex-col gap-3 border-t-2 border-[#111111]/12 pt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between dark:border-[#353530]">
                   {knownBrand ? (
                     <>
                       <span className="text-xs text-[#2A2A28] sm:text-sm dark:text-[#D6D5CE]">
-                        This is an established brand and isn&apos;t available to register. Technical
-                        checks are collapsed below.
+                        This is an established brand and is already taken.
                       </span>
                       <div className="flex flex-wrap items-center gap-3">
-                        <button
-                          type="button"
-                          onClick={scrollToAlternatives}
-                          className="brutal-btn brutal-btn-primary h-9 px-3.5 text-xs"
-                        >
-                          <span>View similar names</span>
-                        </button>
                         <a
                           href={`/domain-health-checker?domain=${encodeURIComponent(result.domain)}&inspect=1`}
                           className="font-mono text-xs font-semibold text-[#52524E] underline underline-offset-4 hover:text-[#111111] dark:text-[#9B9A92] dark:hover:text-[#B7F52A]"
@@ -658,7 +637,7 @@ export default function DomainResearchView({ apiBaseUrl }: DomainResearchViewPro
                   ) : ownershipChoice === null ? (
                     <>
                       <span className="text-xs font-bold text-[#111111] sm:text-sm dark:text-[#F5F4EF]">
-                        Sorry, {result.domain} is already registered. Is this your domain?
+                        {result.domain} is already taken. Is this your domain?
                       </span>
                       <div className="flex flex-wrap items-center gap-2">
                         <button
@@ -670,13 +649,10 @@ export default function DomainResearchView({ apiBaseUrl }: DomainResearchViewPro
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
-                            setOwnershipChoice('buyer');
-                            scrollToAlternatives();
-                          }}
+                          onClick={() => setOwnershipChoice('buyer')}
                           className="brutal-btn brutal-btn-secondary h-9 px-3.5 text-xs"
                         >
-                          <span>No, show similar names</span>
+                          <span>No, checking before buying</span>
                         </button>
                       </div>
                     </>
@@ -726,7 +702,7 @@ export default function DomainResearchView({ apiBaseUrl }: DomainResearchViewPro
                     <>
                       <div className="flex flex-wrap items-center gap-2.5 text-xs">
                         <span className="font-medium text-[#2A2A28] dark:text-[#D6D5CE]">
-                          Viewing as a buyer. Owner diagnostics hidden.
+                          Viewing history and reputation checks below.
                         </span>
                         <button
                           type="button"
@@ -736,265 +712,41 @@ export default function DomainResearchView({ apiBaseUrl }: DomainResearchViewPro
                           Actually, I own this
                         </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={scrollToAlternatives}
+                      <a
+                        href="/"
                         className="brutal-btn brutal-btn-primary h-9 px-3.5 text-xs"
                       >
-                        <span>Jump to similar names</span>
-                      </button>
+                        <span>Try another name</span>
+                      </a>
                     </>
                   )}
                 </div>
               )}
+
+              {/* Shared plain-language History & Reputation Report */}
+              {result.safeBrowsing &&
+                result.dnsThreatFilters &&
+                result.certHistory &&
+                result.preBuyVerdict && (
+                  <ReputationReport
+                    domain={result.domain}
+                    bundle={{
+                      domain: result.domain,
+                      safety: result.safety,
+                      safeBrowsing: result.safeBrowsing,
+                      dnsThreatFilters: result.dnsThreatFilters,
+                      history: result.history,
+                      certHistory: result.certHistory,
+                      verdict: result.preBuyVerdict,
+                      checkedAt: result.checkedAt,
+                    }}
+                    safetyFallback={result.safety}
+                    googleSearchUrl={result.googleSearchUrl}
+                    onRecheck={() => void runResearch(result.domain)}
+                    rechecking={loading}
+                  />
+                )}
             </section>
-
-            {/* PRE-BUY RISK & REPUTATION DOSSIER */}
-            {(result.preBuyVerdict || result.safeBrowsing || result.dnsThreatFilters || result.certHistory) && (
-              <section
-                aria-label="Pre-buy risk and reputation dossier"
-                className="brutal-card overflow-hidden"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#111111] bg-[#111111] px-4 py-3 text-white">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-display text-sm font-bold text-white">
-                      Pre-Buy Risk &amp; Reputation Dossier
-                    </span>
-                    {result.preBuyVerdict && (
-                      <span
-                        className={`brutal-badge ${
-                          result.preBuyVerdict.level === 'high_risk'
-                            ? 'status-FAIL'
-                            : result.preBuyVerdict.level === 'review'
-                              ? 'status-WARN'
-                              : result.preBuyVerdict.level === 'clean'
-                                ? 'status-PASS'
-                                : 'status-UNAVAILABLE'
-                        }`}
-                      >
-                        {result.preBuyVerdict.label}
-                      </span>
-                    )}
-                  </div>
-                  <a
-                    href={`/safe-browsing-checker?domain=${encodeURIComponent(result.domain)}`}
-                    className="font-mono text-[11px] font-semibold text-[#B7F52A] underline underline-offset-4 hover:text-white"
-                  >
-                    Open Safe Browsing Checker &rarr;
-                  </a>
-                </div>
-
-                <div className="space-y-4 p-4">
-                  {result.preBuyVerdict && (
-                    <div className="space-y-1">
-                      <p className="text-sm font-semibold text-[#111111] dark:text-[#F5F4EF]">
-                        {result.preBuyVerdict.summary}
-                      </p>
-                      {result.preBuyVerdict.reasons.length > 0 && (
-                        <ul className="list-disc space-y-0.5 pl-5 text-xs text-[#2A2A28] dark:text-[#D6D5CE]">
-                          {result.preBuyVerdict.reasons.map((reason) => (
-                            <li key={reason}>{reason}</li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
-                    {/* Google Safe Browsing */}
-                    <div className="border-2 border-[#111111]/25 bg-[#F7F6F2] p-3 dark:border-[#353530] dark:bg-[#232320]">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52524E]">
-                          Google Safe Browsing
-                        </span>
-                        <span
-                          className={`brutal-badge ${
-                            result.safeBrowsing?.status === 'flagged'
-                              ? 'status-FAIL'
-                              : result.safeBrowsing?.status === 'clean'
-                                ? 'status-PASS'
-                                : 'status-UNAVAILABLE'
-                          }`}
-                        >
-                          {result.safeBrowsing?.status === 'flagged'
-                            ? 'FLAGGED'
-                            : result.safeBrowsing?.status === 'clean'
-                              ? 'CLEAN'
-                              : 'CHECK'}
-                        </span>
-                      </div>
-                      <p className="mt-2 text-xs text-[#2A2A28] dark:text-[#D6D5CE]">
-                        {result.safeBrowsing?.note ?? 'Verify status directly on Google Transparency Report.'}
-                      </p>
-                      {result.safeBrowsing?.threats.length ? (
-                        <div className="mt-1.5 flex flex-wrap gap-1">
-                          {result.safeBrowsing.threats.map((t) => (
-                            <span
-                              key={t}
-                              className="border border-[#C81E1E] bg-[#FF4D4D]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#C81E1E] dark:text-[#FCA5A5]"
-                            >
-                              {t}
-                            </span>
-                          ))}
-                        </div>
-                      ) : null}
-                      {result.safeBrowsing?.transparencyReportUrl && (
-                        <a
-                          href={result.safeBrowsing.transparencyReportUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="mt-2 inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-[#111111] underline underline-offset-2 hover:text-[#2A7A00] dark:text-[#B7F52A]"
-                        >
-                          <span>Google report</span>
-                          <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                        </a>
-                      )}
-                    </div>
-
-                    {/* DNS Threat Filters */}
-                    <div className="border-2 border-[#111111]/25 bg-[#F7F6F2] p-3 dark:border-[#353530] dark:bg-[#232320]">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52524E]">
-                          DNS Threat Filters
-                        </span>
-                        <span
-                          className={`brutal-badge ${
-                            result.dnsThreatFilters?.status === 'blocked'
-                              ? 'status-FAIL'
-                              : result.dnsThreatFilters?.status === 'clean'
-                                ? 'status-PASS'
-                                : 'status-UNAVAILABLE'
-                          }`}
-                        >
-                          {result.dnsThreatFilters?.status === 'blocked'
-                            ? 'BLOCKED'
-                            : result.dnsThreatFilters?.status === 'clean'
-                              ? 'CLEAN'
-                              : 'N/A'}
-                        </span>
-                      </div>
-                      <ul className="mt-2 space-y-1 font-mono text-[11px] text-[#2A2A28] dark:text-[#D6D5CE]">
-                        {result.dnsThreatFilters?.providers.map((p) => (
-                          <li key={p.provider} className="flex items-center justify-between gap-2">
-                            <span className="truncate">{p.provider}</span>
-                            <span
-                              className={`font-bold uppercase ${
-                                p.status === 'blocked'
-                                  ? 'text-[#C81E1E] dark:text-[#FCA5A5]'
-                                  : p.status === 'clean'
-                                    ? 'text-[#2A7A00] dark:text-[#B7F52A]'
-                                    : 'text-[#52524E]'
-                              }`}
-                            >
-                              {p.status === 'not_applicable' ? 'n/a' : p.status}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                      <p className="mt-1.5 text-[11px] text-[#52524E]">{result.safety.note}</p>
-                    </div>
-
-                    {/* Wayback Archive Signals */}
-                    <div className="border-2 border-[#111111]/25 bg-[#F7F6F2] p-3 dark:border-[#353530] dark:bg-[#232320]">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52524E]">
-                          Wayback Signals
-                        </span>
-                        <span
-                          className={`brutal-badge ${
-                            (result.history.suspiciousPathCount ?? 0) >= 3
-                              ? 'status-FAIL'
-                              : result.history.status === 'found'
-                                ? 'status-WARN'
-                                : result.history.status === 'none'
-                                  ? 'status-PASS'
-                                  : 'status-UNAVAILABLE'
-                          }`}
-                        >
-                          {(result.history.suspiciousPathCount ?? 0) >= 3
-                            ? 'SPAM'
-                            : result.history.status === 'found'
-                              ? 'ARCHIVE'
-                              : result.history.status === 'none'
-                                ? 'NONE'
-                                : 'N/A'}
-                        </span>
-                      </div>
-                      <p className="mt-2 text-xs text-[#2A2A28] dark:text-[#D6D5CE]">
-                        {result.history.note}
-                      </p>
-                      {result.history.redirectRatio !== null &&
-                        result.history.redirectRatio !== undefined && (
-                          <div className="mt-1 font-mono text-[11px] text-[#52524E]">
-                            Redirect captures: {Math.round(result.history.redirectRatio * 100)}%
-                          </div>
-                        )}
-                      <a
-                        href={result.history.waybackUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="mt-2 inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-[#111111] underline underline-offset-2 hover:text-[#2A7A00] dark:text-[#B7F52A]"
-                      >
-                        <span>Past snapshots</span>
-                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                      </a>
-                    </div>
-
-                    {/* Certificate Transparency (crt.sh) */}
-                    <div className="border-2 border-[#111111]/25 bg-[#F7F6F2] p-3 dark:border-[#353530] dark:bg-[#232320]">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#52524E]">
-                          SSL Cert History
-                        </span>
-                        <span
-                          className={`brutal-badge ${
-                            result.certHistory?.hasSubdomainBurst
-                              ? 'status-WARN'
-                              : result.certHistory?.status === 'found'
-                                ? 'status-WARN'
-                                : result.certHistory?.status === 'none'
-                                  ? 'status-PASS'
-                                  : 'status-UNAVAILABLE'
-                          }`}
-                        >
-                          {result.certHistory?.status === 'found'
-                            ? `${result.certHistory.totalCerts}`
-                            : result.certHistory?.status === 'none'
-                              ? '0'
-                              : 'N/A'}
-                        </span>
-                      </div>
-                      <p className="mt-2 text-xs text-[#2A2A28] dark:text-[#D6D5CE]">
-                        {result.certHistory?.note ?? 'Certificate Transparency lookup unavailable.'}
-                      </p>
-                      {result.certHistory && result.certHistory.sampleSubdomains.length > 0 && (
-                        <div className="mt-1.5 flex flex-wrap gap-1">
-                          {result.certHistory.sampleSubdomains.slice(0, 4).map((sub) => (
-                            <span
-                              key={sub}
-                              className="truncate border border-[#111111]/20 bg-white px-1.5 py-0.5 font-mono text-[10px] text-[#111111] dark:border-[#4A4A43] dark:bg-[#1A1A18] dark:text-[#D6D5CE]"
-                            >
-                              {sub}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                      {result.certHistory?.crtShUrl && (
-                        <a
-                          href={result.certHistory.crtShUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="mt-2 inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-[#111111] underline underline-offset-2 hover:text-[#2A7A00] dark:text-[#B7F52A]"
-                        >
-                          <span>Inspect CT logs</span>
-                          <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </section>
-            )}
 
             {/* SECTION 1: Asymmetric 2-Column Editorial Core (7 cols Record Sheet / 5 cols Preview & Score) */}
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -1297,183 +1049,30 @@ export default function DomainResearchView({ apiBaseUrl }: DomainResearchViewPro
                     )}
                   </div>
                 </section>
-
-                {/* Name Quality Scorecard */}
-                <section aria-label="Name quality scorecard" className="brutal-card overflow-hidden">
-                  <div className="flex items-center justify-between gap-2 border-b-2 border-[#111111] bg-[#F7F6F2] px-4 py-2.5 dark:border-[#353530] dark:bg-[#232320]">
-                    <div className="flex items-center gap-1.5 font-display text-sm font-bold text-[#111111]">
-                      <Gauge className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span>Name Quality Scorecard</span>
-                    </div>
-                    <span className={`brutal-badge-compact ${scoreBadgeClass(result.nameScore.label)}`}>
-                      {result.nameScore.overall}/100
-                    </span>
-                  </div>
-
-                  <div className="space-y-3 p-4">
-                    <div className="space-y-2.5">
-                      {(
-                        [
-                          { label: 'Length & Brand', value: result.nameScore.breakdown.brandable },
-                          { label: 'Readability', value: result.nameScore.breakdown.pronunciation },
-                          { label: 'TLD Strength', value: result.nameScore.breakdown.extension },
-                          { label: 'Hygiene', value: result.nameScore.breakdown.cleanliness },
-                        ] as const
-                      ).map((metric) => (
-                        <div key={metric.label} className="space-y-1">
-                          <div className="flex items-center justify-between font-mono text-xs">
-                            <span className="text-[#2A2A28] dark:text-[#D6D5CE]">{metric.label}</span>
-                            <span className="font-bold tabular-nums text-[#111111]">
-                              {metric.value}/100
-                            </span>
-                          </div>
-                          <div className="h-2 w-full border border-[#111111]/25 bg-[#F7F6F2] dark:border-[#353530] dark:bg-[#141412]">
-                            <div
-                              className={`h-full transition-all duration-300 ${scoreBarColor(metric.value)}`}
-                              style={{ width: `${metric.value}%` }}
-                            />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-
-                    <p className="border-t border-[#111111]/10 pt-2.5 text-[11px] leading-relaxed text-[#52524E]">
-                      {result.nameScore.note}
-                    </p>
-                  </div>
-                </section>
               </div>
             </div>
 
-            {/* SECTION 2: Full-Width 2-Column Name Discovery */}
-            <div
-              ref={alternativesSectionRef}
-              className="grid scroll-mt-24 grid-cols-1 gap-5 lg:grid-cols-2"
-            >
-              <AlternativeListCard
-                title="Similar Names Checked Live"
-                icon={<Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />}
-                items={result.alternatives}
-                savedSet={savedSet}
-                onInspect={handleInspectAlternative}
-                onToggleSave={(alt) =>
-                  toggleSaveEntry({
-                    domain: alt.domain,
-                    availability: alt.availability,
-                    verificationSource: alt.verificationSource,
-                    registrar: alt.registrar,
-                    historyNote: 'Saved from Research',
-                  })
-                }
-              />
-
-              <SiblingExtensionsCard
-                title="Same Name Across Other Extensions"
-                icon={<Layers className="h-4 w-4 shrink-0" aria-hidden="true" />}
-                items={result.extensions}
-                savedSet={savedSet}
-                onInspect={handleInspectAlternative}
-                onToggleSave={(alt) =>
-                  toggleSaveEntry({
-                    domain: alt.domain,
-                    availability: alt.availability,
-                    verificationSource: alt.verificationSource,
-                    registrar: alt.registrar,
-                    historyNote: 'Saved from Research',
-                  })
-                }
-              />
-            </div>
+            {/* SECTION 2: Same Name Across Other Extensions */}
+            <SiblingExtensionsCard
+              title="Same Name Across Other Extensions"
+              icon={<Layers className="h-4 w-4 shrink-0" aria-hidden="true" />}
+              items={result.extensions}
+              savedSet={savedSet}
+              onInspect={handleInspectAlternative}
+              onToggleSave={(alt) =>
+                toggleSaveEntry({
+                  domain: alt.domain,
+                  availability: alt.availability,
+                  verificationSource: alt.verificationSource,
+                  registrar: alt.registrar,
+                  historyNote: 'Saved from Research',
+                })
+              }
+            />
           </div>
           );
         })()}
     </div>
-  );
-}
-
-function AlternativeListCard({
-  title,
-  icon,
-  items,
-  savedSet,
-  onInspect,
-  onToggleSave,
-}: {
-  title: string;
-  icon: React.ReactNode;
-  items: AlternativeDomainItem[];
-  savedSet: Set<string>;
-  onInspect: (domain: string) => void;
-  onToggleSave: (item: AlternativeDomainItem) => void;
-}) {
-  return (
-    <section aria-label={title} className="brutal-card overflow-hidden">
-      <div className="flex items-center justify-between gap-2 border-b-2 border-[#111111] bg-[#F7F6F2] px-4 py-2.5 dark:border-[#353530] dark:bg-[#232320]">
-        <div className="flex items-center gap-1.5 font-display text-sm font-bold text-[#111111]">
-          {icon}
-          <span>{title}</span>
-        </div>
-        <span className="font-mono text-[10px] tabular-nums text-[#52524E]">
-          {items.filter((i) => i.availability === 'available').length} available
-        </span>
-      </div>
-
-      <ul className="divide-y divide-[#111111]/10 px-4 py-1 dark:divide-white/8">
-        {items.map((alt) => {
-          const isSaved = savedSet.has(alt.domain);
-          return (
-            <li key={alt.domain} className="flex items-center justify-between gap-2 py-2.5">
-              <button
-                type="button"
-                onClick={() => onInspect(alt.domain)}
-                className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
-              >
-                <span
-                  className={`h-2 w-2 shrink-0 rounded-full ${statusDotClass(alt.availability)}`}
-                  aria-hidden="true"
-                />
-                <span className="truncate font-mono text-xs font-medium text-[#111111] hover:underline dark:text-[#E5E4DE]">
-                  {alt.domain}
-                </span>
-              </button>
-
-              <div className="flex shrink-0 items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => onInspect(alt.domain)}
-                  className={`inline-flex h-7 min-w-[66px] cursor-pointer items-center justify-center border px-2 font-mono text-[10px] font-bold transition-colors ${
-                    alt.availability === 'available'
-                      ? 'border-[#111111] bg-[#B7F52A] text-[#111111] hover:bg-[#C6F854] dark:border-[#B7F52A]'
-                      : alt.availability === 'taken'
-                        ? 'border-[#111111]/35 bg-[#F7F6F2] text-[#111111] hover:border-[#111111] hover:bg-[#111111] hover:text-[#B7F52A] dark:border-[#4A4A43] dark:bg-[#232320] dark:text-[#F5F4EF] dark:hover:bg-[#B7F52A] dark:hover:text-[#111111]'
-                        : 'border-[#9A6700]/60 bg-[#FFD026]/25 text-[#7A5600] hover:bg-[#FFD026] hover:text-[#111111] dark:border-[#F5C423]/50 dark:bg-[#F5C423]/15 dark:text-[#FCD34D] dark:hover:bg-[#F5C423] dark:hover:text-[#111111]'
-                  }`}
-                >
-                  {alt.availability === 'available'
-                    ? 'Open'
-                    : alt.availability === 'taken'
-                      ? 'Inspect'
-                      : 'Verify'}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={isSaved}
-                  aria-label={isSaved ? `Remove ${alt.domain} from saved` : `Save ${alt.domain}`}
-                  onClick={() => onToggleSave(alt)}
-                  className={`inline-flex h-7 w-7 cursor-pointer items-center justify-center border transition-colors ${
-                    isSaved
-                      ? 'border-[#111111] bg-[#B7F52A] text-[#111111] dark:border-[#B7F52A]'
-                      : 'border-[#111111]/20 text-[#52524E] hover:border-[#111111] hover:text-[#111111] dark:border-[#353530] dark:text-[#9B9A92] dark:hover:border-[#B7F52A]'
-                  }`}
-                >
-                  <Bookmark className={`h-3.5 w-3.5 ${isSaved ? 'fill-current' : ''}`} aria-hidden="true" />
-                </button>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
   );
 }
 
@@ -1500,11 +1099,11 @@ function SiblingExtensionsCard({
           <span>{title}</span>
         </div>
         <span className="font-mono text-[10px] tabular-nums text-[#52524E]">
-          {items.filter((i) => i.availability === 'available').length} open
+          {items.filter((i) => i.availability === 'available').length} available
         </span>
       </div>
 
-      <ul className="grid grid-cols-1 gap-2 p-4 sm:grid-cols-2">
+      <ul className="grid grid-cols-1 gap-2 p-4 sm:grid-cols-2 lg:grid-cols-3">
         {items.map((ext) => {
           const isSaved = savedSet.has(ext.domain);
           const stripeClass =
@@ -1528,10 +1127,10 @@ function SiblingExtensionsCard({
                 </div>
                 <div className="font-mono text-[10px] uppercase text-[#52524E]">
                   {ext.availability === 'available'
-                    ? 'Open'
+                    ? 'Available'
                     : ext.availability === 'taken'
-                      ? 'Registered'
-                      : 'Unconfirmed'}
+                      ? 'Taken'
+                      : 'Verify at registrar'}
                 </div>
               </button>
               <button

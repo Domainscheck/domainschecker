@@ -665,12 +665,6 @@ async function checkResearchDns(domain: string): Promise<ResearchDnsSummary> {
   };
 }
 
-function rankAvailability(state: AvailabilityState): number {
-  if (state === 'available') return 0;
-  if (state === 'unknown') return 1;
-  return 2;
-}
-
 export function isResearchCached(domain: string): boolean {
   return researchCache.get(domain) !== undefined;
 }
@@ -689,7 +683,6 @@ export async function runDomainResearch(domain: string): Promise<DomainResearchR
 
   const run = async (): Promise<DomainResearchResult> => {
     const { sld, tld } = splitApexParts(domain);
-    const altCandidates = generateAlternativeCandidates(domain);
     const siblingDomains = RESEARCH_SIBLING_TLDS
       .filter((t) => t !== tld)
       .map((t) => `${sld}.${t}`);
@@ -700,7 +693,6 @@ export async function runDomainResearch(domain: string): Promise<DomainResearchR
       historyRes,
       preview,
       dnsSummary,
-      altResults,
       extResults,
       sbResult,
       dnsFilterResult,
@@ -711,16 +703,6 @@ export async function runDomainResearch(domain: string): Promise<DomainResearchR
       lookupDomainHistory(domain),
       fetchSitePreview(domain),
       checkResearchDns(domain),
-      runWorkerPool(altCandidates, ALT_CONCURRENCY, async (candidate) => {
-        const item = await checkFastAvailability(candidate);
-        return {
-          domain: candidate,
-          tld: splitApexParts(candidate).tld,
-          availability: item.availability,
-          verificationSource: item.verificationSource,
-          registrar: item.registrar,
-        } satisfies AlternativeDomainItem;
-      }),
       runWorkerPool(siblingDomains, ALT_CONCURRENCY, async (sib) => {
         const item = await checkFastAvailability(sib);
         return {
@@ -751,10 +733,6 @@ export async function runDomainResearch(domain: string): Promise<DomainResearchR
       rdapUrl: rdapBase ? `${rdapBase}domain/${encodeURIComponent(domain)}` : null,
       whoisServer: whoisServer || null,
     };
-
-    const sortedAlternatives = altResults
-      .slice()
-      .sort((a, b) => rankAvailability(a.availability) - rankAvailability(b.availability));
 
     const preBuyVerdict = computePreBuyVerdict({
       safety: fast.safety,
@@ -801,7 +779,7 @@ export async function runDomainResearch(domain: string): Promise<DomainResearchR
       dns: dnsSummary,
       preview,
       nameScore,
-      alternatives: sortedAlternatives,
+      alternatives: [],
       extensions: extResults,
       googleSearchUrl: `https://www.google.com/search?q=site:${encodeURIComponent(domain)}`,
     };

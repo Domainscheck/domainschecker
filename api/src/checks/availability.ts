@@ -127,7 +127,7 @@ const HISTORY_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const RDAP_QUEUE_CEILING_MS = 12_000;
 const RDAP_SUBTIMEOUT_MS = 3_500;
 const WHOIS_SUBTIMEOUT_MS = 2_200;
-const WAYBACK_SUBTIMEOUT_MS = 4_500;
+const WAYBACK_SUBTIMEOUT_MS = 7_000;
 const DNS_CHECK_TIMEOUT_MS = 2_000;
 const AVAILABILITY_CONCURRENCY = 6;
 const SINGLE_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -162,12 +162,14 @@ export interface PreBuyAuditBundle {
   history: WaybackHistoryInfo;
   certHistory: CertHistoryInfo;
   verdict: PreBuyVerdict;
+  virusTotalUrl: string;
   checkedAt: string;
 }
 
 export interface SafetySummary {
   status: ThreatStatus;
   sources: string[];
+  feedsChecked?: string[];
   note: string;
 }
 
@@ -636,16 +638,33 @@ export async function checkWaybackHistory(
 ): Promise<WaybackHistoryInfo> {
   const waybackUrl = `https://web.archive.org/web/*/${encodeURIComponent(domain)}`;
   const cdxUrl =
-    `https://web.archive.org/cdx/search/cdx?url=${encodeURIComponent(`${domain}/*`)}` +
-    `&output=json&fl=timestamp,original,statuscode&collapse=urlkey&limit=200`;
+    `https://web.archive.org/cdx/search/cdx?url=${encodeURIComponent(domain)}` +
+    `&output=json&fl=timestamp,original,statuscode&collapse=timestamp:6&limit=100`;
 
   try {
     const data = await withAbortTimeout(WAYBACK_SUBTIMEOUT_MS, async (signal) => {
-      const res = await fetcher(cdxUrl, {
+      const headers = {
+        accept: 'application/json',
+        'user-agent': 'Mozilla/5.0 (compatible; domainschecker.net/1.0; +https://domainschecker.net)',
+      };
+      let res = await fetcher(cdxUrl, {
         method: 'GET',
         signal,
-        headers: { accept: 'application/json' },
+        headers,
       });
+      if (!res.ok && res.status >= 500 && !signal.aborted) {
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, 350);
+          timer.unref();
+        });
+        if (!signal.aborted) {
+          res = await fetcher(cdxUrl, {
+            method: 'GET',
+            signal,
+            headers,
+          });
+        }
+      }
       if (!res.ok) {
         return null;
       }
@@ -727,7 +746,7 @@ export async function checkWaybackHistory(
     const lastYear = years.length > 0 ? Math.max(...years) : null;
     const totalCaptures = timestamps.length;
     const archivedMonths = hasExtendedColumns ? monthBuckets.size : totalCaptures;
-    const capped = totalCaptures >= 200;
+    const capped = totalCaptures >= 100;
     const redirectRatio =
       statusKnownCount >= 5 ? Math.round((redirectCount / statusKnownCount) * 100) / 100 : null;
 
@@ -749,8 +768,8 @@ export async function checkWaybackHistory(
     }
 
     const countLabel = capped
-      ? `200+ archived URLs (${archivedMonths} months)`
-      : `${totalCaptures} archived ${totalCaptures === 1 ? 'URL' : 'URLs'} (${archivedMonths} ${archivedMonths === 1 ? 'month' : 'months'})`;
+      ? `100+ archived captures (${archivedMonths} months)`
+      : `${totalCaptures} archived ${totalCaptures === 1 ? 'capture' : 'captures'} (${archivedMonths} ${archivedMonths === 1 ? 'month' : 'months'})`;
 
     const rangeLabel =
       firstYear !== null && lastYear !== null
@@ -818,6 +837,7 @@ function buildSafetySummary(lookup: ThreatLookupResult): SafetySummary {
     return {
       status: 'flagged',
       sources,
+      feedsChecked: lookup.feedsChecked,
       note: `Flagged on ${sources.join(', ')}.`,
     };
   }
@@ -825,12 +845,14 @@ function buildSafetySummary(lookup: ThreatLookupResult): SafetySummary {
     return {
       status: 'unavailable',
       sources: [],
+      feedsChecked: [],
       note: 'Public safety lists are still loading.',
     };
   }
   return {
     status: 'clean',
     sources: [],
+    feedsChecked: lookup.feedsChecked,
     note: 'Not listed on URLhaus or OpenPhish.',
   };
 }
@@ -1165,9 +1187,9 @@ export async function runPreBuyAudit(
   }
 ): Promise<PreBuyAuditBundle> {
   const threatChecker = options?.deps?.threatChecker ?? ((d: string) => threatIntel.check(d));
-  const safety = buildSafetySummary(threatChecker(domain));
 
-  const [historyRes, sbResult, dnsFilterResult, certHistory] = await Promise.all([
+  const [, historyRes, sbResult, dnsFilterResult, certHistory] = await Promise.all([
+    options?.deps?.threatChecker ? Promise.resolve() : threatIntel.waitForReady(2_500),
     lookupDomainHistory(domain, {
       bypassCache: options?.bypassCache,
       fetcher: options?.deps?.fetcher,
@@ -1176,6 +1198,8 @@ export async function runPreBuyAudit(
     checkDnsThreatFilters(domain),
     checkCertHistory(domain),
   ]);
+
+  const safety = buildSafetySummary(threatChecker(domain));
 
   const verdict = computePreBuyVerdict({
     safety,
@@ -1193,6 +1217,7 @@ export async function runPreBuyAudit(
     history: historyRes.history,
     certHistory,
     verdict,
+    virusTotalUrl: `https://www.virustotal.com/gui/domain/${encodeURIComponent(domain)}`,
     checkedAt: new Date().toISOString(),
   };
 }

@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { SafeBrowsingClient } from '../src/data/safeBrowsing.js';
-import { checkDnsThreatFilters } from '../src/checks/dnsThreatFilters.js';
+import { threatIntel } from '../src/data/threatIntel.js';
+import {
+  checkDnsThreatFilters,
+  encodeDnsAQuery,
+  parseDnsWireHeader,
+} from '../src/checks/dnsThreatFilters.js';
 import { checkCertHistory } from '../src/checks/certHistory.js';
 import { checkWaybackHistory } from '../src/checks/availability.js';
 import { computePreBuyVerdict } from '../src/checks/preBuyVerdict.js';
@@ -98,13 +103,84 @@ describe('SafeBrowsingClient (Google Web Risk & Safe Browsing)', () => {
     assert.equal(second.status, 'unavailable');
     assert.equal(calls, 1); // Short-circuited by circuit breaker
   });
+
+  it('enforces hard daily and monthly caps and resets daily counter on UTC day rollover', async () => {
+    const client = new SafeBrowsingClient({ dailyCap: 2, monthlyCap: 3 });
+    let calls = 0;
+    let nowMs = Date.parse('2026-12-23T12:00:00Z');
+    const mockFetcher = async () => {
+      calls++;
+      return { ok: true, status: 200, json: async () => ({}) };
+    };
+
+    const r1 = await client.check('one.example', {
+      webRiskApiKey: 'test-key',
+      nowMs: () => nowMs,
+      fetcher: mockFetcher,
+    });
+    const r2 = await client.check('two.example', {
+      webRiskApiKey: 'test-key',
+      nowMs: () => nowMs,
+      fetcher: mockFetcher,
+    });
+    const r3Blocked = await client.check('three.example', {
+      webRiskApiKey: 'test-key',
+      nowMs: () => nowMs,
+      fetcher: mockFetcher,
+    });
+
+    assert.equal(r1.status, 'clean');
+    assert.equal(r2.status, 'clean');
+    assert.equal(r3Blocked.status, 'unavailable');
+    assert.equal(calls, 2);
+
+    // Advance to next UTC day -> daily counter resets, monthly allows 1 more (reaching 3/3)
+    nowMs = Date.parse('2026-12-24T01:00:00Z');
+    const r4 = await client.check('four.example', {
+      webRiskApiKey: 'test-key',
+      nowMs: () => nowMs,
+      fetcher: mockFetcher,
+    });
+    const r5MonthlyBlocked = await client.check('five.example', {
+      webRiskApiKey: 'test-key',
+      nowMs: () => nowMs,
+      fetcher: mockFetcher,
+    });
+    assert.equal(r4.status, 'clean');
+    assert.equal(r5MonthlyBlocked.status, 'unavailable');
+    assert.equal(calls, 3);
+  });
+});
+
+describe('ThreatIntelIndex Phishing Army Feed', () => {
+  it('matches exact and parent domains seeded from Phishing Army', () => {
+    threatIntel.seedForTest([], [], new Date().toISOString(), ['phish-demo.example']);
+    const hitExact = threatIntel.check('phish-demo.example');
+    assert.equal(hitExact.listed, true);
+    assert.ok(hitExact.sources.includes('Phishing Army'));
+    assert.ok(hitExact.feedsChecked.includes('Phishing Army'));
+
+    const hitSub = threatIntel.check('login.phish-demo.example');
+    assert.equal(hitSub.listed, true);
+    assert.ok(hitSub.sources.includes('Phishing Army'));
+
+    const clean = threatIntel.check('safe-domain.example');
+    assert.equal(clean.listed, false);
+  });
 });
 
 describe('DNS Threat Filters (Cloudflare 1.1.1.2 & Quad9 9.9.9.9)', () => {
-  it('flags Cloudflare 0.0.0.0 sinkhole and Quad9 NXDOMAIN (no authority) on active domain', async () => {
+  it('flags Cloudflare 0.0.0.0, Quad9 NXDOMAIN (no authority), and AdGuard 0.0.0.0 on active domain', async () => {
     const res = await checkDnsThreatFilters('malware-test.example', {
       fetcher: async (url) => {
         if (url.includes('security.cloudflare-dns.com')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ Status: 0, Answer: [{ type: 1, data: '0.0.0.0' }] }),
+          };
+        }
+        if (url.includes('dns.adguard-dns.com')) {
           return {
             ok: true,
             status: 200,
@@ -127,7 +203,8 @@ describe('DNS Threat Filters (Cloudflare 1.1.1.2 & Quad9 9.9.9.9)', () => {
     });
 
     assert.equal(res.status, 'blocked');
-    assert.equal(res.blockedBy.length, 2);
+    assert.equal(res.blockedBy.length, 3);
+    assert.ok(res.blockedBy.includes('AdGuard Security DNS'));
   });
 
   it('does NOT false-positive on unregistered NXDOMAIN domains', async () => {
@@ -152,6 +229,34 @@ describe('DNS Threat Filters (Cloudflare 1.1.1.2 & Quad9 9.9.9.9)', () => {
       },
     });
     assert.equal(res.status, 'unavailable');
+  });
+
+  it('encodes valid RFC 8484 DNS A queries and parses wire response headers', () => {
+    const wire = encodeDnsAQuery('Example.COM.');
+    assert.equal(wire.readUInt16BE(0), 0x0000); // ID=0 per RFC 8484
+    assert.equal(wire.readUInt16BE(2), 0x0100); // RD=1
+    assert.equal(wire.readUInt16BE(4), 1); // QDCOUNT=1
+    assert.equal(wire[12], 7); // "example"
+    assert.equal(wire.subarray(13, 20).toString('ascii'), 'example');
+    assert.equal(wire[20], 3); // "com"
+    assert.equal(wire.subarray(21, 24).toString('ascii'), 'com');
+    assert.equal(wire[24], 0); // terminator
+    assert.equal(wire.readUInt16BE(25), 1); // QTYPE=A
+    assert.equal(wire.readUInt16BE(27), 1); // QCLASS=IN
+
+    const okResp = Buffer.alloc(12);
+    okResp.writeUInt16BE(0x8180, 2); // QR=1, RD=1, RA=1, RCODE=0
+    okResp.writeUInt16BE(2, 6); // ANCOUNT=2
+    okResp.writeUInt16BE(0, 8); // NSCOUNT=0
+    assert.deepEqual(parseDnsWireHeader(okResp), { rcode: 0, ancount: 2, nscount: 0 });
+
+    const nxResp = Buffer.alloc(12);
+    nxResp.writeUInt16BE(0x8183, 2); // RCODE=3 (NXDOMAIN)
+    nxResp.writeUInt16BE(0, 6); // ANCOUNT=0
+    nxResp.writeUInt16BE(1, 8); // NSCOUNT=1 (SOA authority)
+    assert.deepEqual(parseDnsWireHeader(nxResp), { rcode: 3, ancount: 0, nscount: 1 });
+
+    assert.equal(parseDnsWireHeader(Buffer.alloc(11)), null);
   });
 });
 

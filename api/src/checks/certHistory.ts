@@ -38,7 +38,7 @@ export type CertHistoryFetcher = (
 
 const CERT_CACHE_MAX = 1_500;
 const CERT_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
-const CERT_TIMEOUT_MS = 3_500;
+const CERT_TIMEOUT_MS = 5_500;
 const MAX_CERT_ROWS = 1_000;
 const MAX_SAMPLE_SUBDOMAINS = 8;
 const SUBDOMAIN_BURST_THRESHOLD = 25;

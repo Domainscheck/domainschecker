@@ -10,11 +10,11 @@ import type { FaqEntry } from '../components/SEOHead.astro';
 const sections: KnowledgeSection[] = [
   {
     heading: 'What Domain Research Checks in One View',
-    body: 'Before you buy a domain, launch a brand, or audit a competitor website, you need more than a yes or no availability badge. Domain Research pulls together live homepage metadata, registration dates, DNSSEC and mail host details, Archive Timeline history, Past Snapshots, safety checks, and alternative domain ideas in a single page.',
+    body: 'Before you buy a domain, inspect live homepage metadata, registration dates, DNSSEC and mail host details, Archive Timeline history, Past Snapshots, and blacklist and safety checks in a single page.',
     bullets: [
       'Live preview card shows the real homepage title, description, favicon, and social preview image when a website responds.',
-      'Name quality score rates length, pronunciation, extension strength, and safety hygiene. It is not a market price appraisal.',
-      'Alternative names and sibling extensions are checked live so you can see open options immediately.',
+      'Reputation checks separate verified Clean results from checks that could not complete so nothing is hidden.',
+      'Sibling extensions are checked live so you can compare Available and Taken status quickly.',
     ],
   },
   {
@@ -34,7 +34,7 @@ const tableRows: RfcTableRow[] = [
     severity: 'PASS',
     rfc: 'HTTP / OG',
     meaning: 'The domain responded with HTML metadata such as title, description, or social image.',
-    fix: 'Use the Google, X, and LinkedIn tabs to see how the homepage reads across platforms.',
+    fix: 'Use the Search Snippet and Social Card tabs to see how the homepage reads across platforms.',
   },
   {
     code: 'No Live Website',
@@ -42,13 +42,6 @@ const tableRows: RfcTableRow[] = [
     rfc: 'HTTP',
     meaning: 'The domain did not respond with a web page (common for available or email-only domains).',
     fix: 'Check availability and Past Snapshots before registering.',
-  },
-  {
-    code: 'Name Score',
-    severity: 'PASS',
-    rfc: 'Structure',
-    meaning: 'Scores length, readability, extension, and safety hygiene from 0 to 100.',
-    fix: 'Treat this as a naming hygiene guide, not a dollar valuation.',
   },
   {
     code: 'DNSSEC Signed',
@@ -75,24 +68,24 @@ const tableRows: RfcTableRow[] = [
 
 const faqs: FaqEntry[] = [
   {
-    question: 'Is the domain name score a dollar appraisal?',
-    answer:
-      'No. It measures structural factors like length, pronunciation, extension, and safety list status. It does not predict resale value or auction prices.',
-  },
-  {
     question: 'Where does the website preview come from?',
     answer:
       'It fetches live Open Graph and HTML head tags directly from the domain homepage. If no website responds or access is blocked, it reports that honestly instead of showing a placeholder screenshot.',
   },
   {
-    question: 'Are alternative domain names checked live?',
+    question: 'Are sibling extensions checked live?',
     answer:
-      'Yes. Both the suggested prefix/suffix alternatives and sibling extensions are checked live against registry and DNS records so available options appear first.',
+      'Yes. Sibling extensions are checked live against registry and DNS records so you can see which ones are Available or Taken.',
+  },
+  {
+    question: 'What is the difference between Clean and No response?',
+    answer:
+      'Clean means the provider responded and found no listing for the domain. No response means an external source did not answer in time, so we never present it as clean.',
   },
   {
     question: 'What is the difference between Domain Research and Health Check?',
     answer:
-      'Domain Research focuses on inspecting one domain as a brand asset (preview, history, registration, alternatives, and score). Health Check runs full technical diagnostics for SSL, SPF/DMARC, redirects, and bulk lists up to 10 domains.',
+      'Domain Research focuses on inspecting one domain before buying (preview, history, registration, and safety checks). Health Check runs technical diagnostics for SSL, SPF/DMARC, redirects, and bulk lists.',
   },
 ];
 ---
@@ -100,7 +93,7 @@ const faqs: FaqEntry[] = [
 <BaseLayout
   activePath="/domain-research"
   title="Domain Research: Preview & History | domainschecker.net"
-  description="Inspect any domain with live site previews, registration dates, archive timeline, past snapshots, name quality scores, DNSSEC, and open alternatives."
+  description="Inspect any domain with live site previews, registration dates, archive timeline, past snapshots, blacklist checks, and sibling extension availability."
   canonicalPath="/domain-research"
   appName="domainschecker.net Domain Research"
   faqs={faqs}
@@ -119,7 +112,7 @@ const faqs: FaqEntry[] = [
         Domain Research
       </h1>
       <p class="mx-auto mt-4 max-w-xl text-balance text-base leading-relaxed text-[#2A2A28] sm:text-lg">
-        See who owns a domain, what is live on it today, how old it is, and what close names are still open.
+        See who owns a domain, what is live on it today, how old it is, and whether it has a problematic history.
       </p>
     </div>
 

@@ -177,6 +177,10 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
     limit: 60,
     windowMs: 15 * 60 * 1000,
   });
+  const reputationLimiter = new SlidingWindowRateLimiter({
+    limit: 15,
+    windowMs: 15 * 60 * 1000,
+  });
 
   app.get('/health', async () => {
     const mem = process.memoryUsage();
@@ -318,7 +322,7 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
       void (async () => {
         try {
           await streamAvailabilitySearch(searchInput, writeEvent, {
-            skipPrimaryHistory: group !== 'popular',
+            skipPrimaryHistory: true,
           });
         } finally {
           if (!stream.destroyed) {
@@ -331,7 +335,7 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
     }
 
     const result = await runAvailabilitySearch(searchInput, {
-      skipPrimaryHistory: group !== 'popular',
+      skipPrimaryHistory: true,
     });
     reply.header('Cache-Control', 'public, max-age=60');
     return result;
@@ -430,16 +434,18 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
       });
     }
 
-    const rl = availabilityLimiter.consume(ip);
-    reply.header('X-RateLimit-Limit', String(rl.limit));
-    reply.header('X-RateLimit-Remaining', String(rl.remaining));
-    if (!rl.allowed) {
-      reply.header('Retry-After', String(rl.retryAfterSec));
-      return reply.code(429).send({
-        error: 'RATE_LIMITED',
-        message: `Too many reputation lookups. Try again in ${rl.retryAfterSec} seconds.`,
-        retryAfterSec: rl.retryAfterSec,
-      });
+    if (!safeBrowsing.isCached(sanitized.domain) || !isHistoryCached(sanitized.domain)) {
+      const rl = reputationLimiter.consume(ip);
+      reply.header('X-RateLimit-Limit', String(rl.limit));
+      reply.header('X-RateLimit-Remaining', String(rl.remaining));
+      if (!rl.allowed) {
+        reply.header('Retry-After', String(rl.retryAfterSec));
+        return reply.code(429).send({
+          error: 'RATE_LIMITED',
+          message: `Too many history and safety checks. Try again in ${rl.retryAfterSec} seconds.`,
+          retryAfterSec: rl.retryAfterSec,
+        });
+      }
     }
 
     const result = await runPreBuyAudit(sanitized.domain);
@@ -478,16 +484,18 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
       });
     }
 
-    const rl = availabilityLimiter.consume(ip);
-    reply.header('X-RateLimit-Limit', String(rl.limit));
-    reply.header('X-RateLimit-Remaining', String(rl.remaining));
-    if (!rl.allowed) {
-      reply.header('Retry-After', String(rl.retryAfterSec));
-      return reply.code(429).send({
-        error: 'RATE_LIMITED',
-        message: `Too many Safe Browsing checks. Try again in ${rl.retryAfterSec} seconds.`,
-        retryAfterSec: rl.retryAfterSec,
-      });
+    if (!safeBrowsing.isCached(sanitized.domain)) {
+      const rl = reputationLimiter.consume(ip);
+      reply.header('X-RateLimit-Limit', String(rl.limit));
+      reply.header('X-RateLimit-Remaining', String(rl.remaining));
+      if (!rl.allowed) {
+        reply.header('Retry-After', String(rl.retryAfterSec));
+        return reply.code(429).send({
+          error: 'RATE_LIMITED',
+          message: `Too many Safe Browsing checks. Try again in ${rl.retryAfterSec} seconds.`,
+          retryAfterSec: rl.retryAfterSec,
+        });
+      }
     }
 
     const threat = threatIntel.check(sanitized.domain);
@@ -522,8 +530,10 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
       verdict = 'clean';
       summary =
         sbResult.status === 'unavailable' && sbResult.provider === 'none'
-          ? 'Not blocked by active DNS threat filters or public malware feeds. Google Web Risk API is not configured.'
-          : 'No active malware, phishing, or DNS filter blocks found.';
+          ? 'No flags found on free DNS threat filters or public malware/phishing feeds. Google Web Risk API is not configured.'
+          : sbResult.status === 'unavailable'
+            ? 'No flags found on free DNS threat filters or public feeds. Google Safe Browsing could not be checked live right now.'
+            : 'No active malware, phishing, or DNS filter blocks found.';
     }
 
     reply.header('Cache-Control', 'public, max-age=180');
@@ -531,6 +541,7 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
       domain: sanitized.domain,
       verdict,
       summary,
+      virusTotalUrl: `https://www.virustotal.com/gui/domain/${encodeURIComponent(sanitized.domain)}`,
       safeBrowsing: sbResult,
       dnsThreatFilters: dnsFilterResult,
       threatIntel: {
@@ -539,10 +550,10 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
         sources: threat.sources,
         feedsChecked: threat.feedsChecked,
         note: !threat.loaded
-          ? 'Public safety feeds (URLhaus, OpenPhish) are still loading.'
+          ? 'Public safety feeds (Phishing Army, OpenPhish, URLhaus) are still loading.'
           : threat.listed
             ? `Flagged on ${threat.sources.join(', ')}.`
-            : `Not listed on ${threat.feedsChecked.join(' or ')}.`,
+            : `Not listed on ${threat.feedsChecked.join(', ')}.`,
       },
       checkedAt: new Date().toISOString(),
     };
