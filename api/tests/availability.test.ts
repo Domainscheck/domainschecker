@@ -4,6 +4,7 @@ import {
   AVAILABILITY_GROUPS,
   CORE_TLDS,
   availabilityCache,
+  checkFastAvailability,
   checkSingleAvailability,
   checkWaybackHistory,
   historyCache,
@@ -326,5 +327,118 @@ describe('Domain Availability & History Check', () => {
     assert.equal(biz.ok, true);
     assert.equal(biz.domains?.length, 15);
     assert.deepEqual(biz.domains, AVAILABILITY_GROUPS.business.map((t) => `acme.${t}`));
+  });
+
+  it('ALWAYS emits primaryDomain first even when secondary domains are faster', async () => {
+    const events: AvailabilityStreamEvent[] = [];
+    await streamAvailabilitySearch(
+      {
+        mode: 'brand',
+        normalizedQuery: 'prioritytest',
+        primaryDomain: 'prioritytest.com',
+        domains: ['prioritytest.com', 'prioritytest.io', 'prioritytest.net'],
+      },
+      (ev) => events.push(ev),
+      {
+        bypassCache: true,
+        skipPrimaryHistory: true,
+        deps: {
+          rdapBaseUrlLookup: () => 'https://rdap.example/',
+          dnsCheck: async () => 'nxdomain',
+          whoisLookup: async () => ({ kind: 'error' }),
+          threatChecker: cleanThreat,
+          fetcher: async (url) => {
+            if (url.includes('prioritytest.com')) {
+              await new Promise((r) => setTimeout(r, 80));
+            }
+            return { ok: false, status: 404, json: async () => ({}) };
+          },
+        },
+      }
+    );
+
+    const availEvents = events.filter(
+      (e): e is Extract<AvailabilityStreamEvent, { type: 'availability' }> =>
+        e.type === 'availability'
+    );
+    assert.equal(availEvents.length, 3);
+    assert.equal(availEvents[0]?.data.domain, 'prioritytest.com');
+  });
+
+  it('uses DNS fast path on secondary extensions to skip RDAP when taken, while verifying NXDOMAIN via RDAP', async () => {
+    let rdapCalls = 0;
+    const taken = await checkFastAvailability('fast-taken.net', {
+      preferDnsFastPath: true,
+      deps: {
+        rdapBaseUrlLookup: () => 'https://rdap.example/',
+        dnsCheck: async () => 'has_records',
+        whoisLookup: async () => ({ kind: 'error' }),
+        threatChecker: cleanThreat,
+        fetcher: async () => {
+          rdapCalls++;
+          return { ok: false, status: 500, json: async () => ({}) };
+        },
+      },
+    });
+    assert.equal(taken.availability, 'taken');
+    assert.equal(taken.verificationSource, 'DNS');
+    assert.equal(rdapCalls, 0);
+
+    const free = await checkFastAvailability('fast-free-9911.net', {
+      preferDnsFastPath: true,
+      deps: {
+        rdapBaseUrlLookup: () => 'https://rdap.example/',
+        dnsCheck: async () => 'nxdomain',
+        whoisLookup: async () => ({ kind: 'error' }),
+        threatChecker: cleanThreat,
+        fetcher: async () => {
+          rdapCalls++;
+          return { ok: false, status: 404, json: async () => ({}) };
+        },
+      },
+    });
+    assert.equal(free.availability, 'available');
+    assert.equal(free.verificationSource, 'RDAP');
+    assert.equal(rdapCalls, 1);
+  });
+
+  it('stops secondary lookups immediately when AbortSignal is aborted', async () => {
+    const controller = new AbortController();
+    const events: AvailabilityStreamEvent[] = [];
+    let fetchCount = 0;
+
+    await streamAvailabilitySearch(
+      {
+        mode: 'brand',
+        normalizedQuery: 'aborttest',
+        primaryDomain: 'aborttest.com',
+        domains: ['aborttest.com', 'aborttest.net', 'aborttest.org', 'aborttest.io'],
+      },
+      (ev) => {
+        events.push(ev);
+        if (ev.type === 'availability' && ev.data.domain === 'aborttest.com') {
+          controller.abort();
+        }
+      },
+      {
+        bypassCache: true,
+        skipPrimaryHistory: true,
+        signal: controller.signal,
+        deps: {
+          rdapBaseUrlLookup: () => 'https://rdap.example/',
+          dnsCheck: async () => 'nxdomain',
+          whoisLookup: async () => ({ kind: 'error' }),
+          threatChecker: cleanThreat,
+          fetcher: async () => {
+            fetchCount++;
+            return { ok: false, status: 404, json: async () => ({}) };
+          },
+        },
+      }
+    );
+
+    assert.equal(fetchCount, 1);
+    assert.equal(events.filter((e) => e.type === 'availability').length, 1);
+    assert.equal(events.filter((e) => e.type === 'done').length, 0);
   });
 });

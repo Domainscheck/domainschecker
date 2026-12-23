@@ -61,7 +61,7 @@ const TRUST_STRIP_PROVIDERS: ReadonlyArray<{ id: ProviderId; label: string }> = 
 ];
 
 const SAVED_STORAGE_KEY = 'dc_saved_domains_v1';
-const DEBOUNCE_MS = 450;
+const DEBOUNCE_MS = 550;
 const SINGLE_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 
 function readSavedDomains(): SavedDomainEntry[] {
@@ -670,6 +670,9 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
     return orderedItems[0]!;
   }, [orderedItems, selectedDomain, primaryDomainKey]);
 
+  const primaryResolved = Boolean(primaryEntry?.item);
+  const extensionsLoading = streaming && primaryResolved;
+
   const otherAvailableCount = useMemo(() => {
     if (!primaryEntry) return 0;
     return orderedItems.filter(
@@ -727,10 +730,10 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
                 }`}
               />
               <div className="absolute right-2.5 top-1/2 flex -translate-y-1/2 items-center gap-1">
-                {streaming && (
+                {streaming && !primaryResolved && (
                   <Loader2
                     className="h-4 w-4 animate-spin text-[#52524E]"
-                    aria-label="Checking extensions"
+                    aria-label="Checking domain availability"
                   />
                 )}
                 {query.length > 0 && (
@@ -1108,8 +1111,8 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
         }}
       />
 
-      {/* 3. Simplified Other Extensions Section */}
-      {hasResults && (
+      {/* 3. Simplified Other Extensions Section (Revealed AFTER primary domain resolves) */}
+      {hasResults && primaryResolved && (
         <section aria-label="Other extensions" className="space-y-3">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -1117,8 +1120,8 @@ export default function AvailabilityChecker({ apiBaseUrl }: AvailabilityCheckerP
                 {baseName ? `Extensions for ${baseName}` : 'Other extensions'}
               </h2>
               <p className="font-mono text-xs text-[#52524E] dark:text-[#9B9A92]">
-                {streaming || loadingGroup
-                  ? `Checking ${counts.resolved}/${counts.total}...`
+                {extensionsLoading || loadingGroup
+                  ? `Checking other extensions (${counts.resolved}/${counts.total})...`
                   : counts.unknown > 0
                     ? `${counts.available} available · ${counts.taken} taken · ${counts.unknown} unverified`
                     : `${counts.available} available · ${counts.taken} taken`}

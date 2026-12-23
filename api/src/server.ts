@@ -307,8 +307,20 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
 
     if (wantsStream) {
       const stream = new PassThrough();
+      const reqAbort = new AbortController();
+      const onReqClose = () => {
+        if (!reply.raw.writableEnded) {
+          reqAbort.abort();
+        }
+      };
+      const onStreamClose = () => {
+        reqAbort.abort();
+      };
+      request.raw.once('close', onReqClose);
+      stream.once('close', onStreamClose);
+
       const writeEvent = (event: AvailabilityStreamEvent): void => {
-        if (!stream.destroyed) {
+        if (!stream.destroyed && !reqAbort.signal.aborted) {
           stream.write(`${JSON.stringify(event)}\n`);
         }
       };
@@ -323,8 +335,11 @@ export async function buildServer(options?: ServerOptions): Promise<FastifyInsta
         try {
           await streamAvailabilitySearch(searchInput, writeEvent, {
             skipPrimaryHistory: true,
+            signal: reqAbort.signal,
           });
         } finally {
+          request.raw.removeListener('close', onReqClose);
+          stream.removeListener('close', onStreamClose);
           if (!stream.destroyed) {
             stream.end();
           }
